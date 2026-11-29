@@ -191,6 +191,28 @@ export function scaleQty(q, factor) {
   return n === null ? q : formatQty(n * factor);
 }
 
+/* --- servings -------------------------------------------------------------
+ * Scaling is easier to think about as "cooking for six" than as "x1.5", so
+ * the UI asks for a number of people and works the factor out from the
+ * recipe's own yield. That only works when the recipe states one, hence the
+ * null.
+ */
+export function parseServings(text) {
+  const s = normaliseFractions(text);
+  if (!s) return null;
+  const m = s.match(/\d+(?:\.\d+)?/);        // "4", "Serves 4", "4-6" -> 4
+  if (!m) return null;
+  const n = Number(m[0]);
+  return isFinite(n) && n > 0 ? n : null;
+}
+
+/* Clamped so a mis-tap cannot ask for a hundred portions. */
+export function servingsFactor(base, chosen) {
+  const b = Number(base), c = Number(chosen);
+  if (!isFinite(b) || !isFinite(c) || b <= 0 || c <= 0) return 1;
+  return c / b;
+}
+
 /* --- ingredient lines ----------------------------------------------------- */
 /* Typing is the only input method on a kitchen tablet worth supporting, so
  * ingredients are entered one per line and split into {q, u, n} here. The

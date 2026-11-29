@@ -10,6 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
+  parseServings, servingsFactor,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -196,6 +197,33 @@ section('quantity labels for the shopping list');
   ok('scales', quantityLabel(p('200g flour'), 2) === '400g');
   ok('scales a spoon', quantityLabel(p('2 tbsp oil'), 0.5) === '1 tbsp');
   ok('scales a range', quantityLabel(p('2-3 cloves garlic'), 2) === '4-6 cloves');
+}
+
+section('servings');
+{
+  ok('a bare number', parseServings('4') === 4);
+  ok('prose around it', parseServings('Serves 6 people') === 6);
+  ok('a range takes the first', parseServings('4-6') === 4);
+  ok('a number as a number', parseServings(4) === 4);
+  ok('nothing useful', parseServings('a crowd') === null);
+  ok('empty', parseServings('') === null && parseServings(null) === null);
+  ok('zero is not a serving count', parseServings('0') === null);
+
+  ok('doubling', servingsFactor(4, 8) === 2);
+  ok('halving', servingsFactor(4, 2) === 0.5);
+  ok('same', servingsFactor(4, 4) === 1);
+  ok('three from four', Math.abs(servingsFactor(4, 3) - 0.75) < 1e-9);
+  ok('an unknown base falls back to 1', servingsFactor(null, 8) === 1);
+  ok('a zero base falls back to 1', servingsFactor(0, 8) === 1);
+
+  // The whole point: scaling a recipe for four up to six.
+  const f = servingsFactor(4, 6);
+  ok('200g flour for six', quantityLabel(parseIngredientLine('200g plain flour'), f) === '300g');
+  // Cooks read "1 1/2 onions", not "1.5 onions" — formatQty prefers the fraction.
+  ok('1 onion for six reads as a fraction',
+    quantityLabel(parseIngredientLine('1 onion'), f) === '1 1/2');
+  ok('"a pinch" is untouched',
+    quantityLabel(parseIngredientLine('Salt and pepper'), f) === '');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

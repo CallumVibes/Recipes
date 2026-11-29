@@ -33,8 +33,9 @@ const STEPS = [
   'Simmer for 25 minutes until the lentils are soft.',
   'Blend until smooth and season to taste.',
 ];
-const rows = INGS.map(([q, n]) =>
-  `<div class="ing"><span class="q">${q}</span><span class="n">${n}</span><button>+ list</button></div>`).join('\n');
+const rows = '<div class="inglist">' + INGS.map(([q, n]) =>
+  `<span class="q">${q}</span><span class="n">${n}</span><button class="addbtn">+ list</button>`).join('\n')
+  + '</div>';
 const header = (back) => `<header>${back ? '<button class="ghost">&lsaquo; Back</button>' : ''}` +
   `<h1>Recipes</h1><div class="dot on"></div><span class="pill">synced</span>` +
   `${back ? '' : '<button class="ghost">Sync</button>'}</header>`;
@@ -56,9 +57,10 @@ const SCREENS = {
   view: app(header(true) + `
   <div class="card">
     <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
-    <div class="meta" style="font-size:.82rem;color:var(--faint)">serves 4 &middot; soup, vegan, batch</div>
-    <div class="row" style="margin-top:.9rem;align-items:center"><span style="font-size:.82rem;color:var(--soft)">Scale</span>
-      <div class="scaler"><button>&frac12;&times;</button><button aria-pressed="true">1&times;</button><button>2&times;</button><button>3&times;</button></div></div>
+    <div class="meta" style="font-size:.82rem;color:var(--faint)">soup, vegan, batch</div>
+    <div class="servings"><span class="slabel">Cooking for</span>
+      <button class="step">&minus;</button><span class="scount">6</span><button class="step">+</button>
+      <button class="ghost reset">reset to 4</button></div>
   </div>
   <div class="auto-cols">
     <div class="card">
