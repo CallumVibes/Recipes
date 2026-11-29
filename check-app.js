@@ -86,6 +86,36 @@ section('screens are reachable and leavable');
   }
 }
 
+section('an installed PWA can actually get an update');
+{
+  // The failure this guards: the website showed the new layout while the
+  // installed app kept running old code, because the browser was free to
+  // answer the service-worker update check from its own HTTP cache and the
+  // modules were served cache-first.
+  const sw = readFileSync('sw.js', 'utf8');
+  const build = (html.match(/const BUILD = '([^']+)'/) || [])[1];
+  const cacheV = (sw.match(/const CACHE_VERSION = '([^']+)'/) || [])[1];
+  ok('index.html declares a BUILD', !!build, 'add `const BUILD = ...`');
+  ok('sw.js declares a CACHE_VERSION', !!cacheV);
+  ok('the two match, so a release busts the cache', build === cacheV, `${build} vs ${cacheV}`);
+  ok('the build id is shown in diagnostics', /\$\{BUILD\}/.test(body));
+
+  ok('the worker script is never served from the HTTP cache',
+    /register\('sw\.js',\s*\{[^}]*updateViaCache:\s*'none'/.test(html),
+    "register('sw.js', { updateViaCache: 'none' })");
+  ok('an update is checked for when the app comes to the foreground',
+    /reg\.update\(\)/.test(html));
+  ok('the app reloads when a new worker takes control',
+    /controllerchange/.test(html));
+  ok('there is a reload guard so it cannot loop', /reloading/.test(html));
+  ok('a waiting worker can be told to take over',
+    /SKIP_WAITING/.test(html) && /SKIP_WAITING/.test(sw));
+  ok('our own modules are not served cache-first',
+    /staleWhileRevalidate\(req, SHELL\)/.test(sw),
+    'same-origin assets must refresh in the background');
+  ok('there is a manual escape hatch', /forceUpdate/.test(body));
+}
+
 section('the back button is wired to the hardware key');
 {
   ok('a popstate listener exists', /addEventListener\('popstate'/.test(body));

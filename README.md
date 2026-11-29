@@ -257,6 +257,28 @@ needs no breakpoint at all, and cooking mode's side-by-side split keys off
 aspect ratio rather than width. `tools/preview.js` renders every screen at both
 sizes plus a phone, so the assumption is checked rather than trusted.
 
+## Updating an installed PWA
+
+This went wrong once in a way worth recording: the site showed the new layout
+while the **installed** app kept running old code. Two causes, both fixed.
+
+1. `sw.js` was registered without `updateViaCache: 'none'`, so the browser was
+   free to answer the update check from its own HTTP cache. The `_headers` file
+   sets `no-cache` for it — but that's a Netlify file and **GitHub Pages ignores
+   it**, so the worker could go unnoticed for as long as the CDN cached it.
+2. Same-origin assets were served cache-first, so even after a new worker
+   installed, the modules came from the old cache.
+
+Now the worker script is never served from cache, an update is checked for
+every time the app comes to the foreground, our own modules are
+stale-while-revalidate, and when a new version is waiting the app says
+**Update ready** in the header instead of silently running the old one.
+
+`index.html` carries a `BUILD` id shown in diagnostics, and `check-app.js`
+asserts it matches `sw.js`'s `CACHE_VERSION` — so a release can't ship with a
+stale cache name. If an installed app ever wedges anyway, **Force update** in
+diagnostics drops every cache, unregisters the worker and reloads.
+
 ## The back button
 
 Installed as a PWA the app owns a window with nothing behind it, so a hardware

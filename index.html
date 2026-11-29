@@ -149,6 +149,8 @@
     .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
   }
   .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .updatepill { background:var(--accent); color:#fff; border-color:var(--accent); font-size:.78rem;
+    padding:.3rem .7rem; min-height:0; border-radius:1rem; font-family:var(--sans); }
   .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
     padding:.25rem .6rem; background:var(--card); cursor:pointer; }
   .timerpill.ringing { background:var(--bad); color:#fff; border-color:var(--bad); }
@@ -168,8 +170,55 @@
   }, 10000);
 </script>
 <script>
+  /* Updating an installed PWA is the part that quietly goes wrong.
+   *
+   * Two things were keeping the installed app on old code while the same URL
+   * in a browser tab was current:
+   *   1. sw.js was being registered without updateViaCache, so the browser was
+   *      free to answer the update check from its own HTTP cache. GitHub Pages
+   *      sets a max-age and ignores the _headers file, so it did.
+   *   2. same-origin assets were served cache-first, so even once a new worker
+   *      installed, the modules came from the old cache until it was evicted.
+   *
+   * Now: the worker script is never served from cache, an update is checked
+   * for every time the app comes to the foreground, and when a new version is
+   * ready the app says so rather than silently running the old one.
+   */
+  window.__swUpdateReady = false;
   if ('serviceWorker' in navigator) {
-    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e)));
+    addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+        const announce = (worker) => {
+          if (!worker) return;
+          worker.addEventListener('statechange', () => {
+            if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+              window.__swUpdateReady = true;
+              window.__onSwUpdate?.();
+            }
+          });
+        };
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          window.__swUpdateReady = true; window.__onSwUpdate?.();
+        }
+        announce(reg.installing);
+        reg.addEventListener('updatefound', () => announce(reg.installing));
+        // Opening the app is the moment to look for a new version.
+        const check = () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); };
+        document.addEventListener('visibilitychange', check);
+        addEventListener('focus', check);
+        window.__applyUpdate = () => {
+          if (reg.waiting) reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          else location.reload();
+        };
+      } catch (e) { console.warn('[sw]', e); }
+    });
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (reloading) return;                 // guard against a reload loop
+      reloading = true;
+      location.reload();
+    });
   }
 </script>
 </head>
@@ -204,6 +253,7 @@ clearTimeout(window.__bootTimer);
 const html = htm.bind(h);
 
 /* --- config --------------------------------------------------------------- */
+const BUILD = '2026-11-29.6';        // shown in diagnostics; must match sw.js CACHE_VERSION
 const KIND = 30078;
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
 const MAX_PLAINTEXT_BYTES = 48000;        // same NIP-44 practical ceiling as Pantry
@@ -614,6 +664,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
+    updateReady: false,
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timerLeft: null, timerLabel: '', timerRinging: false,
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
@@ -919,6 +970,18 @@ const actions = {
     store.set({ screen: 'edit', isNew: true, editing: draftFromFields(out.fields), importError: '' });
   },
   showDiag: () => store.set({ screen: 'diag' }),
+  applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
+  /* The escape hatch for when an installed app has wedged itself on an old
+   * version: drop every cache and the worker, then reload from the network. */
+  forceUpdate: async () => {
+    pushLog('forcing update: clearing caches and unregistering the worker');
+    try { for (const k of await caches.keys()) await caches.delete(k); } catch {}
+    try {
+      const regs = await navigator.serviceWorker?.getRegistrations?.() || [];
+      for (const r of regs) await r.unregister();
+    } catch {}
+    location.reload(true);
+  },
   refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
   copyLink: async () => {
     const url = `${location.origin}${location.pathname}#k=${identity.nsec}`;
@@ -952,7 +1015,7 @@ function draftFrom(r) {
 }
 
 /* --- views ---------------------------------------------------------------- */
-function Header({ status, screen, timerLeft, timerRinging }) {
+function Header({ status, screen, timerLeft, timerRinging, updateReady }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -962,6 +1025,7 @@ function Header({ status, screen, timerLeft, timerRinging }) {
       <h1>Recipes</h1>
       <div class="dot ${cls}" title=${label}></div>
       <span class="pill">${label}</span>
+      ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       ${screen === 'list' ? html`<button class="ghost" onClick=${actions.showDiag}>Sync</button>` : null}
       ${timerLeft !== null ? html`
         <span class="timerpill ${timerRinging ? 'ringing' : ''}" onClick=${actions.stopTimer}
@@ -1273,7 +1337,7 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
     </div>`;
 }
 
-function Diag({ diag, logs, status, identity, persisted }) {
+function Diag({ diag, logs, status, identity, persisted, updateReady }) {
   if (!diag) return html`<div class="empty">Starting…</div>`;
   const s = diag.stats;
   return html`
@@ -1282,6 +1346,7 @@ function Diag({ diag, logs, status, identity, persisted }) {
         <div class="row" style="margin-bottom:.6rem">
           <button onClick=${actions.refresh}>Pull now</button>
           <button onClick=${actions.copyLink}>Copy share link</button>
+          <button onClick=${actions.forceUpdate}>Force update</button>
         </div>
         <table>
           <tr><td>relay status</td><td>${status.online ? 'online' : 'offline'}${status.pending ? ', pending' : ''}</td></tr>
@@ -1295,6 +1360,7 @@ function Diag({ diag, logs, status, identity, persisted }) {
           <tr><td>unsent</td><td>${diag.dirty.length ? diag.dirty.join(', ') : 'none'}</td></tr>
           <tr><td>total payload</td><td>${diag.totalBytes} B across ${diag.rows.length} events</td></tr>
           <tr><td>largest single</td><td>${Math.max(0, ...diag.rows.map((r) => r.bytes))} B of ${MAX_PLAINTEXT_BYTES} B cap</td></tr>
+          <tr><td>build</td><td>${BUILD}${updateReady ? ' (update ready)' : ''}</td></tr>
           <tr><td>client id</td><td>${diag.clientId}</td></tr>
           <tr><td>clock</td><td>${diag.clock}</td></tr>
           <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
@@ -1343,7 +1409,8 @@ function App() {
       ${s.toast ? html`<div class="toast" style="z-index:60">${s.toast}</div>` : null}`;
   }
   return html`
-    <${Header} status=${s.status} screen=${s.screen} timerLeft=${s.timerLeft} timerRinging=${s.timerRinging} />
+    <${Header} status=${s.status} screen=${s.screen} timerLeft=${s.timerLeft}
+      timerRinging=${s.timerRinging} updateReady=${s.updateReady} />
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
@@ -1353,7 +1420,7 @@ function App() {
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
         importError=${s.importError} importNote=${s.importNote} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
-        identity=${s.identity} persisted=${s.persisted} />` : null}
+        identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady} />` : null}
     ${s.toast ? html`<div class="toast">${s.toast}</div>` : null}`;
 }
 

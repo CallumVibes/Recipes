@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = 'v4';
+const CACHE_VERSION = '2026-11-29.6';
 const SHELL = `shell-${CACHE_VERSION}`;
 const RUNTIME = `runtime-${CACHE_VERSION}`;
 
@@ -63,9 +63,26 @@ self.addEventListener('fetch', (event) => {
     })());
     return;
   }
+  // esm.sh URLs carry their version in the path and never change: cache-first.
   if (isCdn(url)) { event.respondWith(cacheFirst(req, RUNTIME)); return; }
-  if (url.origin === self.location.origin) event.respondWith(cacheFirst(req, SHELL));
+  // Our own modules DO change. Serve the cached copy for speed, but always
+  // refetch in the background so the next load is current — cache-first here
+  // left the installed app running old code long after a release.
+  if (url.origin === self.location.origin) event.respondWith(staleWhileRevalidate(req, SHELL));
 });
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+async function staleWhileRevalidate(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(req);
+  const fresh = fetch(req)
+    .then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })
+    .catch(() => null);
+  return hit || (await fresh) || Response.error();
+}
 
 async function cacheFirst(req, cacheName) {
   const cache = await caches.open(cacheName);
