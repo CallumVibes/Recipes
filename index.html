@@ -201,7 +201,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.13';</script>
+<script>window.__BUILD = '2026-11-29.14';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -287,6 +287,9 @@ import { backFrom } from './nav.js';
 import {
   visionRequest, readVisionResponse, deriveAuthSecret, signRequest, DEFAULT_VISION_MODEL,
 } from './vision.js';
+import {
+  EMPTY_SETTINGS, setSetting, mergeSettings, settingValue, isSettingsPayload, observeSettings,
+} from './settings.js';
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
@@ -402,13 +405,16 @@ class RecipeSync {
     this.dirty = new Set();
     this.seen = new Set();
     this.groceriesDTag = deriveDTag(this.pubkey, PANTRY_LIST_NAME);
+    this.settingsDTag = deriveDTag(this.pubkey, 'settings');
+    // Household settings travel with the key, like everything else.
+    this.settings = { doc: EMPTY_SETTINGS, at: 0, dirty: false };
     // The shopping list, which this app is a guest in. `seen` means we have
     // actually received it; `checked` means we have at least had the chance to.
     this.pantry = { state: PANTRY_EMPTY, at: 0, seen: false, checked: false, dirty: false, bytes: 0 };
     this.sub = null; this.debounce = null; this.retry = null; this.retryDelay = 2000;
     this.publishing = false;
     this.stats = { events: 0, recipes: 0, foreign: 0, mismatch: 0, undecryptable: 0, published: 0, healed: 0,
-      pantryEvents: 0, pantryPublished: 0 };
+      pantryEvents: 0, pantryPublished: 0, settingsEvents: 0 };
   }
   get boxId() { return `${this.pubkey}:recipes`; }
   dTagFor(id) { return recipeDTag(this.pubkey, id); }
@@ -426,6 +432,7 @@ class RecipeSync {
       this.bytes = snap.bytes || {};
       for (const id of snap.dirty || []) this.dirty.add(id);
       if (snap.pantry) { this.pantry = { ...this.pantry, ...snap.pantry }; observePantry(this.pantry.state); }
+      if (snap.settings) { this.settings = { ...this.settings, ...snap.settings }; observeSettings(this.settings.doc); }
       // Pull the clock past everything we restored, or an edit made in the
       // first millisecond after a cold start can lose to our own old write.
       for (const r of Object.values(this.box)) observeRecipe(r);
@@ -494,6 +501,7 @@ class RecipeSync {
       // Pantry's shopping list lives on this same key and lands here. It is not
       // noise — it is the other half of the handoff.
       if (d === this.groceriesDTag && validForPantry(p)) this._onPantry(p, ev.created_at);
+      else if (d === this.settingsDTag && isSettingsPayload(p)) this._onSettings(p.s, ev.created_at);
       else this.stats.foreign++;
       return;
     }
@@ -520,6 +528,53 @@ class RecipeSync {
       this.log(`peer behind on ${incoming.id} — republishing`);
       this.dirty.add(incoming.id);
       this._schedule();
+    }
+  }
+
+  _onSettings(doc, createdAt) {
+    this.stats.settingsEvents++;
+    observeSettings(doc);
+    const merged = mergeSettings(this.settings.doc, doc);
+    const changed = !equal(merged, this.settings.doc);
+    const senderBehind = !equal(merged, doc);
+    this.settings.doc = merged;
+    if (createdAt > this.settings.at) this.settings.at = createdAt;
+    if (senderBehind) { this.settings.dirty = true; this._schedule(); }
+    if (changed || senderBehind) this._persist();
+    if (changed) this.opts.onSettings?.(merged);
+  }
+
+  setSetting(key, value) {
+    const next = setSetting(this.settings.doc, this.clientId, key, value);
+    if (equal(next, this.settings.doc)) return;
+    this.settings.doc = next;
+    this.settings.dirty = true;
+    this._persist();
+    this._schedule();
+    this.opts.onSettings?.(next);
+  }
+
+  async _flushSettings() {
+    if (!this.settings.dirty) return true;
+    try {
+      const { content, bytes } = this.cipher.encrypt({ v: 1, k: 'settings', s: this.settings.doc });
+      const tmpl = {
+        kind: KIND,
+        created_at: Math.max(Math.floor(Date.now() / 1000), this.settings.at + 1),
+        tags: [['d', this.settingsDTag]],
+        content,
+      };
+      const signed = finalizeEvent(tmpl, this.sk);
+      this.seen.add(signed.id);
+      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
+      if (!results.some((x) => x.status === 'fulfilled')) throw new Error('all relays rejected');
+      this.settings.at = signed.created_at;
+      this.settings.dirty = false;
+      this.log(`published household settings (${bytes} B)`);
+      return true;
+    } catch (e) {
+      this.log(`settings publish failed: ${e}`);
+      return false;
     }
   }
 
@@ -613,7 +668,7 @@ class RecipeSync {
   }
 
   async _flush() {
-    if (this.publishing || (!this.dirty.size && !this.pantry.dirty)) return;
+    if (this.publishing || (!this.dirty.size && !this.pantry.dirty && !this.settings.dirty)) return;
     this.publishing = true;
     const ids = [...this.dirty];
     let anyFailed = false;
@@ -653,11 +708,12 @@ class RecipeSync {
       }
     }
     if (!(await this._flushPantry())) anyFailed = true;
+    if (!(await this._flushSettings())) anyFailed = true;
     this.retryDelay = anyFailed ? Math.min(this.retryDelay * 2, 60000) : 2000;
     this.status({ online: !anyFailed, pending: this.dirty.size > 0, lastSyncedAt: Date.now() });
     this._persist();
     this.publishing = false;
-    if (this.dirty.size || this.pantry.dirty) {
+    if (this.dirty.size || this.pantry.dirty || this.settings.dirty) {
       clearTimeout(this.retry);
       this.retry = setTimeout(() => this._flush(), this.retryDelay);
     }
@@ -668,6 +724,7 @@ class RecipeSync {
     saveSnap(this.boxId, {
       box: this.box, at: this.at, bytes: this.bytes, dirty: [...this.dirty],
       pantry: this.pantry,
+      settings: this.settings,
     });
   }
 
@@ -873,6 +930,16 @@ async function adopt(skHex) {
     relays: DEFAULT_RELAYS,
     onState: (box, diag) => store.set({ recipes: visibleRecipes(box), diag }),
     onStatus: (patch) => store.set({ status: { ...store.get().status, ...patch } }),
+    onSettings: (doc) => {
+      // Only adopt values that are actually set, so an empty document from a
+      // device that has never been configured cannot blank out a good one.
+      const p = settingValue(doc, 'proxyUrl');
+      const m = settingValue(doc, 'visionModel');
+      const patch = {};
+      if (p && p !== store.get().proxyUrl) { patch.proxyUrl = p; setMeta('proxyUrl', p); }
+      if (m && m !== store.get().visionModel) { patch.visionModel = m; setMeta('visionModel', m); }
+      if (Object.keys(patch).length) { store.set(patch); pushLog('settings arrived from another device'); }
+    },
     onLog: pushLog,
   });
   store.set({ identity: { npub: identity.npub, nsec: identity.nsec }, persisted, screen: 'list' });
@@ -880,6 +947,12 @@ async function adopt(skHex) {
   // the worker ever holding anything that could decrypt a recipe.
   try { store.set({ authSecret: await deriveAuthSecret(bytesToHex(identity.sk)) }); } catch {}
   await sync.start();
+  // A device configured before settings synced should share what it has,
+  // rather than sitting on it while the others ask to be told again.
+  const local = store.get();
+  if (local.proxyUrl && !settingValue(sync.settings.doc, 'proxyUrl')) {
+    sync.setSetting('proxyUrl', local.proxyUrl);
+  }
 }
 
 async function boot() {
@@ -1028,9 +1101,10 @@ const actions = {
   openImport: () => store.set({ screen: 'import', importError: '', importNote: '', cameFrom: 'edit' }),
   saveProxy: async (u) => {
     const v = String(u || '').trim().replace(/\/+$/, '');
-    await setMeta('proxyUrl', v);
+    await setMeta('proxyUrl', v);          // local copy, so it works offline
     store.set({ proxyUrl: v });
-    pushLog(v ? 'import proxy set' : 'import proxy cleared');
+    sync?.setSetting('proxyUrl', v);       // and shared with every device on the key
+    pushLog(v ? 'import proxy set and shared' : 'import proxy cleared');
   },
   importFromUrl: async (pageUrl) => {
     const proxy = store.get().proxyUrl;
@@ -1065,6 +1139,7 @@ const actions = {
     const v = String(m || '').trim() || DEFAULT_VISION_MODEL;
     await setMeta('visionModel', v);
     store.set({ visionModel: v });
+    sync?.setSetting('visionModel', v);
   },
   /* Photograph a recipe out of a book. The model is asked for schema.org
    * JSON-LD, so the answer goes down the same path a recipe website does and
@@ -1470,7 +1545,7 @@ function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, vis
           </div>
           <p class="hint">
             Deploy <code>worker/recipe-proxy.js</code> once, then paste its address here.
-            Stored on this device only.
+            Shared with every device on this key \u2014 set it once, on any of them.
           </p>`}
     </div>
 
