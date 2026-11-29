@@ -1,0 +1,146 @@
+/* Photo import tests.  node vision.test.js */
+import {
+  visionRequest, recipeResponseFormat, extractContent, extractJson, readVisionResponse,
+  deriveAuthSecret, signRequest, timestampFresh, AUTH_WINDOW_SECONDS, DEFAULT_VISION_MODEL,
+} from './vision.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => {
+  if (cond) pass++; else { fail++; console.log(`  FAIL  ${name}${extra ? `\n        ${extra}` : ''}`); }
+};
+const section = (s) => console.log(`\n${s}`);
+const reply = (content) => ({ choices: [{ message: { role: 'assistant', content } }] });
+
+const RECIPE = {
+  '@context': 'https://schema.org', '@type': 'Recipe',
+  name: 'Dal',
+  recipeYield: '4',
+  recipeIngredient: ['200g red lentils', '1 onion, diced', '1½ tsp cumin'],
+  recipeInstructions: [
+    { '@type': 'HowToStep', text: 'Rinse the lentils.' },
+    { '@type': 'HowToStep', text: 'Simmer for 25 minutes.' },
+  ],
+};
+
+section('the request');
+{
+  const r = visionRequest('data:image/jpeg;base64,AAAA', 'some/model');
+  ok('model passed through', r.model === 'some/model');
+  ok('defaults to a vision model', visionRequest('data:x').model === DEFAULT_VISION_MODEL);
+  ok('temperature is zero for transcription', r.temperature === 0);
+  ok('asks for a json schema', r.response_format.type === 'json_schema');
+  const parts = r.messages[0].content;
+  ok('sends text then image', parts[0].type === 'text' && parts[1].type === 'image_url');
+  ok('the image is the data url', parts[1].image_url.url === 'data:image/jpeg;base64,AAAA');
+  ok('the prompt forbids inventing', /Never invent/.test(parts[0].text));
+  ok('the schema names the fields importer.js reads',
+    Object.keys(recipeResponseFormat().json_schema.schema.properties).includes('recipeIngredient'));
+}
+
+section('getting the text out of a reply');
+{
+  ok('plain string content', extractContent(reply('hello')) === 'hello');
+  ok('content as parts', extractContent(reply([{ type: 'text', text: 'a' }, { type: 'text', text: 'b' }])) === 'ab');
+  ok('no choices', extractContent({}) === '');
+  ok('null', extractContent(null) === '');
+}
+
+section('getting the json out of the text');
+{
+  ok('bare json', extractJson('{"a":1}').a === 1);
+  ok('fenced json', extractJson('```json\n{"a":2}\n```').a === 2);
+  ok('fenced without a language', extractJson('```\n{"a":3}\n```').a === 3);
+  ok('prose either side', extractJson('Here you go:\n{"a":4}\nHope that helps!').a === 4);
+  ok('trailing comma repaired', extractJson('{"a":5,}').a === 5);
+  ok('nested braces survive', extractJson('{"a":{"b":6}}').a.b === 6);
+  ok('nothing parseable', extractJson('sorry, I cannot read that') === null);
+  ok('empty', extractJson('') === null && extractJson(null) === null);
+}
+
+section('a good transcription');
+{
+  const out = readVisionResponse(reply(JSON.stringify(RECIPE)));
+  ok('reads', out.ok, out.reason);
+  ok('title', out.fields.title === 'Dal');
+  ok('servings', out.fields.servings === '4');
+  ok('three ingredients', out.fields.ingredients.length === 3);
+  ok('quantity and unit split by the existing parser',
+    out.fields.ingredients[0].q === '200' && out.fields.ingredients[0].u === 'g');
+  ok('vulgar fraction normalised on the way through',
+    out.fields.ingredients[2].q === '1 1/2', out.fields.ingredients[2].q);
+  ok('two steps', out.fields.steps.length === 2);
+
+  // Wrapped in a code fence, which models do regardless of instructions.
+  const fenced = readVisionResponse(reply('```json\n' + JSON.stringify(RECIPE) + '\n```'));
+  ok('survives a code fence', fenced.ok && fenced.fields.title === 'Dal');
+
+  // Some gateways hand back an object rather than a string.
+  const asObject = readVisionResponse({ choices: [{ message: { content: RECIPE } }] });
+  ok('survives content as an object', asObject.ok && asObject.fields.title === 'Dal');
+
+  // A model that omits @type should still be understood.
+  const untagged = { ...RECIPE }; delete untagged['@type'];
+  ok('an untagged recipe is still read', readVisionResponse(reply(JSON.stringify(untagged))).ok);
+
+  // Some models nest it.
+  const nested = readVisionResponse(reply(JSON.stringify({ recipe: RECIPE })));
+  ok('a nested recipe is found', nested.ok && nested.fields.title === 'Dal');
+}
+
+section('transcription notes reach the cook');
+{
+  const out = readVisionResponse(reply(JSON.stringify({
+    ...RECIPE, transcriptionNote: 'the oven temperature was cut off',
+  })));
+  ok('kept', out.ok && /cut off/.test(out.fields.notes), out.fields?.notes);
+  ok('and marked as coming from a photo', /Transcribed from a photo/.test(out.fields.notes));
+}
+
+section('failures say why');
+{
+  const notRecipe = readVisionResponse(reply(JSON.stringify({ error: 'not a recipe' })));
+  ok('the model says it is not a recipe', !notRecipe.ok && /not a recipe/.test(notRecipe.reason));
+
+  const apiError = readVisionResponse({ error: { message: 'insufficient credit' } });
+  ok('an api error is surfaced', !apiError.ok && /insufficient credit/.test(apiError.reason));
+  ok('an api error given as a string', !readVisionResponse({ error: 'rate limited' }).ok);
+
+  ok('empty reply', !readVisionResponse(reply('')).ok);
+  ok('unreadable reply', !readVisionResponse(reply('I am unable to help with that')).ok);
+  ok('json that is not a recipe',
+    !readVisionResponse(reply('{"colour":"blue"}')).ok);
+  ok('null response', !readVisionResponse(null).ok);
+}
+
+section('proving the request came from this household');
+{
+  const skA = 'a'.repeat(64), skB = 'b'.repeat(64);
+  const secretA = await deriveAuthSecret(skA);
+  const secretA2 = await deriveAuthSecret(skA);
+  const secretB = await deriveAuthSecret(skB);
+  ok('deterministic', secretA === secretA2);
+  ok('different keys give different secrets', secretA !== secretB);
+  ok('it is a sha-256 hex digest', /^[0-9a-f]{64}$/.test(secretA));
+  ok('and is not the key itself', !secretA.includes(skA) && secretA !== skA,
+    'the worker must never hold anything that could decrypt a recipe');
+
+  const body = JSON.stringify({ model: 'x' });
+  const sig = await signRequest(secretA, 1764450000, body);
+  ok('signature is hex', /^[0-9a-f]{64}$/.test(sig));
+  ok('stable for the same inputs', sig === await signRequest(secretA, 1764450000, body));
+  ok('changes with the timestamp', sig !== await signRequest(secretA, 1764450001, body));
+  ok('changes with the body', sig !== await signRequest(secretA, 1764450000, '{"model":"y"}'));
+  ok('changes with the secret', sig !== await signRequest(secretB, 1764450000, body));
+  ok('an object body is serialised the same as its json',
+    await signRequest(secretA, 1, { a: 1 }) === await signRequest(secretA, 1, '{"a":1}'));
+
+  const now = 1764450000;
+  ok('fresh now', timestampFresh(now, now));
+  ok('fresh just inside the window', timestampFresh(now - AUTH_WINDOW_SECONDS + 1, now));
+  ok('stale outside it', !timestampFresh(now - AUTH_WINDOW_SECONDS - 1, now));
+  ok('a future timestamp is also bounded', !timestampFresh(now + AUTH_WINDOW_SECONDS + 1, now));
+  ok('rubbish is not fresh', !timestampFresh('soon', now) && !timestampFresh(undefined, now));
+}
+
+console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
+process.exit(fail === 0 ? 0 : 1);

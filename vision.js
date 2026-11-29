@@ -1,0 +1,179 @@
+/* Reading a recipe out of a photograph.
+ *
+ * Pure and DOM-free so it runs in node under test. The image handling itself
+ * (camera, canvas downscale) lives in index.html; everything decidable
+ * without a browser is here.
+ *
+ * The design point worth keeping: the model is NOT asked to produce our data
+ * structures. It is asked for schema.org Recipe JSON-LD — the same shape a
+ * recipe website publishes — which goes straight into importer.js and
+ * inherits every behaviour already tested there: entity decoding, vulgar
+ * fractions, HowToSection, yields as prose, ingredient splitting. The model
+ * has one job, and a wrong answer fails in a path we already understand.
+ */
+import { importRecipe } from './importer.js';
+
+export const DEFAULT_VISION_MODEL = 'deepseek/deepseek-flash-latest';
+
+export const RECIPE_PROMPT = [
+  'You are reading a recipe from a photograph or screenshot.',
+  'Return ONLY a JSON object: schema.org Recipe JSON-LD.',
+  '',
+  'Rules:',
+  '- Copy quantities and units exactly as printed. Do not convert, round or tidy them.',
+  '- recipeIngredient: an array of strings, one per ingredient, exactly as written.',
+  '- recipeInstructions: an array of {"@type":"HowToStep","text":"..."} in order.',
+  '- recipeYield: the number of servings if stated, otherwise omit it.',
+  '- name: the recipe title if visible, otherwise a short descriptive one.',
+  '- Include recipeCategory, recipeCuisine or keywords only if actually printed.',
+  '- Transcribe only what is legible. Never invent an ingredient, a step or a quantity.',
+  '- If part of the page is cut off or unreadable, transcribe what you can and',
+  '  add a "transcriptionNote" field saying what was unclear.',
+  '- If the image is not a recipe at all, return {"error":"not a recipe"}.',
+].join('\n');
+
+/* Sent as response_format so the model is constrained rather than trusted. */
+export function recipeResponseFormat() {
+  return {
+    type: 'json_schema',
+    json_schema: {
+      name: 'recipe',
+      schema: {
+        type: 'object',
+        properties: {
+          '@type': { type: 'string' },
+          name: { type: 'string' },
+          recipeYield: { type: 'string' },
+          recipeIngredient: { type: 'array', items: { type: 'string' } },
+          recipeInstructions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { '@type': { type: 'string' }, text: { type: 'string' } },
+              required: ['text'],
+            },
+          },
+          keywords: { type: 'string' },
+          transcriptionNote: { type: 'string' },
+          error: { type: 'string' },
+        },
+      },
+    },
+  };
+}
+
+/* The request body, OpenAI-compatible, for a data: URL image. */
+export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL) {
+  return {
+    model,
+    max_tokens: 2000,
+    temperature: 0,                  // transcription, not writing
+    response_format: recipeResponseFormat(),
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'text', text: RECIPE_PROMPT },
+        { type: 'image_url', image_url: { url: dataUrl } },
+      ],
+    }],
+  };
+}
+
+/* --- reading the answer back --------------------------------------------
+ * Models wrap JSON in prose and code fences even when told not to, and
+ * gateways differ on whether content is a string or an array of parts. All
+ * of that is handled here rather than being allowed to reach the parser.
+ */
+export function extractContent(response) {
+  if (!response || typeof response !== 'object') return '';
+  const msg = response.choices?.[0]?.message;
+  if (!msg) return '';
+  const c = msg.content;
+  if (typeof c === 'string') return c;
+  if (Array.isArray(c)) return c.map((p) => (typeof p === 'string' ? p : p?.text || '')).join('');
+  if (c && typeof c === 'object') return JSON.stringify(c);
+  return '';
+}
+
+/* Pull the JSON out of whatever the model actually said. */
+export function extractJson(text) {
+  const s = String(text == null ? '' : text).trim();
+  if (!s) return null;
+  const fenced = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidates = [fenced ? fenced[1] : null, s].filter(Boolean);
+  for (const c of candidates) {
+    try { return JSON.parse(c); } catch {}
+    // Prose either side of the object: take the outermost braces.
+    const first = c.indexOf('{'), last = c.lastIndexOf('}');
+    if (first !== -1 && last > first) {
+      const slice = c.slice(first, last + 1);
+      try { return JSON.parse(slice); } catch {}
+      try { return JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')); } catch {}
+    }
+  }
+  return null;
+}
+
+/* Returns the same { ok, fields } / { ok:false, reason } shape as importer.js,
+ * so the caller cannot tell a photograph from a pasted page. */
+export function readVisionResponse(response) {
+  if (response && response.error && !response.choices) {
+    const m = response.error;
+    return { ok: false, reason: typeof m === 'string' ? m : (m.message || 'the model returned an error') };
+  }
+  const text = extractContent(response);
+  if (!text) return { ok: false, reason: 'the model returned nothing' };
+  const obj = extractJson(text);
+  if (!obj) return { ok: false, reason: 'could not read the model’s answer' };
+  if (obj.error) return { ok: false, reason: String(obj.error) };
+
+  // The model is told to produce schema.org; make sure it is tagged as such
+  // so importer.js recognises it, without overriding a type it did set.
+  const node = obj.recipe && typeof obj.recipe === 'object' ? obj.recipe : obj;
+  const tagged = { '@type': 'Recipe', ...node };
+  const out = importRecipe(tagged);
+  if (!out.ok) return out;
+  if (node.transcriptionNote) {
+    const note = String(node.transcriptionNote).trim();
+    if (note) out.fields.notes = [out.fields.notes, `Transcribed from a photo — ${note}`]
+      .filter(Boolean).join('\n');
+  }
+  return out;
+}
+
+/* --- proving the request came from this household -----------------------
+ * The worker holds a paid API key, so it cannot be an open endpoint. Rather
+ * than distribute another secret, both sides derive one from the household
+ * key the app already has:
+ *
+ *     authSecret = sha256("recipes-proxy-auth/v1/" + <household secret key>)
+ *
+ * The worker stores only that hash, so it can verify membership without
+ * holding anything that could decrypt a recipe or the shopping list. Requests
+ * carry a timestamp and an HMAC over it, so a captured request cannot be
+ * replayed tomorrow. Plain WebCrypto, which both a browser and a Cloudflare
+ * Worker have built in — no bundling, no dependency.
+ */
+const enc = new TextEncoder();
+const hex = (buf) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
+
+export async function deriveAuthSecret(secretKeyHex) {
+  const d = await crypto.subtle.digest('SHA-256', enc.encode(`recipes-proxy-auth/v1/${secretKeyHex}`));
+  return hex(d);
+}
+
+export async function signRequest(authSecret, timestamp, body) {
+  const key = await crypto.subtle.importKey(
+    'raw', enc.encode(authSecret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+  );
+  const payload = `${timestamp}.${typeof body === 'string' ? body : JSON.stringify(body)}`;
+  return hex(await crypto.subtle.sign('HMAC', key, enc.encode(payload)));
+}
+
+export const AUTH_WINDOW_SECONDS = 300;
+
+export function timestampFresh(ts, nowSeconds = Math.floor(Date.now() / 1000)) {
+  const t = Number(ts);
+  if (!isFinite(t)) return false;
+  return Math.abs(nowSeconds - t) <= AUTH_WINDOW_SECONDS;
+}

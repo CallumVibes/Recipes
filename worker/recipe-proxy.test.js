@@ -13,10 +13,10 @@ const ok = (name, cond, extra) => {
 const section = (s) => console.log(`\n${s}`);
 
 const ORIGIN = 'https://callumvibes.github.io';
-const call = async (url, init = {}) => {
+const call = async (url, init = {}, env) => {
   const req = new Request(`https://proxy.example/?url=${encodeURIComponent(url)}`,
     { headers: { origin: ORIGIN }, ...init });
-  const res = await handler.fetch(req);
+  const res = await handler.fetch(req, env);
   let body = null;
   try { body = await res.json(); } catch {}
   return { status: res.status, body, headers: res.headers };
@@ -27,17 +27,17 @@ const htmlRes = (body, type = 'text/html; charset=utf-8', status = 200, url = 'h
 
 section('request handling');
 {
-  const res = await handler.fetch(new Request('https://proxy.example/', { method: 'OPTIONS', headers: { origin: ORIGIN } }));
+  const res = await handler.fetch(new Request('https://proxy.example/', { method: 'OPTIONS', headers: { origin: ORIGIN } }), {});
   ok('preflight is answered', res.status === 204);
   ok('preflight echoes the allowed origin', res.headers.get('access-control-allow-origin') === ORIGIN);
 
-  const post = await handler.fetch(new Request('https://proxy.example/?url=https://a.example/', { method: 'POST', headers: { origin: ORIGIN } }));
+  const post = await handler.fetch(new Request('https://proxy.example/?url=https://a.example/', { method: 'POST', headers: { origin: ORIGIN } }), {});
   ok('POST is refused', post.status === 405);
 
-  const none = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: ORIGIN } }));
+  const none = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: ORIGIN } }), {});
   ok('missing url is a 400', none.status === 400);
 
-  const foreign = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: 'https://somewhere.else' } }));
+  const foreign = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: 'https://somewhere.else' } }), {});
   ok('an unlisted origin gets the default, not its own',
     foreign.headers.get('access-control-allow-origin') === ORIGIN);
 }
@@ -125,6 +125,101 @@ section('block count cap');
   stub(async () => htmlRes(many));
   const r = await call('https://site.example/many');
   ok('stops at twelve blocks', r.body?.blocks?.length === 12, String(r.body?.blocks?.length));
+}
+
+section('the vision route');
+{
+  const { signRequest } = await import('../vision.js');
+  const SECRET = 'f'.repeat(64);
+  const BODY = JSON.stringify({ model: 'm', messages: [{ role: 'user', content: 'x' }] });
+  const post = async (env, { body = BODY, ts, sig, path = '/vision', method = 'POST' } = {}) => {
+    const headers = { origin: ORIGIN, 'content-type': 'application/json' };
+    if (ts !== undefined) headers['x-ts'] = String(ts);
+    if (sig !== undefined) headers['x-sig'] = sig;
+    const res = await handler.fetch(
+      new Request(`https://proxy.example${path}`, { method, headers, body: method === 'POST' ? body : undefined }), env);
+    let out = null; try { out = await res.json(); } catch {}
+    return { status: res.status, body: out, headers: res.headers };
+  };
+  const signed = async (env, body = BODY) => {
+    const ts = Math.floor(Date.now() / 1000);
+    return post(env, { body, ts, sig: await signRequest(SECRET, ts, body) });
+  };
+  const upstreamOk = () => stub(async () => new Response(
+    JSON.stringify({ choices: [{ message: { content: '{"@type":"Recipe","name":"Dal"}' } }] }),
+    { status: 200, headers: { 'content-type': 'application/json' } }));
+
+  let r = await post({});
+  ok('no key configured is a clear 501', r.status === 501 && /no AI key/.test(r.body.reason), JSON.stringify(r.body));
+
+  r = await post({ PPQ_API_KEY: 'sk-x' }, { method: 'GET' });
+  ok('GET on /vision is refused', r.status === 405);
+
+  // Unauthenticated when no AUTH_SECRET is configured — deliberate, so it can
+  // be stood up before the household secret is pasted in.
+  upstreamOk();
+  r = await post({ PPQ_API_KEY: 'sk-x' });
+  ok('runs open when AUTH_SECRET is unset', r.status === 200 && r.body.ok === true, JSON.stringify(r.body));
+
+  const env = { PPQ_API_KEY: 'sk-x', AUTH_SECRET: SECRET };
+  r = await post(env);
+  ok('an unsigned request is refused once locked', r.status === 401, JSON.stringify(r.body));
+  r = await post(env, { ts: Math.floor(Date.now() / 1000), sig: 'de'.repeat(32) });
+  ok('a wrong signature is refused', r.status === 401);
+  r = await post(env, { ts: Math.floor(Date.now() / 1000) - 4000, sig: 'de'.repeat(32) });
+  ok('a stale timestamp is refused', r.status === 401 && /too old/.test(r.body.reason), JSON.stringify(r.body));
+
+  upstreamOk();
+  r = await signed(env);
+  ok('a correctly signed request goes through', r.status === 200 && r.body.ok === true, JSON.stringify(r.body));
+  ok('the model reply is passed back', r.body.response.choices[0].message.content.includes('Dal'));
+  ok('the reply is not cached', r.headers.get('cache-control') === 'no-store');
+
+  // Signature covers the body: swapping it after signing must fail.
+  const ts = Math.floor(Date.now() / 1000);
+  const sig = await signRequest(SECRET, ts, BODY);
+  r = await post(env, { ts, sig, body: JSON.stringify({ model: 'expensive', messages: [] }) });
+  ok('a tampered body is refused', r.status === 401);
+
+  // The key must never leave the worker.
+  let seen = null;
+  stub(async (url, init) => { seen = { url, init }; return new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }); });
+  await signed(env);
+  ok('calls PayPerQ', String(seen.url).includes('api.ppq.ai'));
+  ok('sends the key as a bearer token', seen.init.headers.authorization === 'Bearer sk-x');
+  ok('the key is never in the response', !JSON.stringify(r.body || {}).includes('sk-x'));
+
+  // PPQ_MODEL overrides whatever the device asked for.
+  stub(async (url, init) => { seen = { url, init }; return new Response('{"choices":[]}', { status: 200, headers: { 'content-type': 'application/json' } }); });
+  await signed({ ...env, PPQ_MODEL: 'pinned/model' });
+  ok('a pinned model overrides the request', JSON.parse(seen.init.body).model === 'pinned/model');
+
+  // Upstream failures become readable reasons.
+  for (const [status, re] of [[401, /key was rejected/], [402, /balance is empty/], [500, /returned 500 \u2014 upstream/]]) {
+    stub(async () => new Response('{"error":{"message":"upstream"}}', { status, headers: { 'content-type': 'application/json' } }));
+    const f = await signed(env);
+    ok(`upstream ${status} is explained`, f.status === 502 && re.test(f.body.reason), JSON.stringify(f.body));
+  }
+  stub(async () => { const e = new Error('timed out'); e.name = 'TimeoutError'; throw e; });
+  r = await signed(env);
+  ok('a slow model is explained', r.status === 502 && /took too long/.test(r.body.reason), JSON.stringify(r.body));
+
+  stub(async () => new Response('not json', { status: 200, headers: { 'content-type': 'application/json' } }));
+  r = await signed(env);
+  ok('an unreadable upstream reply is caught', r.status === 502);
+
+  r = await post(env, { body: 'x'.repeat(7_000_000) });
+  ok('an oversized image is refused before anything else', r.status === 413, JSON.stringify(r.body));
+
+  upstreamOk();
+  const tsb = Math.floor(Date.now() / 1000);
+  r = await post(env, { body: 'not json', ts: tsb, sig: await signRequest(SECRET, tsb, 'not json') });
+  ok('a signed but malformed body is a 400', r.status === 400);
+
+  // The URL route must still work with an env present.
+  stub(async () => htmlRes('<script type="application/ld+json">{"@type":"Recipe","name":"S"}</script>'));
+  const g = await call('https://site.example/x', {}, env);
+  ok('the page route is unaffected', g.status === 200 && g.body.ok === true, JSON.stringify(g.body));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

@@ -87,6 +87,8 @@ subscribe → decrypt → merge → republish shape are Pantry's, unchanged.
 | `cooking.test.js` | step grouping, timers — `node cooking.test.js` |
 | `nav.test.js` | back-navigation — `node nav.test.js` |
 | `check-app.js` | static checks over index.html — `node check-app.js` |
+| `vision.js` | photo → schema.org JSON-LD, and household request signing |
+| `vision.test.js` | photo import — `node vision.test.js` |
 | `tools/preview.js` | renders the layout at tablet sizes — `node tools/preview.js` |
 | `worker/recipe-proxy.test.js` | worker tests against a stubbed fetch |
 | `index.html` | sync engine, UI, diagnostics |
@@ -105,7 +107,7 @@ node test.js
 ./run-tests.sh
 ```
 
-337 assertions across seven suites.
+467 assertions across eight suites.
 
 `check-app.js` is worth naming separately: the module inside `index.html` can't
 be imported under test because it pulls Preact and nostr-tools from esm.sh, so

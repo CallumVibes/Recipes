@@ -20,7 +20,7 @@ const body = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 
 section('the module parses');
 {
-  const stripped = body.replace(/^import .*?from '(https:\/\/[^']+|\.\/[^']+)';$/gm, '');
+  const stripped = body.replace(/^import\s[\s\S]*?from\s*'(?:https:\/\/[^']+|\.\/[^']+)';$/gm, '');
   writeFileSync('/tmp/_check.mjs', stripped);
   let err = '';
   try { execFileSync(process.execPath, ['--check', '/tmp/_check.mjs'], { stdio: 'pipe' }); }
@@ -111,16 +111,19 @@ section('an installed PWA can actually get an update');
   // answer the service-worker update check from its own HTTP cache and the
   // modules were served cache-first.
   const sw = readFileSync('sw.js', 'utf8');
-  const build = (html.match(/const BUILD = '([^']+)'/) || [])[1];
+  const build = (html.match(/window\.__BUILD = '([^']+)'/) || [])[1];
   const cacheV = (sw.match(/const CACHE_VERSION = '([^']+)'/) || [])[1];
-  ok('index.html declares a BUILD', !!build, 'add `const BUILD = ...`');
+  ok('index.html declares a BUILD', !!build, 'add `window.__BUILD = ...`');
   ok('sw.js declares a CACHE_VERSION', !!cacheV);
   ok('the two match, so a release busts the cache', build === cacheV, `${build} vs ${cacheV}`);
   ok('the build id is shown in diagnostics', /\$\{BUILD\}/.test(body));
 
+  ok('the worker is registered at a URL carrying the build id',
+    /register\(\s*`sw\.js\?v=\$\{window\.__BUILD\}`/.test(html),
+    'a cached sw.js at a fixed URL hides a new worker from the browser');
   ok('the worker script is never served from the HTTP cache',
-    /register\('sw\.js',\s*\{[^}]*updateViaCache:\s*'none'/.test(html),
-    "register('sw.js', { updateViaCache: 'none' })");
+    /updateViaCache:\s*'none'/.test(html),
+    "pass { updateViaCache: 'none' } to register()");
   ok('an update is checked for when the app comes to the foreground',
     /reg\.update\(\)/.test(html));
   ok('the app reloads when a new worker takes control',

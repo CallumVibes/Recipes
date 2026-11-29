@@ -164,6 +164,10 @@
     .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
   }
   .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .filebtn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+    border:1px solid var(--edge); background:var(--card); border-radius:.6rem; padding:.7rem 1rem;
+    min-height:2.9rem; font-size:1rem; cursor:pointer; text-align:center; }
+  .filebtn input { display:none; }
   .updatepill { background:var(--accent); color:#fff; border-color:var(--accent); font-size:.78rem;
     padding:.3rem .7rem; min-height:0; border-radius:1rem; font-family:var(--sans); }
   .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
@@ -184,6 +188,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
+<script>window.__BUILD = '2026-11-29.11';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -195,15 +200,24 @@
    *   2. same-origin assets were served cache-first, so even once a new worker
    *      installed, the modules came from the old cache until it was evicted.
    *
-   * Now: the worker script is never served from cache, an update is checked
-   * for every time the app comes to the foreground, and when a new version is
-   * ready the app says so rather than silently running the old one.
+   *   3. worse, GitHub Pages ignores the _headers file and its CDN was serving
+   *      a stale sw.js while the rest of the site was current. A browser that
+   *      fetches identical bytes concludes there is no new worker — so the old
+   *      one kept serving its own cache and nothing updated, on a site that
+   *      was otherwise fully up to date.
+   *
+   * Now: the worker is registered at a URL carrying the build id, so a new
+   * build is a new URL that no cache entry can answer; it is never served
+   * from the HTTP cache; an update is checked for every time the app comes to
+   * the foreground; and when a new version is ready the app says so rather
+   * than silently running the old one.
    */
   window.__swUpdateReady = false;
   if ('serviceWorker' in navigator) {
     addEventListener('load', async () => {
       try {
-        const reg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' });
+        const reg = await navigator.serviceWorker.register(
+          `sw.js?v=${window.__BUILD}`, { updateViaCache: 'none', scope: './' });
         const announce = (worker) => {
           if (!worker) return;
           worker.addEventListener('statechange', () => {
@@ -258,6 +272,9 @@ import {
 import { groupSteps, parseStepDuration, formatClock, durationLabel } from './cooking.js';
 import { backFrom } from './nav.js';
 import {
+  visionRequest, readVisionResponse, deriveAuthSecret, signRequest, DEFAULT_VISION_MODEL,
+} from './vision.js';
+import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
 } from './pantry.js';
@@ -268,7 +285,7 @@ clearTimeout(window.__bootTimer);
 const html = htm.bind(h);
 
 /* --- config --------------------------------------------------------------- */
-const BUILD = '2026-11-29.10';        // shown in diagnostics; must match sw.js CACHE_VERSION
+const BUILD = window.__BUILD;   // set in the head, so the service worker URL carries it too
 const KIND = 30078;
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
 const MAX_PLAINTEXT_BYTES = 48000;        // same NIP-44 practical ceiling as Pantry
@@ -680,6 +697,7 @@ const store = (() => {
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
     updateReady: false,
+    visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timerLeft: null, timerLabel: '', timerRinging: false,
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
@@ -803,6 +821,28 @@ addEventListener('popstate', () => {
   actions.back();
 });
 
+/* A phone photo is several megapixels and most of that is wasted on a model
+ * reading print. Downscaling on the device cuts the upload — which on kitchen
+ * wifi is the slow part — and the cost, which is charged per image token. */
+async function downscaleImage(file, maxEdge = 1600, quality = 0.82) {
+  const bitmap = await (self.createImageBitmap
+    ? createImageBitmap(file)
+    : new Promise((res, rej) => {
+        const img = new Image();
+        img.onload = () => res(img);
+        img.onerror = rej;
+        img.src = URL.createObjectURL(file);
+      }));
+  const w0 = bitmap.width || bitmap.naturalWidth, h0 = bitmap.height || bitmap.naturalHeight;
+  const scale = Math.min(1, maxEdge / Math.max(w0, h0));
+  const w = Math.max(1, Math.round(w0 * scale)), h = Math.max(1, Math.round(h0 * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  canvas.getContext('2d').drawImage(bitmap, 0, 0, w, h);
+  bitmap.close?.();
+  return { dataUrl: canvas.toDataURL('image/jpeg', quality), w, h };
+}
+
 let toastTimer = null;
 function showToast(msg) {
   clearTimeout(toastTimer);
@@ -823,11 +863,17 @@ async function adopt(skHex) {
     onLog: pushLog,
   });
   store.set({ identity: { npub: identity.npub, nsec: identity.nsec }, persisted, screen: 'list' });
+  // Proves to the worker that a request came from this household, without
+  // the worker ever holding anything that could decrypt a recipe.
+  try { store.set({ authSecret: await deriveAuthSecret(bytesToHex(identity.sk)) }); } catch {}
   await sync.start();
 }
 
 async function boot() {
-  store.set({ proxyUrl: (await getMeta('proxyUrl')) || '' });
+  store.set({
+    proxyUrl: (await getMeta('proxyUrl')) || '',
+    visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
+  });
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
   if (linkKey) {
     try {
@@ -990,6 +1036,47 @@ const actions = {
       pushLog(`import proxy unreachable: ${e}`);
     }
   },
+  setVisionModel: async (m) => {
+    const v = String(m || '').trim() || DEFAULT_VISION_MODEL;
+    await setMeta('visionModel', v);
+    store.set({ visionModel: v });
+  },
+  /* Photograph a recipe out of a book. The model is asked for schema.org
+   * JSON-LD, so the answer goes down the same path a recipe website does and
+   * lands in the edit screen for checking — never saved straight off. */
+  importPhoto: async (file) => {
+    const { proxyUrl, visionModel, authSecret } = store.get();
+    if (!file) return;
+    if (!proxyUrl) { store.set({ visionError: 'No proxy set yet \u2014 see below.' }); return; }
+    store.set({ visionBusy: true, visionError: '', importError: '' });
+    try {
+      const { dataUrl, w, h } = await downscaleImage(file);
+      pushLog(`photo ${w}\u00d7${h}, ${Math.round(dataUrl.length / 1366)} KB after downscaling`);
+      const body = JSON.stringify(visionRequest(dataUrl, visionModel));
+      const ts = Math.floor(Date.now() / 1000);
+      const headers = { 'content-type': 'application/json', 'x-ts': String(ts) };
+      if (authSecret) headers['x-sig'] = await signRequest(authSecret, ts, body);
+      const res = await fetch(`${proxyUrl}/vision`, { method: 'POST', headers, body });
+      const j = await res.json().catch(() => null);
+      if (!j || !j.ok) {
+        store.set({ visionBusy: false,
+          visionError: (j && j.reason) || `the proxy returned ${res.status}` });
+        pushLog(`photo import failed: ${(j && j.reason) || res.status}`);
+        return;
+      }
+      const out = readVisionResponse(j.response);
+      if (!out.ok) {
+        store.set({ visionBusy: false, visionError: `${out.reason} \u2014 try a straighter, closer photo.` });
+        return;
+      }
+      pushLog(`read "${out.fields.title}" from a photo`);
+      store.set({ visionBusy: false, screen: 'edit', isNew: true, returnTo: 'list',
+        editing: draftFromFields(out.fields) });
+    } catch (e) {
+      store.set({ visionBusy: false, visionError: `Could not read that image (${e})` });
+      pushLog(`photo import error: ${e}`);
+    }
+  },
   importFromPaste: (text) => {
     const out = importRecipe(text);
     if (!out.ok) { store.set({ importError: out.reason }); return; }
@@ -998,6 +1085,12 @@ const actions = {
   },
   showDiag: () => store.set({ screen: 'diag' }),
   applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
+  copyAuthSecret: async () => {
+    const v = store.get().authSecret;
+    if (!v) { showToast('No auth secret yet'); return; }
+    try { await navigator.clipboard.writeText(v); showToast('Auth secret copied \u2014 paste it into the worker'); }
+    catch { showToast('Could not copy \u2014 it is shown in the table below'); }
+  },
   /* The escape hatch for when an installed app has wedged itself on an old
    * version: drop every cache and the worker, then reload from the network. */
   forceUpdate: async () => {
@@ -1315,7 +1408,7 @@ function Edit({ editing, isNew }) {
     </div>`;
 }
 
-function Import({ proxyUrl, importBusy, importError, importNote }) {
+function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, visionError, visionModel }) {
   const [url, setUrl] = useState('');
   const [paste, setPaste] = useState('');
   const [proxy, setProxy] = useState(proxyUrl);
@@ -1360,6 +1453,32 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
     </div>
 
     <div class="card">
+      <strong style="font-size:.95rem">Or photograph it</strong>
+      <p class="hint" style="margin-bottom:.5rem">
+        A page from a book, or a screenshot. Read by AI through your own proxy, then
+        shown to you to check before anything is saved.
+      </p>
+      <div class="row">
+        <label class="filebtn grow">
+          \u{1F4F7} Take a photo
+          <input type="file" accept="image/*" capture="environment" disabled=${visionBusy}
+            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); }} />
+        </label>
+        <label class="filebtn grow">
+          Choose an image
+          <input type="file" accept="image/*" disabled=${visionBusy}
+            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); }} />
+        </label>
+      </div>
+      ${visionBusy ? html`<p class="hint">Reading the photo\u2026 this takes a few seconds.</p>` : null}
+      ${visionError ? html`<div class="warnbox">${visionError}</div>` : null}
+      <p class="hint" style="margin-top:.5rem">
+        Model: <code>${visionModel}</code>. Quantities are transcribed, not converted \u2014
+        check them against the page before saving.
+      </p>
+    </div>
+
+    <div class="card">
       <strong style="font-size:.95rem">Or paste the page</strong>
       <p class="hint" style="margin-bottom:.4rem">
         For sites that refuse automated requests. Open the recipe, view source, paste the lot.
@@ -1374,7 +1493,7 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
     </div>`;
 }
 
-function Diag({ diag, logs, status, identity, persisted, updateReady }) {
+function Diag({ diag, logs, status, identity, persisted, updateReady, visionModel, authSecret }) {
   // Measured, not assumed. An installed app and a browser tab on the same
   // device can report different widths, and a tablet's CSS pixel count
   // depends on its density — which is what decides whether columns appear.
@@ -1395,6 +1514,7 @@ function Diag({ diag, logs, status, identity, persisted, updateReady }) {
           <button onClick=${actions.refresh}>Pull now</button>
           <button onClick=${actions.copyLink}>Copy share link</button>
           <button onClick=${actions.forceUpdate}>Force update</button>
+          <button onClick=${actions.copyAuthSecret}>Copy auth secret</button>
         </div>
         <table>
           <tr><td>relay status</td><td>${status.online ? 'online' : 'offline'}${status.pending ? ', pending' : ''}</td></tr>
@@ -1419,6 +1539,8 @@ function Diag({ diag, logs, status, identity, persisted, updateReady }) {
           <tr><td>list events seen</td><td>${s.pantryEvents}</td></tr>
           <tr><td>list writes</td><td>${s.pantryPublished}${diag.pantry.bytes ? ` (${diag.pantry.bytes} B)` : ''}</td></tr>
           <tr><td>list created_at</td><td>${diag.pantry.at || '\u2014'}</td></tr>
+          <tr><td>vision model</td><td class="k">${visionModel}</td></tr>
+          <tr><td>proxy auth secret</td><td class="k">${authSecret || '\u2014'}</td></tr>
           <tr><td>pantry d tag</td><td class="k">${diag.pantryDTag}</td></tr>
           <tr><td>relays</td><td class="k">${diag.relays.join(' ')}</td></tr>
         </table>
@@ -1469,9 +1591,11 @@ function App() {
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
-        importError=${s.importError} importNote=${s.importNote} />` : null}
+        importError=${s.importError} importNote=${s.importNote} visionBusy=${s.visionBusy}
+        visionError=${s.visionError} visionModel=${s.visionModel} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
-        identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady} />` : null}
+        identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady}
+        visionModel=${s.visionModel} authSecret=${s.authSecret} />` : null}
     ${s.toast ? html`<div class="toast">${s.toast}</div>` : null}`;
 }
 
