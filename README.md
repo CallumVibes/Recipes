@@ -128,8 +128,8 @@ npx wrangler deploy worker/recipe-proxy.js --name recipe-proxy --compatibility-d
 ```
 
 Then put the app's own origin in `ALLOWED_ORIGINS` at the top of the worker, and
-paste the worker's address into the app under **Import from a link → Import
-proxy**. It's stored per device, so no code change is needed after deploying.
+paste the worker's address into the app under **+ Recipe → Import from a link →
+Import proxy**. It's stored per device, so no code change is needed after deploying.
 
 **Paste-the-page is kept as a fallback, not a consolation.** Big recipe sites
 sit behind bot walls and answer an automated fetch with a 403; the worker

@@ -431,7 +431,7 @@ const store = (() => {
   let s = {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
-    persisted: null, scale: 1,
+    persisted: null, scale: 1, cameFrom: null,
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
@@ -509,6 +509,8 @@ const actions = {
     if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false });
   },
   saveDraft: (draft) => {
+    const blank = !draft.title.trim() && !draft.ingredients.trim() && !draft.steps.trim();
+    if (blank) { store.set({ screen: 'list', editing: null }); return; }
     const patch = {
       title: draft.title.trim(),
       servings: draft.servings.trim(),
@@ -524,8 +526,15 @@ const actions = {
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
     store.set({ screen: 'list', editing: null });
   },
-  cancel: () => store.set({ screen: 'list', editing: null }),
-  openImport: () => store.set({ screen: 'import', importError: '', importNote: '' }),
+  cancel: () => {
+    // Back out of import to the blank recipe it was opened from, not the list.
+    if (store.get().screen === 'import' && store.get().cameFrom === 'edit' && store.get().editing) {
+      store.set({ screen: 'edit', cameFrom: null });
+      return;
+    }
+    store.set({ screen: 'list', editing: null, cameFrom: null });
+  },
+  openImport: () => store.set({ screen: 'import', importError: '', importNote: '', cameFrom: 'edit' }),
   saveProxy: async (u) => {
     const v = String(u || '').trim().replace(/\/+$/, '');
     await setMeta('proxyUrl', v);
@@ -659,9 +668,6 @@ function List({ recipes, status }) {
               </div>
               <span style="color:var(--faint)">›</span>
             </div>`)}
-      <div class="row" style="margin-top:1rem">
-        <button class="grow" onClick=${actions.openImport}>Import from a link</button>
-      </div>
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
     </div>`;
 }
@@ -673,6 +679,12 @@ function Edit({ editing, isNew }) {
   const preview = d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean);
   return html`
     <div class="card">
+      ${isNew ? html`
+        <button class="grow" style="width:100%" onClick=${actions.openImport}>
+          Import from a link
+        </button>
+        <p class="hint" style="text-align:center;margin:.5rem 0 .2rem">or write it out below</p>
+      ` : null}
       <label>Title</label>
       <input value=${d.title} onInput=${set('title')} placeholder="Tomato and red lentil soup" />
       <div class="row">
