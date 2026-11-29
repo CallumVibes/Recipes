@@ -1,0 +1,206 @@
+/* Recipes — CRDT core.
+ *
+ * Pure JS, zero imports, no DOM: so it runs unchanged in the browser and in
+ * node, which is the point — the merge properties are tested in test.js
+ * rather than asserted in a comment.
+ *
+ * Carried over from Pantry unchanged: the LWW register, mergeReg, and the
+ * monotonic clock. What changed is the unit of replication. Pantry keeps one
+ * state object for the whole list and publishes it as a single event; a box of
+ * recipes does not fit in one event (48 KB of plaintext, ~17 typical recipes),
+ * so here each recipe is its own replicated document and the merge is applied
+ * per recipe. There is deliberately NO index document: recipes are discovered
+ * by subscribing to the author's events, so there is no second thing to keep
+ * consistent and no "index lists a recipe whose event is missing" state.
+ */
+
+/* --- monotonic clock ------------------------------------------------------ */
+/* Timestamps must never go backwards within a session, or an edit made in the
+ * same millisecond as a merge can lose. observe() pulls our clock forward past
+ * anything we receive, so our next write beats what we have already seen. */
+let lastTs = 0;
+export function now() { const t = Math.max(Date.now(), lastTs + 1); lastTs = t; return t; }
+export function observe(t) { if (t > lastTs) lastTs = t; }
+export function clockState() { return lastTs; }          // for diagnostics
+
+export function randomHex(n, rng) {
+  const b = new Uint8Array(n);
+  if (rng) rng(b); else crypto.getRandomValues(b);
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+export const newClientId = (rng) => randomHex(4, rng);
+export const newRecipeId = (rng) => randomHex(8, rng);
+
+/* --- LWW register --------------------------------------------------------- */
+/* {v: value, t: timestamp, c: clientId}. Ties break on clientId so two devices
+ * writing in the same millisecond converge on the same winner rather than each
+ * keeping its own. Unchanged from Pantry. */
+export const reg = (v, c) => ({ v, t: now(), c });
+export function mergeReg(a, b) {
+  if (a.t !== b.t) return a.t > b.t ? a : b;
+  if (a.c !== b.c) return a.c > b.c ? a : b;
+  return a;
+}
+
+/* --- the recipe document -------------------------------------------------- */
+/* Every field is a register, including the two arrays. ingredients and steps
+ * merge whole-array rather than element-wise: two devices editing different
+ * steps of the same recipe at once means one device's edit wins outright.
+ * That is the deliberate trade — element-wise would need a sequence CRDT, and
+ * in a household the realistic conflict is "two people opened the same recipe",
+ * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'deleted'];
+const EMPTY_REG = { v: '', t: 0, c: '' };
+const MISSING = { ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' }, deleted: { v: false, t: 0, c: '' } };
+const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
+
+export function newRecipe(c, f = {}, rng) {
+  return {
+    id: f.id || newRecipeId(rng),
+    born: now(),
+    title: reg(f.title || '', c),
+    servings: reg(f.servings || '', c),
+    tags: reg(f.tags || '', c),
+    notes: reg(f.notes || '', c),
+    ingredients: reg(f.ingredients || [], c),
+    steps: reg(f.steps || [], c),
+    deleted: reg(false, c),
+  };
+}
+
+export function mergeRecipe(a, b) {
+  const out = { id: a.id, born: Math.min(a.born, b.born) };
+  for (const k of RECIPE_FIELDS) out[k] = mergeReg(field(a, k), field(b, k));
+  return out;
+}
+
+/* Pull our clock past every timestamp in a document we just received. */
+export function observeRecipe(r) {
+  for (const k of RECIPE_FIELDS) { const f = r[k]; if (f && typeof f.t === 'number') observe(f.t); }
+}
+
+export function setFields(r, c, patch) {
+  const next = { ...r };
+  for (const [k, v] of Object.entries(patch)) next[k] = reg(v, c);
+  return next;
+}
+export const markDeleted = (r, c) => setFields(r, c, { deleted: true });
+export const restore = (r, c) => setFields(r, c, { deleted: false });
+
+/* --- the box (a local map of recipes; never published as one document) ---- */
+export function mergeBox(a, b) {
+  const out = { ...a };
+  for (const [id, br] of Object.entries(b)) {
+    observeRecipe(br);
+    out[id] = out[id] ? mergeRecipe(out[id], br) : br;
+  }
+  return out;
+}
+
+export function visibleRecipes(box) {
+  return Object.values(box)
+    .filter((r) => !field(r, 'deleted').v)
+    .sort((x, y) => {
+      const t = field(x, 'title').v.localeCompare(field(y, 'title').v);
+      return t || x.born - y.born;
+    });
+}
+
+/* --- structural equality -------------------------------------------------- */
+/* Key order independent, so a document that survived a JSON round trip on
+ * another device compares equal to ours. Used to decide two things: whether a
+ * merge changed anything (do we re-render?) and whether the sender was behind
+ * (do we republish to heal them?). */
+export function canonical(x) {
+  if (x === null || typeof x !== 'object') return JSON.stringify(x);
+  if (Array.isArray(x)) return `[${x.map(canonical).join(',')}]`;
+  return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(',')}}`;
+}
+export const equal = (a, b) => canonical(a) === canonical(b);
+
+/* --- validation ----------------------------------------------------------- */
+/* Runs on every decrypted payload before it is merged. The key is shared with
+ * Pantry, so the subscription also returns Pantry's own shopping-list event;
+ * it decrypts fine and must be rejected here rather than merged as a recipe. */
+export function isRecipePayload(p) {
+  if (!p || p.v !== 1 || p.k !== 'recipe' || !p.r || typeof p.r !== 'object') return false;
+  const r = p.r;
+  if (typeof r.id !== 'string' || !r.id || typeof r.born !== 'number') return false;
+  for (const k of RECIPE_FIELDS) {
+    const f = r[k];
+    if (f === undefined) continue;                   // tolerate fields added later
+    if (!f || typeof f !== 'object' || typeof f.t !== 'number') return false;
+  }
+  if (r.ingredients && !Array.isArray(r.ingredients.v)) return false;
+  if (r.steps && !Array.isArray(r.steps.v)) return false;
+  return true;
+}
+
+/* --- servings scaling (pure, so it is testable before any UI uses it) ----- */
+/* Ingredient: {q, u, n} — quantity as written, unit, name. q stays a string so
+ * "1 1/2" and "a pinch" both survive a round trip; only parseable quantities
+ * scale, the rest pass through untouched. */
+export function parseQty(q) {
+  const s = String(q == null ? '' : q).trim();
+  if (!s) return null;
+  let m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/);                      // 1 1/2
+  if (m) return Number(m[1]) + Number(m[2]) / Number(m[3]);
+  m = s.match(/^(\d+)\/(\d+)$/);                                  // 3/4
+  if (m) return Number(m[1]) / Number(m[2]);
+  m = s.match(/^(\d+(?:\.\d+)?)$/);                               // 2 or 2.5
+  if (m) return Number(m[1]);
+  return null;
+}
+export function formatQty(n) {
+  if (!isFinite(n)) return '';
+  const r = Math.round(n * 100) / 100;
+  if (Number.isInteger(r)) return String(r);
+  const whole = Math.floor(r); const frac = r - whole;
+  for (const [num, den] of [[1, 4], [1, 3], [1, 2], [2, 3], [3, 4]]) {
+    if (Math.abs(frac - num / den) < 0.02) return whole ? `${whole} ${num}/${den}` : `${num}/${den}`;
+  }
+  return String(r);
+}
+export function scaleQty(q, factor) {
+  const n = parseQty(q);
+  return n === null ? q : formatQty(n * factor);
+}
+
+/* --- ingredient lines ----------------------------------------------------- */
+/* Typing is the only input method on a kitchen tablet worth supporting, so
+ * ingredients are entered one per line and split into {q, u, n} here. The
+ * split only has to be good enough to scale the quantity: anything it cannot
+ * read stays whole in n, where it still shows correctly and simply does not
+ * scale. */
+const UNITS = [
+  'g', 'kg', 'mg', 'ml', 'l', 'litre', 'litres', 'cl',
+  'tsp', 'tsps', 'teaspoon', 'teaspoons', 'tbsp', 'tbsps', 'tablespoon', 'tablespoons',
+  'cup', 'cups', 'oz', 'lb', 'lbs', 'pint', 'pints', 'fl', 'floz',
+  'clove', 'cloves', 'tin', 'tins', 'can', 'cans', 'pack', 'packs', 'packet', 'packets',
+  'handful', 'handfuls', 'pinch', 'pinches', 'slice', 'slices', 'sprig', 'sprigs',
+  'bunch', 'bunches', 'stick', 'sticks', 'sheet', 'sheets', 'jar', 'jars',
+];
+const UNIT_SET = new Set(UNITS);
+
+export function parseIngredientLine(line) {
+  const s = String(line == null ? '' : line).trim().replace(/\s+/g, ' ');
+  if (!s) return null;
+  // leading quantity: "1 1/2", "3/4", "2.5", "2"
+  const m = s.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*(.*)$/);
+  if (!m) return { q: '', u: '', n: s };
+  const q = m[1].replace(/\s+/g, ' ');
+  let rest = m[2];
+  // a unit glued to the number ("200g") lands in rest already
+  const um = rest.match(/^([A-Za-z]+)\.?\s*(.*)$/);
+  if (um && UNIT_SET.has(um[1].toLowerCase())) {
+    let unit = um[1].toLowerCase(); let tail = um[2];
+    if (unit === 'fl') { const oz = tail.match(/^oz\.?\s*(.*)$/i); if (oz) { unit = 'fl oz'; tail = oz[1]; } }
+    return { q, u: unit, n: tail.trim() };
+  }
+  return { q, u: '', n: rest.trim() };
+}
+
+export function formatIngredient(ing, factor = 1) {
+  const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
+  return [q, ing.u, ing.n].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}

@@ -1,0 +1,9 @@
+# Keeps the service worker from being served stale, and gives the manifest its
+# proper type. GitHub Pages ignores this file; it matters if this ever moves to
+# Netlify, as Pantry did.
+/sw.js
+  Cache-Control: no-cache
+  Content-Type: text/javascript; charset=utf-8
+
+/manifest.webmanifest
+  Content-Type: application/manifest+json; charset=utf-8

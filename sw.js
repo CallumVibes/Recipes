@@ -1,0 +1,75 @@
+/* Service worker for Recipes.
+ *
+ * Same strategy as Pantry: the app shell and the versioned CDN modules are
+ * cached so the box opens and reads from IndexedDB with no network at all.
+ * Relay WebSocket traffic is never touched — it isn't a fetch, and recipe data
+ * must always come from IndexedDB plus a live merge, never from this cache.
+ *
+ * No orientation lock and no share target yet; neither is needed by the
+ * harness. Bump CACHE_VERSION to push a new shell to installed clients.
+ */
+const CACHE_VERSION = 'v1';
+const SHELL = `shell-${CACHE_VERSION}`;
+const RUNTIME = `runtime-${CACHE_VERSION}`;
+
+const SHELL_ASSETS = [
+  './',
+  './index.html',
+  './crdt.js',
+  './manifest.webmanifest',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-512-maskable.png',
+  './apple-touch-icon.png',
+].map((p) => new URL(p, self.registration.scope).toString());
+
+self.addEventListener('install', (event) => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL);
+    await Promise.allSettled(SHELL_ASSETS.map((u) => cache.add(u)));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    const keep = new Set([SHELL, RUNTIME]);
+    for (const key of await caches.keys()) if (!keep.has(key)) await caches.delete(key);
+    await self.clients.claim();
+  })());
+});
+
+const scopeUrl = () => self.registration.scope;
+const isCdn = (url) => url.hostname === 'esm.sh';
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+
+  if (req.mode === 'navigate') {
+    event.respondWith((async () => {
+      try { return await fetch(req); }
+      catch {
+        const cache = await caches.open(SHELL);
+        return (await cache.match(new URL('./index.html', scopeUrl()).toString()))
+          || (await cache.match(new URL('./', scopeUrl()).toString()))
+          || Response.error();
+      }
+    })());
+    return;
+  }
+  if (isCdn(url)) { event.respondWith(cacheFirst(req, RUNTIME)); return; }
+  if (url.origin === self.location.origin) event.respondWith(cacheFirst(req, SHELL));
+});
+
+async function cacheFirst(req, cacheName) {
+  const cache = await caches.open(cacheName);
+  const hit = await cache.match(req);
+  if (hit) return hit;
+  try {
+    const res = await fetch(req);
+    if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
+    return res;
+  } catch { return hit || Response.error(); }
+}

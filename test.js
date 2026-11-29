@@ -1,0 +1,171 @@
+/* Merge-property tests for the recipe CRDT.
+ *
+ *   node test.js
+ *
+ * Pantry's merge carried a comment saying it was validated as commutative /
+ * idempotent / associative. The unit of replication changed here (per recipe
+ * rather than per list), so that claim is re-established rather than inherited.
+ */
+import {
+  reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
+  canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
+  parseIngredientLine, formatIngredient,
+} from './crdt.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => {
+  if (cond) { pass++; } else { fail++; console.log(`  FAIL  ${name}${extra ? `\n        ${extra}` : ''}`); }
+};
+const section = (s) => console.log(`\n${s}`);
+
+/* deterministic rng so a failure is reproducible */
+let seed = 42;
+const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+const pick = (xs) => xs[Math.floor(rnd() * xs.length)];
+const rngBytes = (b) => { for (let i = 0; i < b.length; i++) b[i] = Math.floor(rnd() * 256); };
+
+/* --- register ------------------------------------------------------------- */
+section('LWW register');
+{
+  const a = { v: 'a', t: 5, c: 'aaaa' }, b = { v: 'b', t: 9, c: 'bbbb' };
+  ok('newer timestamp wins', mergeReg(a, b).v === 'b');
+  ok('commutative', equal(mergeReg(a, b), mergeReg(b, a)));
+  const c1 = { v: 'x', t: 7, c: 'aaaa' }, c2 = { v: 'y', t: 7, c: 'bbbb' };
+  ok('tie breaks on clientId, both directions agree', equal(mergeReg(c1, c2), mergeReg(c2, c1)));
+  ok('tie winner is the higher clientId', mergeReg(c1, c2).v === 'y');
+  ok('idempotent', equal(mergeReg(a, a), a));
+}
+
+/* --- recipe document ------------------------------------------------------ */
+section('recipe document');
+{
+  const r = newRecipe('aaaa', { title: 'Soup', ingredients: [{ q: '2', u: 'tbsp', n: 'oil' }], steps: ['Heat oil'] }, rngBytes);
+  const mine = setFields(r, 'aaaa', { title: 'Tomato soup' });
+  const theirs = setFields(r, 'bbbb', { servings: '4' });
+  const m1 = mergeRecipe(mine, theirs), m2 = mergeRecipe(theirs, mine);
+  ok('concurrent edits to different fields both survive',
+    m1.title.v === 'Tomato soup' && m1.servings.v === '4');
+  ok('commutative', equal(m1, m2), canonical(m1) + '\n        ' + canonical(m2));
+  ok('idempotent', equal(mergeRecipe(m1, m1), m1));
+  // born only ever differs between copies that drifted (an older build, a
+  // hand-edited payload). Keeping the earliest means a recipe's creation date
+  // cannot be pushed forward by a stale peer.
+  const early = { ...r, born: 1000 }, late = { ...r, born: 9000 };
+  ok('born is the earliest of the two', mergeRecipe(early, late).born === 1000);
+  ok('born is the earliest in either order', mergeRecipe(late, early).born === 1000);
+
+  const old = newRecipe('aaaa', { title: 'Old' }, rngBytes);
+  const gone = markDeleted(old, 'aaaa');
+  ok('tombstone survives a merge with the pre-delete copy', mergeRecipe(gone, old).deleted.v === true);
+  ok('tombstone survives in either order', mergeRecipe(old, gone).deleted.v === true);
+
+  const missing = { id: r.id, born: r.born, title: reg('From an older build', 'cccc') };
+  ok('a document missing newer fields merges without throwing',
+    mergeRecipe(r, missing).ingredients.v.length === 1);
+}
+
+/* --- associativity + convergence under random interleavings -------------- */
+section('convergence (200 randomised histories, 3 replicas)');
+{
+  const titles = ['Soup', 'Dal', 'Chilli', 'Risotto', 'Curry'];
+  let worst = null;
+  for (let trial = 0; trial < 200; trial++) {
+    const base = newRecipe('aaaa', { title: 'Base', steps: ['one'] }, rngBytes);
+    const clients = ['aaaa', 'bbbb', 'cccc'];
+    // each replica starts from the same document and applies its own edits
+    const replicas = clients.map((c) => {
+      let r = base;
+      const nOps = 1 + Math.floor(rnd() * 4);
+      for (let i = 0; i < nOps; i++) {
+        const op = pick(['title', 'servings', 'steps', 'ingredients', 'delete']);
+        if (op === 'delete') r = markDeleted(r, c);
+        else if (op === 'steps') r = setFields(r, c, { steps: [pick(titles), pick(titles)] });
+        else if (op === 'ingredients') r = setFields(r, c, { ingredients: [{ q: String(1 + Math.floor(rnd() * 5)), u: 'g', n: pick(titles) }] });
+        else r = setFields(r, c, { [op]: pick(titles) });
+      }
+      return r;
+    });
+    const [x, y, z] = replicas;
+    // every grouping and ordering of the same three documents
+    const orders = [
+      mergeRecipe(mergeRecipe(x, y), z),
+      mergeRecipe(x, mergeRecipe(y, z)),
+      mergeRecipe(mergeRecipe(z, y), x),
+      mergeRecipe(mergeRecipe(y, z), x),
+      mergeRecipe(z, mergeRecipe(x, y)),
+      mergeRecipe(mergeRecipe(x, z), y),
+    ];
+    const first = canonical(orders[0]);
+    if (!orders.every((o) => canonical(o) === first)) { worst = { trial, orders }; break; }
+  }
+  ok('all orderings and groupings converge', worst === null,
+    worst ? `diverged on trial ${worst.trial}` : '');
+}
+
+/* --- the box -------------------------------------------------------------- */
+section('box merge');
+{
+  const a = newRecipe('aaaa', { title: 'A' }, rngBytes);
+  const b = newRecipe('bbbb', { title: 'B' }, rngBytes);
+  const mine = { [a.id]: a };
+  const theirs = { [b.id]: b };
+  ok('union of disjoint boxes', Object.keys(mergeBox(mine, theirs)).length === 2);
+  ok('commutative', equal(mergeBox(mine, theirs), mergeBox(theirs, mine)));
+  ok('idempotent', equal(mergeBox(mergeBox(mine, theirs), theirs), mergeBox(mine, theirs)));
+  const withDeleted = { ...mergeBox(mine, theirs), [a.id]: markDeleted(a, 'aaaa') };
+  ok('deleted recipes are hidden from the list', visibleRecipes(withDeleted).length === 1);
+  ok('list sorts by title', visibleRecipes(mergeBox(mine, theirs))[0].title.v === 'A');
+}
+
+/* --- payload validation --------------------------------------------------- */
+section('payload validation');
+{
+  const r = newRecipe('aaaa', { title: 'Soup' }, rngBytes);
+  ok('accepts a recipe payload', isRecipePayload({ v: 1, k: 'recipe', r }));
+  ok("rejects Pantry's shopping list", !isRecipePayload({ v: 1, items: {}, history: {} }));
+  ok('rejects a recipe with no id', !isRecipePayload({ v: 1, k: 'recipe', r: { ...r, id: '' } }));
+  ok('rejects a wrong version', !isRecipePayload({ v: 2, k: 'recipe', r }));
+  ok('rejects a mangled register', !isRecipePayload({ v: 1, k: 'recipe', r: { ...r, title: 'Soup' } }));
+  ok('rejects steps that are not an array', !isRecipePayload({ v: 1, k: 'recipe', r: { ...r, steps: { v: 'one', t: 1, c: 'a' } } }));
+  ok('rejects null', !isRecipePayload(null));
+}
+
+/* --- servings scaling ----------------------------------------------------- */
+section('servings scaling');
+{
+  ok('parses integers', parseQty('2') === 2);
+  ok('parses decimals', parseQty('2.5') === 2.5);
+  ok('parses fractions', parseQty('3/4') === 0.75);
+  ok('parses mixed numbers', parseQty('1 1/2') === 1.5);
+  ok('gives up on prose', parseQty('a pinch') === null);
+  ok('gives up on empty', parseQty('') === null);
+  ok('doubling an integer', scaleQty('2', 2) === '4');
+  ok('halving to a fraction', scaleQty('1', 0.5) === '1/2');
+  ok('1 1/2 doubled is 3', scaleQty('1 1/2', 2) === '3');
+  ok('3/4 doubled is 1 1/2', scaleQty('3/4', 2) === '1 1/2');
+  ok('prose passes through untouched', scaleQty('a pinch', 3) === 'a pinch');
+  ok('formats a third', formatQty(1 / 3) === '1/3');
+  ok('round trip at 1x is stable', scaleQty('1 1/2', 1) === '1 1/2');
+}
+
+
+section('ingredient lines');
+{
+  const p = parseIngredientLine;
+  ok('number + unit + name', equal(p('2 tbsp olive oil'), { q: '2', u: 'tbsp', n: 'olive oil' }));
+  ok('unit glued to the number', equal(p('200g plain flour'), { q: '200', u: 'g', n: 'plain flour' }));
+  ok('mixed number', equal(p('1 1/2 tsp salt'), { q: '1 1/2', u: 'tsp', n: 'salt' }));
+  ok('fraction', equal(p('3/4 cup oat milk'), { q: '3/4', u: 'cup', n: 'oat milk' }));
+  ok('count with no unit', equal(p('3 onions, finely sliced'), { q: '3', u: '', n: 'onions, finely sliced' }));
+  ok('cloves as a unit', equal(p('4 cloves garlic'), { q: '4', u: 'cloves', n: 'garlic' }));
+  ok('fl oz', equal(p('5 fl oz water'), { q: '5', u: 'fl oz', n: 'water' }));
+  ok('no quantity at all', equal(p('Salt and pepper'), { q: '', u: '', n: 'Salt and pepper' }));
+  ok('blank line is dropped', p('   ') === null);
+  ok('a word that is not a unit stays in the name', equal(p('2 large tomatoes'), { q: '2', u: '', n: 'large tomatoes' }));
+  ok('round trips unchanged at 1x', formatIngredient(p('2 tbsp olive oil')) === '2 tbsp olive oil');
+  ok('scales the quantity only', formatIngredient(p('200g plain flour'), 2) === '400 g plain flour');
+  ok('unparseable quantity survives scaling', formatIngredient(p('Salt and pepper'), 4) === 'Salt and pepper');
+}
+
+console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
+process.exit(fail === 0 ? 0 : 1);

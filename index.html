@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#f4f1ea" />
+<meta name="description" content="A recipe box that syncs between your devices with no account and no server." />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Recipes" />
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="apple-touch-icon.png" />
+<title>Recipes — sync harness</title>
+<style>
+  /* System fonts only. Pantry loads Bricolage Grotesque from Google Fonts;
+     the kitchen tablet has no Google services and the wifi is patchy, so the
+     harness drops that network dependency. Revisit when the real UI lands. */
+  :root {
+    --paper:#f4f1ea; --card:#fffdf8; --edge:#e2ded2;
+    --ink:#231f1a; --soft:#6b6459; --faint:#a39b8d; --line:#e6e2d6;
+    --accent:#8a4f2d; --good:#3f6b45; --bad:#9c3328; --warn:#8a6d1f;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
+  body { font-size:17px; line-height:1.5; padding-bottom:5rem; }
+  #app { max-width:46rem; margin:0 auto; padding:0 1rem; }
+
+  header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
+    background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em; flex:1; }
+  .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .dot.on { background:var(--good); } .dot.pending { background:var(--warn); } .dot.off { background:var(--bad); }
+
+  button { font:inherit; font-size:1rem; border:1px solid var(--edge); background:var(--card); color:var(--ink);
+    border-radius:.6rem; padding:.7rem 1rem; cursor:pointer; min-height:2.9rem; }
+  button:active { transform:translateY(1px); }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); font-weight:500; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--soft); padding:.5rem .6rem; }
+  button.danger { color:var(--bad); border-color:#e6cdc8; }
+  .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+
+  input,textarea { font:inherit; font-size:1rem; width:100%; background:var(--card); color:var(--ink);
+    border:1px solid var(--edge); border-radius:.6rem; padding:.7rem .8rem; }
+  textarea { resize:vertical; line-height:1.55; }
+  label { display:block; font-size:.82rem; color:var(--soft); margin:.9rem 0 .3rem; font-weight:500; }
+  .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
+
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.9rem 1rem; margin:.6rem 0; }
+  .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
+  .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
+  .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
+  .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
+
+  .fab { position:fixed; right:max(1rem,calc(50vw - 22rem)); bottom:1.2rem; z-index:20;
+    border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
+
+  /* diagnostics — the reason this build exists */
+  .diag { font-family:var(--mono); font-size:.78rem; line-height:1.6; }
+  .diag table { width:100%; border-collapse:collapse; }
+  .diag td { padding:.22rem .4rem .22rem 0; vertical-align:top; border-bottom:1px solid var(--line); }
+  .diag td:first-child { color:var(--soft); white-space:nowrap; width:11rem; }
+  .diag .k { word-break:break-all; }
+  .log { font-family:var(--mono); font-size:.72rem; background:#fffdf8; border:1px solid var(--edge);
+    border-radius:.6rem; padding:.6rem; max-height:16rem; overflow:auto; white-space:pre-wrap; }
+  .log .t { color:var(--faint); }
+  .pill { font-family:var(--mono); font-size:.7rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.1rem .5rem; color:var(--soft); }
+  .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
+    font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
+</style>
+
+<script>
+  // If the module below never runs (file:// preview, no network for esm.sh on
+  // a cold cache), say so rather than showing a blank page.
+  window.__bootTimer = setTimeout(() => {
+    if (window.__booted) return;
+    document.getElementById('app').innerHTML =
+      '<div style="margin:15vh 0;text-align:center"><h2 style="font-size:1.2rem">Did not start</h2>' +
+      '<p style="color:#6b6459">Needs to be served over HTTPS, and needs one online load to cache its modules. ' +
+      'Open the hosted URL once while on wifi, then it works offline.</p></div>';
+  }, 10000);
+</script>
+<script>
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch((e) => console.warn('[sw]', e)));
+  }
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<script type="module">
+import { h, render } from 'https://esm.sh/preact@10.23.1';
+import { useState, useEffect } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
+import htm from 'https://esm.sh/htm@3.1.1';
+import { SimplePool } from 'https://esm.sh/nostr-tools@2.10.4/pool';
+import { finalizeEvent, getPublicKey, generateSecretKey } from 'https://esm.sh/nostr-tools@2.10.4/pure';
+import * as nip19 from 'https://esm.sh/nostr-tools@2.10.4/nip19';
+import { v2 as nip44v2 } from 'https://esm.sh/nostr-tools@2.10.4/nip44';
+import { sha256 } from 'https://esm.sh/@noble/hashes@1.4.0/sha256';
+import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashes@1.4.0/utils';
+import {
+  observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
+  setFields, markDeleted, visibleRecipes, equal, isRecipePayload,
+  parseIngredientLine, formatIngredient, scaleQty,
+} from './crdt.js';
+
+window.__booted = true;
+clearTimeout(window.__bootTimer);
+const html = htm.bind(h);
+
+/* --- config --------------------------------------------------------------- */
+const KIND = 30078;
+const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
+const MAX_PLAINTEXT_BYTES = 48000;        // same NIP-44 practical ceiling as Pantry
+const PANTRY_NS = 'kitchenostr/v1';       // Pantry's d-tag namespace — kept, so one key serves both apps
+const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff later
+
+/* d tags are hashed so the relay never learns the list's name, exactly as in
+ * Pantry. 'recipe/<id>' gives every recipe its own replaceable event, which is
+ * what lifts the 48 KB cap off the box as a whole: each recipe gets its own. */
+const deriveDTag = (pubkey, name) =>
+  bytesToHex(sha256(utf8ToBytes(`${PANTRY_NS}/${pubkey}/${name}`))).slice(0, 32);
+const recipeDTag = (pubkey, id) => deriveDTag(pubkey, `recipe/${id}`);
+
+/* --- IndexedDB ------------------------------------------------------------ */
+const DBN = 'recipebox';
+let _db;
+function db() {
+  if (_db) return _db;
+  _db = new Promise((res, rej) => {
+    const r = indexedDB.open(DBN, 1);
+    r.onupgradeneeded = () => { r.result.createObjectStore('boxes'); r.result.createObjectStore('meta'); };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+  return _db;
+}
+async function idb(store, mode, fn) {
+  try {
+    const d = await db();
+    return await new Promise((res, rej) => {
+      const rq = fn(d.transaction(store, mode).objectStore(store));
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+  } catch (e) { console.warn('[idb]', e); return undefined; }
+}
+const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
+const setMeta = (k, v) => idb('meta', 'readwrite', (s) => s.put(v, k));
+const loadSnap = (id) => idb('boxes', 'readonly', (s) => s.get(id));
+const saveSnap = (id, snap) => idb('boxes', 'readwrite', (s) => s.put(snap, id));
+
+/* --- identity + encryption ------------------------------------------------ */
+function identityFrom(sk) {
+  const pubkey = getPublicKey(sk);
+  return { sk, pubkey, nsec: nip19.nsecEncode(sk), npub: nip19.npubEncode(pubkey) };
+}
+const createIdentity = () => identityFrom(generateSecretKey());
+function parseNsec(input) {
+  const c = String(input || '').trim().replace(/^nostr:/i, '').replace(/\s+/g, '');
+  if (!c.startsWith('nsec1')) throw new Error('not an nsec');
+  const d = nip19.decode(c);
+  if (d.type !== 'nsec') throw new Error('not an nsec');
+  return identityFrom(d.data);
+}
+// Accepts a bare nsec or any URL carrying #k= — including a Pantry share link,
+// which is the intended way to put recipes and the shopping list on one key.
+function keyFromText(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/[#&?]k=([a-z0-9]+)/i);
+  if (m) return m[1];
+  if (t.toLowerCase().startsWith('nsec1')) return t;
+  return null;
+}
+function makeCipher(sk) {
+  const pubkey = getPublicKey(sk);
+  const ck = nip44v2.utils.getConversationKey(sk, pubkey);
+  return {
+    pubkey,
+    encrypt(payload) {
+      const j = JSON.stringify(payload);
+      const bytes = new TextEncoder().encode(j).length;
+      if (bytes > MAX_PLAINTEXT_BYTES) throw new Error(`too large (${bytes} B)`);
+      return { content: nip44v2.encrypt(j, ck), bytes };
+    },
+    decrypt(content) { return JSON.parse(nip44v2.decrypt(content, ck)); },
+  };
+}
+
+/* --- sync: one replaceable event per recipe -------------------------------
+ *  Differences from Pantry's ListSync, all forced by the change of unit:
+ *   1. the subscription filters on kind+author only, with no '#d'. There is no
+ *      index event to enumerate recipes from, so discovery IS the filter. The
+ *      cost is that Pantry's own grocery event comes back too; it fails
+ *      isRecipePayload and is counted as foreign, not merged.
+ *   2. created_at is tracked PER recipe. Replaceable events are keyed on
+ *      (pubkey, kind, d), so each d tag needs its own high-water mark or a
+ *      second edit can be dropped by the relay as older than what it holds.
+ *   3. dirty is a Set of recipe ids, and a flush publishes one event each.
+ *   4. the healing republish is per recipe: if our merge differs from what a
+ *      peer sent, that one recipe is re-published, not the whole box.         */
+class RecipeSync {
+  constructor(opts) {
+    this.opts = opts;
+    this.sk = opts.secretKey;
+    this.cipher = makeCipher(opts.secretKey);
+    this.pubkey = this.cipher.pubkey;
+    this.relays = opts.relays;
+    this.pool = new SimplePool();
+    this.clientId = '';
+    this.box = {};            // id -> recipe document
+    this.at = {};             // id -> last accepted created_at for that d tag
+    this.bytes = {};          // id -> plaintext size at last publish (diagnostics)
+    this.dirty = new Set();
+    this.seen = new Set();
+    this.sub = null; this.debounce = null; this.retry = null; this.retryDelay = 2000;
+    this.publishing = false;
+    this.stats = { events: 0, recipes: 0, foreign: 0, mismatch: 0, undecryptable: 0, published: 0, healed: 0 };
+  }
+  get boxId() { return `${this.pubkey}:recipes`; }
+  dTagFor(id) { return recipeDTag(this.pubkey, id); }
+
+  log(msg) { this.opts.onLog?.(msg); }
+
+  async start() {
+    this.clientId = (await getMeta('clientId')) || (await (async () => {
+      const c = newClientId(); await setMeta('clientId', c); return c;
+    })());
+    const snap = await loadSnap(this.boxId);
+    if (snap) {
+      this.box = snap.box || {};
+      this.at = snap.at || {};
+      this.bytes = snap.bytes || {};
+      for (const id of snap.dirty || []) this.dirty.add(id);
+      // Pull the clock past everything we restored, or an edit made in the
+      // first millisecond after a cold start can lose to our own old write.
+      for (const r of Object.values(this.box)) observeRecipe(r);
+      this.log(`restored ${Object.keys(this.box).length} recipes from cache, ${this.dirty.size} unsent`);
+    }
+    this.emit();
+    this.refresh();
+    document.addEventListener('visibilitychange', this._wake);
+    addEventListener('online', this._wake);
+    addEventListener('focus', this._wake);
+    addEventListener('pageshow', this._wake);
+    if (this.dirty.size) this._schedule(0);
+  }
+  stop() {
+    document.removeEventListener('visibilitychange', this._wake);
+    removeEventListener('online', this._wake); removeEventListener('focus', this._wake);
+    removeEventListener('pageshow', this._wake);
+    clearTimeout(this.debounce); clearTimeout(this.retry);
+    this.sub?.close(); this.pool.close(this.relays);
+  }
+  _wake = () => {
+    if (document.visibilityState === 'hidden') return;
+    this.refresh();
+    if (this.dirty.size) this._schedule(0);
+  };
+
+  emit() { this.opts.onState(this.box, this.diagnostics()); }
+  status(patch) { this.opts.onStatus?.(patch); }
+
+  async refresh() {
+    const t = Date.now();
+    if (t - (this._lastRefresh || 0) < 1500) return;   // coalesce focus+visibility+pageshow
+    this._lastRefresh = t;
+    this.status({ pending: true });
+    this._subscribe();
+    try {
+      const evs = await this.pool.querySync(this.relays, { kinds: [KIND], authors: [this.pubkey] });
+      this.log(`pulled ${evs.length} events from ${this.relays.length} relays`);
+      for (const ev of evs) this._onRemote(ev);
+      this.status({ online: true, pending: this.dirty.size > 0 });
+    } catch (e) {
+      this.log(`pull failed: ${e}`);
+      this.status({ online: false });
+    }
+    this.emit();
+  }
+  _subscribe() {
+    this.sub?.close();
+    this.sub = this.pool.subscribeMany(
+      this.relays,
+      [{ kinds: [KIND], authors: [this.pubkey] }],
+      { onevent: (ev) => { this._onRemote(ev); this.emit(); },
+        oneose: () => this.status({ online: true }) },
+    );
+  }
+
+  _onRemote(ev) {
+    if (this.seen.has(ev.id)) return;
+    this.seen.add(ev.id);
+    this.stats.events++;
+    let p;
+    try { p = this.cipher.decrypt(ev.content); }
+    catch { this.stats.undecryptable++; return; }
+    if (!isRecipePayload(p)) {
+      // Pantry's shopping list lives on this same key and lands here. Expected.
+      this.stats.foreign++;
+      return;
+    }
+    const incoming = p.r;
+    const d = ev.tags.find((t) => t[0] === 'd')?.[1];
+    if (d !== this.dTagFor(incoming.id)) {
+      // Payload id and d tag disagree: republishing would write to a different
+      // event than the one we read, so refuse it rather than create a ghost.
+      this.stats.mismatch++;
+      this.log(`d-tag mismatch for recipe ${incoming.id} — ignored`);
+      return;
+    }
+    observe(ev.created_at * 1000);
+    observeRecipe(incoming);
+    const prev = this.box[incoming.id];
+    const merged = prev ? mergeRecipe(prev, incoming) : incoming;
+    const changed = !prev || !equal(merged, prev);
+    const senderBehind = !equal(merged, incoming);
+    this.box[incoming.id] = merged;
+    if (!prev) this.stats.recipes++;
+    if (ev.created_at > (this.at[incoming.id] || 0)) this.at[incoming.id] = ev.created_at;
+    if (changed || senderBehind) this._persist();
+    if (senderBehind) {
+      this.stats.healed++;
+      this.log(`peer behind on ${incoming.id} — republishing`);
+      this.dirty.add(incoming.id);
+      this._schedule();
+    }
+  }
+
+  mutate(id, fn) {
+    const cur = this.box[id];
+    const next = fn(cur, this.clientId);
+    if (!next) return;
+    if (cur && equal(next, cur)) return;
+    this.box[next.id] = next;
+    this.dirty.add(next.id);
+    this.emit();
+    this._persist();
+    this._schedule();
+  }
+
+  _schedule(delay = 800) {
+    clearTimeout(this.debounce);
+    this.debounce = setTimeout(() => this._flush(), delay);
+    this.status({ pending: true });
+  }
+
+  async _flush() {
+    if (this.publishing || !this.dirty.size) return;
+    this.publishing = true;
+    const ids = [...this.dirty];
+    let anyFailed = false;
+    for (const id of ids) {
+      const r = this.box[id];
+      if (!r) { this.dirty.delete(id); continue; }
+      try {
+        const { content, bytes } = this.cipher.encrypt({ v: 1, k: 'recipe', r });
+        const tmpl = {
+          kind: KIND,
+          // Per d tag: must beat the newest version the relay already holds.
+          created_at: Math.max(Math.floor(Date.now() / 1000), (this.at[id] || 0) + 1),
+          tags: [['d', this.dTagFor(id)]],
+          content,
+        };
+        const signed = finalizeEvent(tmpl, this.sk);
+        this.seen.add(signed.id);
+        const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
+        const okCount = results.filter((x) => x.status === 'fulfilled').length;
+        if (!okCount) throw new Error('all relays rejected');
+        this.at[id] = signed.created_at;
+        this.bytes[id] = bytes;
+        this.dirty.delete(id);
+        this.stats.published++;
+        this.log(`published ${id} (${bytes} B, ${okCount}/${this.relays.length} relays)`);
+      } catch (e) {
+        anyFailed = true;
+        if (String(e).includes('too large')) {
+          // One oversized recipe must not block the rest, and retrying cannot
+          // help: drop it from dirty and surface it.
+          this.dirty.delete(id);
+          this.status({ error: `Recipe too large to sync: ${(this.box[id]?.title?.v) || id}` });
+          this.log(`cannot publish ${id}: ${e}`);
+        } else {
+          this.log(`publish failed for ${id}: ${e}`);
+        }
+      }
+    }
+    this.retryDelay = anyFailed ? Math.min(this.retryDelay * 2, 60000) : 2000;
+    this.status({ online: !anyFailed, pending: this.dirty.size > 0, lastSyncedAt: Date.now() });
+    this._persist();
+    this.publishing = false;
+    if (this.dirty.size) {
+      clearTimeout(this.retry);
+      this.retry = setTimeout(() => this._flush(), this.retryDelay);
+    }
+    this.emit();
+  }
+
+  _persist() {
+    saveSnap(this.boxId, { box: this.box, at: this.at, bytes: this.bytes, dirty: [...this.dirty] });
+  }
+
+  diagnostics() {
+    const rows = Object.values(this.box).map((r) => ({
+      id: r.id,
+      title: r.title?.v || '(untitled)',
+      deleted: !!r.deleted?.v,
+      dTag: this.dTagFor(r.id),
+      createdAt: this.at[r.id] || 0,
+      bytes: this.bytes[r.id] || 0,
+      dirty: this.dirty.has(r.id),
+    })).sort((a, b) => a.title.localeCompare(b.title));
+    return {
+      pubkey: this.pubkey,
+      clientId: this.clientId,
+      clock: clockState(),
+      relays: this.relays,
+      stats: { ...this.stats },
+      dirty: [...this.dirty],
+      pantryDTag: deriveDTag(this.pubkey, PANTRY_LIST_NAME),
+      rows,
+      totalBytes: Object.values(this.bytes).reduce((a, b) => a + b, 0),
+    };
+  }
+}
+
+/* --- app state ------------------------------------------------------------ */
+const store = (() => {
+  let s = {
+    screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
+    status: { online: false, pending: false }, identity: null, setupError: '',
+    persisted: null, scale: 1,
+  };
+  const subs = new Set();
+  return {
+    get: () => s,
+    set: (p) => { s = { ...s, ...p }; subs.forEach((f) => f(s)); },
+    sub: (f) => { subs.add(f); return () => subs.delete(f); },
+  };
+})();
+
+let sync = null; let identity = null;
+const MAX_LOGS = 120;
+function pushLog(msg) {
+  const line = { t: new Date().toTimeString().slice(0, 8), msg };
+  store.set({ logs: [line, ...store.get().logs].slice(0, MAX_LOGS) });
+}
+
+async function adopt(skHex) {
+  identity = identityFrom(hexToBytes(skHex));
+  let persisted = null;
+  try { persisted = navigator.storage?.persist ? await navigator.storage.persist() : null; } catch {}
+  sync?.stop();
+  sync = new RecipeSync({
+    secretKey: identity.sk,
+    relays: DEFAULT_RELAYS,
+    onState: (box, diag) => store.set({ recipes: visibleRecipes(box), diag }),
+    onStatus: (patch) => store.set({ status: { ...store.get().status, ...patch } }),
+    onLog: pushLog,
+  });
+  store.set({ identity: { npub: identity.npub, nsec: identity.nsec }, persisted, screen: 'list' });
+  await sync.start();
+}
+
+async function boot() {
+  const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
+  if (linkKey) {
+    try {
+      const id = parseNsec(linkKey);
+      await setMeta('sk', bytesToHex(id.sk));
+      history.replaceState(null, '', location.pathname);
+      await adopt(bytesToHex(id.sk));
+      pushLog('opened from a shared link');
+      return;
+    } catch { store.set({ setupError: 'That link does not carry a usable key.' }); }
+  }
+  const stored = await getMeta('sk');
+  if (stored) { await adopt(stored); return; }
+  store.set({ screen: 'setup' });
+}
+
+const actions = {
+  startFresh: async () => {
+    const id = createIdentity();
+    await setMeta('sk', bytesToHex(id.sk));
+    await adopt(bytesToHex(id.sk));
+    pushLog('created a new key');
+  },
+  joinWith: async (text) => {
+    const key = keyFromText(text);
+    if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return; }
+    try {
+      const id = parseNsec(key);
+      await setMeta('sk', bytesToHex(id.sk));
+      await adopt(bytesToHex(id.sk));
+      pushLog('adopted an existing key');
+    } catch { store.set({ setupError: 'That key is not valid.' }); }
+  },
+  newRecipe: () => {
+    const r = newRecipe(sync.clientId, { title: '', ingredients: [], steps: [] });
+    store.set({ screen: 'edit', editing: draftFrom(r), isNew: true });
+  },
+  open: (id) => {
+    const r = sync.box[id];
+    if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false });
+  },
+  saveDraft: (draft) => {
+    const patch = {
+      title: draft.title.trim(),
+      servings: draft.servings.trim(),
+      tags: draft.tags.trim(),
+      notes: draft.notes,
+      ingredients: draft.ingredients.split('\n').map(parseIngredientLine).filter(Boolean),
+      steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
+    };
+    sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
+    store.set({ screen: 'list', editing: null });
+  },
+  deleteDraft: (id) => {
+    sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
+    store.set({ screen: 'list', editing: null });
+  },
+  cancel: () => store.set({ screen: 'list', editing: null }),
+  showDiag: () => store.set({ screen: 'diag' }),
+  refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
+  copyLink: async () => {
+    const url = `${location.origin}${location.pathname}#k=${identity.nsec}`;
+    try { await navigator.clipboard.writeText(url); pushLog('share link copied'); }
+    catch { pushLog('clipboard refused — the link is shown in diagnostics'); }
+  },
+};
+
+function draftFrom(r) {
+  return {
+    id: r.id,
+    title: r.title?.v || '',
+    servings: r.servings?.v || '',
+    tags: r.tags?.v || '',
+    notes: r.notes?.v || '',
+    ingredients: (r.ingredients?.v || []).map((i) => formatIngredient(i)).join('\n'),
+    steps: (r.steps?.v || []).join('\n'),
+  };
+}
+
+/* --- views ---------------------------------------------------------------- */
+function Header({ status, screen }) {
+  const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
+  const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
+  return html`
+    <header>
+      ${screen !== 'list' && screen !== 'setup'
+        ? html`<button class="ghost" onClick=${actions.cancel}>‹ Back</button>` : null}
+      <h1>Recipes</h1>
+      <div class="dot ${cls}" title=${label}></div>
+      <span class="pill">${label}</span>
+      ${screen === 'list' ? html`<button class="ghost" onClick=${actions.showDiag}>Sync</button>` : null}
+    </header>`;
+}
+
+function Setup({ setupError }) {
+  const [text, setText] = useState('');
+  return html`
+    <div class="card">
+      <h2 style="margin:.2rem 0 .4rem;font-size:1.1rem">Put recipes on the same key as Pantry</h2>
+      <p style="color:var(--soft);margin:.2rem 0 .8rem">
+        Paste your Pantry share link. Recipes and the shopping list then live on one key,
+        under different derived tags — nothing to link up later, and the handoff from a
+        recipe to the list becomes a local write.
+      </p>
+      <input placeholder="https://pantrylist.net/#k=nsec1… or nsec1…" value=${text}
+        onInput=${(e) => setText(e.target.value)} />
+      ${setupError ? html`<p class="hint" style="color:var(--bad)">${setupError}</p>` : null}
+      <div class="row" style="margin-top:.8rem">
+        <button class="primary grow" onClick=${() => actions.joinWith(text)}>Use this key</button>
+      </div>
+      <p class="hint" style="margin-top:1rem">
+        Or <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>start a separate
+        recipe-only key</a> — then recipes will not reach the shopping list.
+      </p>
+    </div>`;
+}
+
+function List({ recipes, status }) {
+  return html`
+    <div>
+      ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
+      ${recipes.length === 0
+        ? html`<div class="empty">
+            <p>No recipes yet.</p>
+            <p class="hint">Add two or three, then open this on the tablet and watch them arrive.</p>
+          </div>`
+        : recipes.map((r) => html`
+            <div class="card rcard" key=${r.id} onClick=${() => actions.open(r.id)}>
+              <div class="grow">
+                <h3>${r.title?.v || '(untitled)'}</h3>
+                <div class="meta">
+                  ${(r.ingredients?.v || []).length} ingredients · ${(r.steps?.v || []).length} steps
+                  ${r.servings?.v ? ` · serves ${r.servings.v}` : ''}
+                  ${r.tags?.v ? ` · ${r.tags.v}` : ''}
+                </div>
+              </div>
+              <span style="color:var(--faint)">›</span>
+            </div>`)}
+      <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
+    </div>`;
+}
+
+function Edit({ editing, isNew }) {
+  const [d, setD] = useState(editing);
+  useEffect(() => setD(editing), [editing.id]);
+  const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+  const preview = d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean);
+  return html`
+    <div class="card">
+      <label>Title</label>
+      <input value=${d.title} onInput=${set('title')} placeholder="Tomato and red lentil soup" />
+      <div class="row">
+        <div class="grow"><label>Serves</label><input value=${d.servings} onInput=${set('servings')} placeholder="4" /></div>
+        <div class="grow"><label>Tags</label><input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
+      </div>
+      <label>Ingredients — one per line</label>
+      <textarea rows="7" value=${d.ingredients} onInput=${set('ingredients')}
+        placeholder=${'2 tbsp olive oil\n1 onion, diced\n200g red lentils\n1 tin chopped tomatoes'}></textarea>
+      <p class="hint">
+        Parsed: ${preview.length} ingredients, ${preview.filter((i) => scaleQty(i.q, 2) !== i.q).length} with a scalable quantity.
+      </p>
+      <label>Steps — one per line</label>
+      <textarea rows="7" value=${d.steps} onInput=${set('steps')}
+        placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
+      <label>Notes</label>
+      <textarea rows="2" value=${d.notes} onInput=${set('notes')} placeholder="Freezes well."></textarea>
+      <div class="row" style="margin-top:1.1rem">
+        <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
+        <button onClick=${actions.cancel}>Cancel</button>
+        ${!isNew ? html`<button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Delete</button>` : null}
+      </div>
+    </div>`;
+}
+
+function Diag({ diag, logs, status, identity, persisted }) {
+  if (!diag) return html`<div class="empty">Starting…</div>`;
+  const s = diag.stats;
+  return html`
+    <div class="diag">
+      <div class="card">
+        <div class="row" style="margin-bottom:.6rem">
+          <button onClick=${actions.refresh}>Pull now</button>
+          <button onClick=${actions.copyLink}>Copy share link</button>
+        </div>
+        <table>
+          <tr><td>relay status</td><td>${status.online ? 'online' : 'offline'}${status.pending ? ', pending' : ''}</td></tr>
+          <tr><td>events seen</td><td>${s.events}</td></tr>
+          <tr><td>recipes</td><td>${s.recipes}</td></tr>
+          <tr><td>foreign (Pantry etc.)</td><td>${s.foreign}</td></tr>
+          <tr><td>undecryptable</td><td>${s.undecryptable}</td></tr>
+          <tr><td>d-tag mismatches</td><td>${s.mismatch}</td></tr>
+          <tr><td>events published</td><td>${s.published}</td></tr>
+          <tr><td>healing republishes</td><td>${s.healed}</td></tr>
+          <tr><td>unsent</td><td>${diag.dirty.length ? diag.dirty.join(', ') : 'none'}</td></tr>
+          <tr><td>total payload</td><td>${diag.totalBytes} B across ${diag.rows.length} events</td></tr>
+          <tr><td>largest single</td><td>${Math.max(0, ...diag.rows.map((r) => r.bytes))} B of ${MAX_PLAINTEXT_BYTES} B cap</td></tr>
+          <tr><td>client id</td><td>${diag.clientId}</td></tr>
+          <tr><td>clock</td><td>${diag.clock}</td></tr>
+          <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
+          <tr><td>npub</td><td class="k">${identity?.npub}</td></tr>
+          <tr><td>pantry d tag</td><td class="k">${diag.pantryDTag}</td></tr>
+          <tr><td>relays</td><td class="k">${diag.relays.join(' ')}</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <strong style="font-family:var(--sans);font-size:.9rem">Per recipe</strong>
+        <table style="margin-top:.4rem">
+          ${diag.rows.map((r) => html`
+            <tr key=${r.id}>
+              <td>${r.title}${r.deleted ? ' [deleted]' : ''}${r.dirty ? ' *' : ''}</td>
+              <td class="k">${r.id} · d=${r.dTag.slice(0, 12)}… · at=${r.createdAt} · ${r.bytes} B</td>
+            </tr>`)}
+        </table>
+        ${diag.rows.length === 0 ? html`<p class="hint">Nothing yet.</p>` : null}
+      </div>
+
+      <div class="card">
+        <strong style="font-family:var(--sans);font-size:.9rem">Log</strong>
+        <div class="log" style="margin-top:.4rem">
+          ${logs.map((l, i) => html`<div key=${i}><span class="t">${l.t}</span> ${l.msg}</div>`)}
+          ${logs.length === 0 ? 'nothing logged yet' : null}
+        </div>
+      </div>
+    </div>`;
+}
+
+function App() {
+  const [s, setS] = useState(store.get());
+  useEffect(() => store.sub(setS), []);
+  return html`
+    <${Header} status=${s.status} screen=${s.screen} />
+    ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
+    ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
+    ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
+    ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
+        identity=${s.identity} persisted=${s.persisted} />` : null}`;
+}
+
+render(html`<${App} />`, document.getElementById('app'));
+boot();
+</script>
+</body>
+</html>
