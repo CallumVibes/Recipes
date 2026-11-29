@@ -1,0 +1,34 @@
+# Deploys worker/recipe-proxy.js to Cloudflare on every push that touches it.
+#
+# Needs two repository secrets (Settings -> Secrets and variables -> Actions):
+#   CLOUDFLARE_API_TOKEN    a token with the "Edit Cloudflare Workers" template
+#   CLOUDFLARE_ACCOUNT_ID   from the Workers & Pages page in the dashboard
+#
+# Once this is in place, stop editing the worker in the dashboard editor — a
+# push would silently overwrite those edits. The worker's SECRETS are a
+# different thing and are untouched by a deploy; keep setting those in the
+# dashboard.
+name: Deploy worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/**'
+      - 'wrangler.toml'
+      - '.github/workflows/deploy-worker.yml'
+  workflow_dispatch:        # lets you deploy by hand from the Actions tab
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the worker parses before shipping it
+        run: node --check worker/recipe-proxy.js
+      - name: Run the worker's tests
+        run: node worker/recipe-proxy.test.js
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

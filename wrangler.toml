@@ -1,0 +1,13 @@
+# Deploy config for the recipe proxy.
+#
+# The worker is a single file with no dependencies, so this is the whole of
+# it. Deploying from CI rather than pasting into the dashboard keeps the repo
+# and the live worker in step — paste-and-deploy means the file here stops
+# being a record of what is actually running.
+#
+# Secrets (PPQ_API_KEY, AUTH_SECRET, PPQ_MODEL) are NOT set here and must not
+# be: they are set once on the worker itself and survive every deploy.
+name = "recipe-proxy"
+main = "worker/recipe-proxy.js"
+compatibility_date = "2024-11-01"
+workers_dev = true
