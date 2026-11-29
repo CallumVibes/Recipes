@@ -76,9 +76,12 @@ subscribe → decrypt → merge → republish shape are Pantry's, unchanged.
 | --- | --- |
 | `crdt.js` | registers, merge, recipe document, servings scaling, ingredient parsing. Pure, no imports, no DOM |
 | `importer.js` | schema.org JSON-LD parsing. Pure, DOM-free |
+| `pantry.js` | writing to the Pantry shopping list, on a verbatim copy of Pantry's CRDT |
+| `test/pantry-crdt.js` | independent extraction of Pantry's CRDT, for compatibility tests |
 | `worker/recipe-proxy.js` | the CORS proxy for URL import. Single file, no deps |
 | `test.js` | merge-property tests — `node test.js` |
 | `importer.test.js` | import tests — `node importer.test.js` |
+| `pantry.test.js` | handoff compatibility — `node pantry.test.js` |
 | `worker/recipe-proxy.test.js` | worker tests against a stubbed fetch |
 | `index.html` | sync engine, UI, diagnostics |
 | `sw.js` | offline shell |
@@ -92,9 +95,9 @@ build step: both are static files.
 node test.js
 ```
 
-`node importer.test.js`, `node worker/recipe-proxy.test.js`
+`node importer.test.js`, `node pantry.test.js`, `node worker/recipe-proxy.test.js`
 
-150 assertions in total. The merge suite covers register ties, concurrent field edits, tombstone survival,
+212 assertions in total. The merge suite covers register ties, concurrent field edits, tombstone survival,
 associativity and convergence across 200 randomised three-replica histories,
 payload validation (including rejecting Pantry's list), servings scaling and
 ingredient parsing. The suite has been mutation-checked — breaking the clientId
@@ -152,10 +155,46 @@ wrappers, `@type` as an array, instructions as one HTML blob, `HowToSection`
 nesting, legacy `ingredients`, yields as arrays, undecoded entities, vulgar
 fractions (`1½` → `1 1/2`) and quantity ranges (`2-3`, `2–3`, `2 to 3`).
 
+## The Pantry handoff
+
+Open a recipe and every ingredient has a **+ list** button that puts it on the
+Pantry shopping list, scaled to whatever the servings control is set to. There
+is an **All to list** button for the whole recipe. This is the thing nothing
+else does: Mealie needs an integration, Broccoli can't do it at all.
+
+It works because both apps share one key and the recipe app already receives
+Pantry's grocery event on its own subscription — it was being counted as
+`foreign` and discarded. Now it's the other half of the handoff.
+
+`pantry.js` carries a **verbatim copy** of Pantry's CRDT block rather than a
+reimplementation of it, so the semantics are identical by construction.
+`test/pantry-crdt.js` is an independent extraction of the same block, and
+`pantry.test.js` checks our writes against *that* — so the tests prove what
+Pantry's own code does with our events, not what I think it does.
+
+**This app is a guest in that list**, and two rules follow:
+
+1. **Adopt, don't merge.** What Pantry publishes replaces our cached copy,
+   unless we're holding an addition that hasn't gone out. Merging a stale cache
+   could resurrect an item whose tombstone Pantry has since pruned.
+2. **Never heal.** The recipe app does not republish the shopping list to
+   correct a behind peer, the way it does for its own recipes. Pantry's devices
+   do that. This app writes only what you asked it to add.
+
+Two more safeguards: nothing is written to the list until it has actually been
+read once (Pantry publishes the whole list in one event, so writing from an
+empty cache would leave the relay holding a list with everything missing), and
+`validForPantry()` mirrors Pantry's own decrypt check so a malformed payload
+can't reach it.
+
+Adding behaves like a person would: not on the list, add it; on it already,
+leave it and say so; ticked off from the last shop, untick it rather than
+adding a second line. Names are tidied for the list — `onions, finely sliced`
+becomes `Onions`.
+
 ## Not built yet
 
-Cooking mode (Wake Lock), servings scaling in the UI (the maths is in `crdt.js`
-and tested), Pantry handoff.
+Cooking mode (Wake Lock).
 
 ## Open questions
 

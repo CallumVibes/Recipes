@@ -67,6 +67,21 @@
   .log .t { color:var(--faint); }
   .pill { font-family:var(--mono); font-size:.7rem; border:1px solid var(--edge); border-radius:1rem;
     padding:.1rem .5rem; color:var(--soft); }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:5.2rem; z-index:40;
+    background:var(--ink); color:var(--paper); padding:.7rem 1.1rem; border-radius:2rem;
+    font-size:.92rem; box-shadow:0 .3rem 1rem #0003; max-width:min(90vw,30rem); text-align:center; }
+  .ing { display:flex; align-items:baseline; gap:.6rem; padding:.55rem 0; border-bottom:1px solid var(--line); }
+  .ing:last-child { border-bottom:0; }
+  .ing .q { font-family:var(--mono); font-size:.86rem; color:var(--soft); min-width:4.5rem; flex:none; }
+  .ing .n { flex:1; }
+  .ing button { padding:.35rem .7rem; min-height:2.2rem; font-size:.85rem; flex:none; }
+  .scaler { display:flex; gap:.35rem; }
+  .scaler button { padding:.45rem .7rem; min-height:2.4rem; font-size:.9rem; }
+  .scaler button[aria-pressed="true"] { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .steps { counter-reset:step; padding:0; margin:.3rem 0 0; list-style:none; }
+  .steps li { counter-increment:step; display:flex; gap:.75rem; padding:.5rem 0; }
+  .steps li::before { content:counter(step); font-family:var(--mono); font-size:.8rem; color:var(--faint);
+    min-width:1.3rem; flex:none; padding-top:.15rem; }
   .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
@@ -104,8 +119,12 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashe
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, visibleRecipes, equal, isRecipePayload,
-  parseIngredientLine, formatIngredient, scaleQty,
+  parseIngredientLine, formatIngredient, scaleQty, quantityLabel,
 } from './crdt.js';
+import {
+  EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
+  visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
+} from './pantry.js';
 import { importRecipe, importFromBlocks } from './importer.js';
 
 window.__booted = true;
@@ -215,9 +234,14 @@ class RecipeSync {
     this.bytes = {};          // id -> plaintext size at last publish (diagnostics)
     this.dirty = new Set();
     this.seen = new Set();
+    this.groceriesDTag = deriveDTag(this.pubkey, PANTRY_LIST_NAME);
+    // The shopping list, which this app is a guest in. `seen` means we have
+    // actually received it; `checked` means we have at least had the chance to.
+    this.pantry = { state: PANTRY_EMPTY, at: 0, seen: false, checked: false, dirty: false, bytes: 0 };
     this.sub = null; this.debounce = null; this.retry = null; this.retryDelay = 2000;
     this.publishing = false;
-    this.stats = { events: 0, recipes: 0, foreign: 0, mismatch: 0, undecryptable: 0, published: 0, healed: 0 };
+    this.stats = { events: 0, recipes: 0, foreign: 0, mismatch: 0, undecryptable: 0, published: 0, healed: 0,
+      pantryEvents: 0, pantryPublished: 0 };
   }
   get boxId() { return `${this.pubkey}:recipes`; }
   dTagFor(id) { return recipeDTag(this.pubkey, id); }
@@ -234,6 +258,7 @@ class RecipeSync {
       this.at = snap.at || {};
       this.bytes = snap.bytes || {};
       for (const id of snap.dirty || []) this.dirty.add(id);
+      if (snap.pantry) { this.pantry = { ...this.pantry, ...snap.pantry }; observePantry(this.pantry.state); }
       // Pull the clock past everything we restored, or an edit made in the
       // first millisecond after a cold start can lose to our own old write.
       for (const r of Object.values(this.box)) observeRecipe(r);
@@ -297,13 +322,15 @@ class RecipeSync {
     let p;
     try { p = this.cipher.decrypt(ev.content); }
     catch { this.stats.undecryptable++; return; }
+    const d = ev.tags.find((t) => t[0] === 'd')?.[1];
     if (!isRecipePayload(p)) {
-      // Pantry's shopping list lives on this same key and lands here. Expected.
-      this.stats.foreign++;
+      // Pantry's shopping list lives on this same key and lands here. It is not
+      // noise — it is the other half of the handoff.
+      if (d === this.groceriesDTag && validForPantry(p)) this._onPantry(p, ev.created_at);
+      else this.stats.foreign++;
       return;
     }
     const incoming = p.r;
-    const d = ev.tags.find((t) => t[0] === 'd')?.[1];
     if (d !== this.dTagFor(incoming.id)) {
       // Payload id and d tag disagree: republishing would write to a different
       // event than the one we read, so refuse it rather than create a ghost.
@@ -329,6 +356,77 @@ class RecipeSync {
     }
   }
 
+  /* We are a guest in the shopping list. Two rules follow from that:
+   *
+   *  - Adopt what Pantry publishes rather than merging our cache into it,
+   *    unless we are holding an addition that has not gone out yet. Merging a
+   *    stale cache could resurrect an item whose tombstone Pantry has since
+   *    pruned, and nothing here is worth that.
+   *  - Never republish the list to heal a behind peer. Pantry's own devices do
+   *    that. This app writes to the list only to carry something the user
+   *    actually asked it to add.
+   */
+  _onPantry(state, createdAt) {
+    this.stats.pantryEvents++;
+    observePantry(state);                     // their clock may be ahead of ours
+    const next = this.pantry.dirty ? pantryMerge(state, this.pantry.state) : state;
+    const changed = !pantryEqual(next, this.pantry.state);
+    this.pantry.state = next;
+    this.pantry.seen = true;
+    this.pantry.checked = true;
+    if (createdAt > this.pantry.at) this.pantry.at = createdAt;
+    this._persist();
+    if (changed) this.emit();
+  }
+
+  /* Returns { ok, outcome } — outcome is 'added' | 'restored' | 'already' |
+   * 'empty' | 'unseen'. 'unseen' means we have never managed to read the list,
+   * so writing would publish a list missing everything already on it. */
+  addToPantry(name, qty) {
+    if (!this.pantry.seen && !this.pantry.checked) return { ok: false, outcome: 'unseen' };
+    const r = addIngredientToList(this.pantry.state, this.clientId, { name, qty });
+    if (r.outcome === 'empty') return { ok: false, outcome: 'empty' };
+    if (r.outcome !== 'already') {
+      this.pantry.state = r.state;
+      this.pantry.dirty = true;
+      this._persist();
+      this._schedule();
+    }
+    this.emit();
+    return { ok: true, outcome: r.outcome, name: r.name };
+  }
+
+  async _flushPantry() {
+    if (!this.pantry.dirty) return true;
+    try {
+      if (!validForPantry(this.pantry.state)) throw new Error('refusing to publish a malformed list');
+      const { content, bytes } = this.cipher.encrypt(this.pantry.state);
+      const tmpl = {
+        kind: KIND,
+        created_at: Math.max(Math.floor(Date.now() / 1000), this.pantry.at + 1),
+        tags: [['d', this.groceriesDTag]],
+        content,
+      };
+      const signed = finalizeEvent(tmpl, this.sk);
+      this.seen.add(signed.id);
+      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
+      const okCount = results.filter((x) => x.status === 'fulfilled').length;
+      if (!okCount) throw new Error('all relays rejected');
+      this.pantry.at = signed.created_at;
+      this.pantry.bytes = bytes;
+      this.pantry.dirty = false;
+      this.stats.pantryPublished++;
+      this.log(`published shopping list (${bytes} B, ${okCount}/${this.relays.length} relays)`);
+      return true;
+    } catch (e) {
+      this.log(`shopping list publish failed: ${e}`);
+      this.status({ error: String(e).includes('too large')
+        ? 'Shopping list is too full to add to from here'
+        : undefined });
+      return false;
+    }
+  }
+
   mutate(id, fn) {
     const cur = this.box[id];
     const next = fn(cur, this.clientId);
@@ -348,7 +446,7 @@ class RecipeSync {
   }
 
   async _flush() {
-    if (this.publishing || !this.dirty.size) return;
+    if (this.publishing || (!this.dirty.size && !this.pantry.dirty)) return;
     this.publishing = true;
     const ids = [...this.dirty];
     let anyFailed = false;
@@ -387,11 +485,12 @@ class RecipeSync {
         }
       }
     }
+    if (!(await this._flushPantry())) anyFailed = true;
     this.retryDelay = anyFailed ? Math.min(this.retryDelay * 2, 60000) : 2000;
     this.status({ online: !anyFailed, pending: this.dirty.size > 0, lastSyncedAt: Date.now() });
     this._persist();
     this.publishing = false;
-    if (this.dirty.size) {
+    if (this.dirty.size || this.pantry.dirty) {
       clearTimeout(this.retry);
       this.retry = setTimeout(() => this._flush(), this.retryDelay);
     }
@@ -399,7 +498,10 @@ class RecipeSync {
   }
 
   _persist() {
-    saveSnap(this.boxId, { box: this.box, at: this.at, bytes: this.bytes, dirty: [...this.dirty] });
+    saveSnap(this.boxId, {
+      box: this.box, at: this.at, bytes: this.bytes, dirty: [...this.dirty],
+      pantry: this.pantry,
+    });
   }
 
   diagnostics() {
@@ -419,7 +521,15 @@ class RecipeSync {
       relays: this.relays,
       stats: { ...this.stats },
       dirty: [...this.dirty],
-      pantryDTag: deriveDTag(this.pubkey, PANTRY_LIST_NAME),
+      pantryDTag: this.groceriesDTag,
+      pantry: {
+        seen: this.pantry.seen,
+        checked: this.pantry.checked,
+        dirty: this.pantry.dirty,
+        at: this.pantry.at,
+        bytes: this.pantry.bytes,
+        items: pantryItems(this.pantry.state).length,
+      },
       rows,
       totalBytes: Object.values(this.bytes).reduce((a, b) => a + b, 0),
     };
@@ -431,7 +541,7 @@ const store = (() => {
   let s = {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
-    persisted: null, scale: 1, cameFrom: null,
+    persisted: null, scale: 1, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
@@ -447,6 +557,13 @@ const MAX_LOGS = 120;
 function pushLog(msg) {
   const line = { t: new Date().toTimeString().slice(0, 8), msg };
   store.set({ logs: [line, ...store.get().logs].slice(0, MAX_LOGS) });
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  clearTimeout(toastTimer);
+  store.set({ toast: msg });
+  toastTimer = setTimeout(() => store.set({ toast: null }), 2600);
 }
 
 async function adopt(skHex) {
@@ -502,15 +619,48 @@ const actions = {
   },
   newRecipe: () => {
     const r = newRecipe(sync.clientId, { title: '', ingredients: [], steps: [] });
-    store.set({ screen: 'edit', editing: draftFrom(r), isNew: true });
+    store.set({ screen: 'edit', editing: draftFrom(r), isNew: true, returnTo: 'list' });
   },
-  open: (id) => {
+  open: (id) => { if (sync.box[id]) store.set({ screen: 'view', viewing: id, scale: 1 }); },
+  edit: (id) => {
     const r = sync.box[id];
-    if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false });
+    if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false, returnTo: 'view', viewing: id });
+  },
+  setScale: (f) => store.set({ scale: f }),
+
+  /* The handoff. One ingredient, scaled to whatever the servings control is
+   * set to, onto the Pantry shopping list. */
+  addToList: (ing, factor) => {
+    const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+    if (!res.ok && res.outcome === 'unseen') {
+      showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
+      return;
+    }
+    if (!res.ok) return;
+    if (res.outcome === 'already') showToast(`${res.name} is already on the list`);
+    else if (res.outcome === 'restored') showToast(`${res.name} put back on the list`);
+    else showToast(`${res.name} added to the list`);
+  },
+  addAllToList: (recipe, factor) => {
+    const ings = recipe.ingredients?.v || [];
+    let added = 0, already = 0;
+    for (const ing of ings) {
+      const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+      if (!res.ok && res.outcome === 'unseen') {
+        showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
+        return;
+      }
+      if (!res.ok) continue;
+      if (res.outcome === 'already') already++; else added++;
+    }
+    const bits = [];
+    if (added) bits.push(`${added} added to the list`);
+    if (already) bits.push(`${already} already there`);
+    showToast(bits.join(', ') || 'Nothing to add');
   },
   saveDraft: (draft) => {
     const blank = !draft.title.trim() && !draft.ingredients.trim() && !draft.steps.trim();
-    if (blank) { store.set({ screen: 'list', editing: null }); return; }
+    if (blank) { store.set({ screen: store.get().returnTo || 'list', editing: null }); return; }
     const patch = {
       title: draft.title.trim(),
       servings: draft.servings.trim(),
@@ -520,19 +670,25 @@ const actions = {
       steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
     };
     sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
-    store.set({ screen: 'list', editing: null });
+    const back = store.get().returnTo || 'list';
+    store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
   },
   deleteDraft: (id) => {
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
-    store.set({ screen: 'list', editing: null });
+    store.set({ screen: 'list', editing: null, viewing: null, returnTo: 'list' });
   },
   cancel: () => {
     // Back out of import to the blank recipe it was opened from, not the list.
-    if (store.get().screen === 'import' && store.get().cameFrom === 'edit' && store.get().editing) {
+    const st = store.get();
+    if (st.screen === 'import' && st.cameFrom === 'edit' && st.editing) {
       store.set({ screen: 'edit', cameFrom: null });
       return;
     }
-    store.set({ screen: 'list', editing: null, cameFrom: null });
+    if (st.screen === 'edit' && st.returnTo === 'view' && st.viewing) {
+      store.set({ screen: 'view', editing: null });
+      return;
+    }
+    store.set({ screen: 'list', editing: null, cameFrom: null, viewing: null, returnTo: 'list' });
   },
   openImport: () => store.set({ screen: 'import', importError: '', importNote: '', cameFrom: 'edit' }),
   saveProxy: async (u) => {
@@ -672,6 +828,63 @@ function List({ recipes, status }) {
     </div>`;
 }
 
+const SCALES = [[0.5, '\u00bd\u00d7'], [1, '1\u00d7'], [2, '2\u00d7'], [3, '3\u00d7']];
+
+function View({ recipe, scale, pantryReady }) {
+  if (!recipe) return html`<div class="empty">Gone.</div>`;
+  const ings = recipe.ingredients?.v || [];
+  const steps = recipe.steps?.v || [];
+  const servings = recipe.servings?.v;
+  const scaled = servings && scaleQty(servings, scale);
+  return html`
+    <div class="card">
+      <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
+      <div class="meta" style="font-size:.82rem;color:var(--faint)">
+        ${servings ? html`serves ${scaled}${scale !== 1 ? html` <span style="color:var(--accent)">(${recipe.servings.v} \u00d7 ${scale})</span>` : ''}` : ''}
+        ${recipe.tags?.v ? `${servings ? ' \u00b7 ' : ''}${recipe.tags.v}` : ''}
+      </div>
+      ${ings.length ? html`
+        <div class="row" style="margin-top:.9rem;align-items:center">
+          <span style="font-size:.82rem;color:var(--soft)">Scale</span>
+          <div class="scaler">
+            ${SCALES.map(([f, label]) => html`
+              <button key=${f} aria-pressed=${scale === f} onClick=${() => actions.setScale(f)}>${label}</button>`)}
+          </div>
+        </div>` : null}
+    </div>
+
+    ${ings.length ? html`
+      <div class="card">
+        <div class="row" style="margin-bottom:.3rem">
+          <strong class="grow" style="font-size:.95rem">Ingredients</strong>
+          <button onClick=${() => actions.addAllToList(recipe, scale)}>All to list</button>
+        </div>
+        ${ings.map((ing, i) => html`
+          <div class="ing" key=${i}>
+            <span class="q">${quantityLabel(ing, scale)}</span>
+            <span class="n">${ing.n}</span>
+            <button title="Add to the shopping list" onClick=${() => actions.addToList(ing, scale)}>+ list</button>
+          </div>`)}
+        ${!pantryReady ? html`<p class="hint">The shopping list hasn\u2019t been read yet \u2014 adding needs one online moment first.</p>` : null}
+      </div>` : null}
+
+    ${steps.length ? html`
+      <div class="card">
+        <strong style="font-size:.95rem">Method</strong>
+        <ol class="steps">${steps.map((st, i) => html`<li key=${i}>${st}</li>`)}</ol>
+      </div>` : null}
+
+    ${recipe.notes?.v ? html`
+      <div class="card">
+        <strong style="font-size:.95rem">Notes</strong>
+        <p style="margin:.3rem 0 0;white-space:pre-wrap;color:var(--soft)">${recipe.notes.v}</p>
+      </div>` : null}
+
+    <div class="row" style="margin:.8rem 0 2rem">
+      <button class="grow" onClick=${() => actions.edit(recipe.id)}>Edit</button>
+    </div>`;
+}
+
 function Edit({ editing, isNew }) {
   const [d, setD] = useState(editing);
   useEffect(() => setD(editing), [editing.id]);
@@ -793,6 +1006,10 @@ function Diag({ diag, logs, status, identity, persisted }) {
           <tr><td>clock</td><td>${diag.clock}</td></tr>
           <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
           <tr><td>npub</td><td class="k">${identity?.npub}</td></tr>
+          <tr><td>shopping list</td><td>${diag.pantry.seen ? `${diag.pantry.items} items` : (diag.pantry.checked ? 'none found' : 'not read yet')}${diag.pantry.dirty ? ', unsent' : ''}</td></tr>
+          <tr><td>list events seen</td><td>${s.pantryEvents}</td></tr>
+          <tr><td>list writes</td><td>${s.pantryPublished}${diag.pantry.bytes ? ` (${diag.pantry.bytes} B)` : ''}</td></tr>
+          <tr><td>list created_at</td><td>${diag.pantry.at || '\u2014'}</td></tr>
           <tr><td>pantry d tag</td><td class="k">${diag.pantryDTag}</td></tr>
           <tr><td>relays</td><td class="k">${diag.relays.join(' ')}</td></tr>
         </table>
@@ -828,11 +1045,14 @@ function App() {
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
+    ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
+        scale=${s.scale} pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
         importError=${s.importError} importNote=${s.importNote} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
-        identity=${s.identity} persisted=${s.persisted} />` : null}`;
+        identity=${s.identity} persisted=${s.persisted} />` : null}
+    ${s.toast ? html`<div class="toast">${s.toast}</div>` : null}`;
 }
 
 render(html`<${App} />`, document.getElementById('app'));

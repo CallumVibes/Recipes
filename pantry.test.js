@@ -1,0 +1,179 @@
+/* Compatibility tests for writing to the Pantry shopping list.
+ *   node pantry.test.js
+ *
+ * These matter more than the rest of the suite: this is the only code that
+ * writes to data another app owns and Callum uses daily. Everything here is
+ * checked against test/pantry-crdt.js — an independent extraction of Pantry's
+ * own CRDT — rather than against my reading of it.
+ */
+import * as ours from './pantry.js';
+import * as pantry from './test/pantry-crdt.js';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => {
+  if (cond) pass++; else { fail++; console.log(`  FAIL  ${name}${extra ? `\n        ${extra}` : ''}`); }
+};
+const section = (s) => console.log(`\n${s}`);
+const eq = (a, b) => pantry.canonical(a) === pantry.canonical(b);
+const names = (state) => pantry.visibleItems(state).map((i) => i.name.v).sort();
+
+/* --- has our vendored copy drifted from Pantry's? ------------------------ */
+section('vendored copy matches Pantry');
+{
+  ok('same empty state', eq(ours.EMPTY_STATE, pantry.EMPTY_STATE));
+  ok('same tombstone TTL', ours.TOMBSTONE_TTL_MS === pantry.TOMBSTONE_TTL_MS);
+
+  const a = { v: 'x', t: 5, c: 'aaaa' }, b = { v: 'y', t: 5, c: 'bbbb' };
+  ok('mergeReg agrees on ties', eq(ours.mergeReg(a, b), pantry.mergeReg(a, b)));
+
+  // Build the same list through each copy and compare the result's shape.
+  const mk = (mod) => {
+    let s = mod.EMPTY_STATE;
+    s = mod.addItem(s, 'aaaa', { name: 'Flour', qty: '1 bag' });
+    s = mod.addItem(s, 'aaaa', { name: 'Oat milk' });
+    return s;
+  };
+  const o = mk(ours), p = mk(pantry);
+  const shape = (s) => Object.values(s.items).map((i) => Object.keys(i).sort().join(',')).sort();
+  ok('items have identical field sets', eq(shape(o), shape(p)), JSON.stringify(shape(o)));
+  ok('both produce a valid payload', ours.validForPantry(o) && ours.validForPantry(p));
+}
+
+/* --- would Pantry accept what we write? ---------------------------------- */
+section('Pantry accepts our writes');
+{
+  // Pantry's decrypt throws unless p.v === 1 && typeof p.items === 'object'.
+  const { state } = ours.addIngredientToList(ours.EMPTY_STATE, 'rcpe', { name: 'plain flour', qty: '200g' });
+  ok('payload passes Pantry\'s validation rule', state.v === 1 && typeof state.items === 'object');
+  ok('our own guard agrees', ours.validForPantry(state));
+  ok('a malformed state is caught', !ours.validForPantry({ v: 2, items: {} }) && !ours.validForPantry(null));
+
+  // Pantry's mergeItem reads name/qty/note/cat/checked/deleted directly: a
+  // missing field would throw inside the app that reads this.
+  const item = Object.values(state.items)[0];
+  for (const f of ['id', 'born', 'name', 'qty', 'note', 'cat', 'checked', 'deleted', 'prio']) {
+    ok(`item carries ${f}`, item[f] !== undefined);
+  }
+  ok('merging our item through Pantry does not throw', (() => {
+    try { pantry.mergeItem(item, item); return true; } catch { return false; }
+  })());
+  ok('Pantry shows the item on the list', pantry.visibleItems(state).length === 1);
+  ok('name was tidied for the list', item.name.v === 'Plain flour', item.name.v);
+  ok('quantity carried over', item.qty.v === '200g');
+}
+
+/* --- the real scenario: adding mid-cook to a list already in use --------- */
+section('adding to a list that is already in use');
+{
+  // Pantry's own device built this list.
+  let theirs = pantry.EMPTY_STATE;
+  theirs = pantry.addItem(theirs, 'phon', { name: 'Bananas' });
+  theirs = pantry.addItem(theirs, 'phon', { name: 'Oat milk' });
+  theirs = pantry.addItem(theirs, 'phon', { name: 'Bin bags' });
+
+  // The recipe app, mid-cook, adds flour.
+  const { state: withFlour, outcome } = ours.addIngredientToList(theirs, 'rcpe', { name: 'plain flour' });
+  ok('reports it added', outcome === 'added');
+
+  // Pantry merges our event, in both directions.
+  const m1 = pantry.mergeList(theirs, withFlour);
+  const m2 = pantry.mergeList(withFlour, theirs);
+  ok('nothing of theirs is lost', ['Bananas', 'Bin bags', 'Oat milk'].every((n) => names(m1).includes(n)), names(m1).join('|'));
+  ok('our item arrives', names(m1).includes('Plain flour'));
+  ok('merge is commutative', eq(m1, m2));
+  ok('four items, no duplicates', pantry.visibleItems(m1).length === 4);
+  ok('idempotent', eq(pantry.mergeList(m1, withFlour), m1));
+  ok('survives a tombstone prune', pantry.visibleItems(pantry.pruneTombstones(m1)).length === 4);
+  ok('name is remembered as a suggestion', pantry.recentNames(m1).includes('Plain flour'),
+    pantry.recentNames(m1).join('|'));
+}
+
+/* --- not adding the same thing twice ------------------------------------- */
+section('duplicates and ticked-off items');
+{
+  let s = pantry.EMPTY_STATE;
+  s = pantry.addItem(s, 'phon', { name: 'Flour' });
+
+  const again = ours.addIngredientToList(s, 'rcpe', { name: 'flour' });
+  ok('already on the list, case-insensitively', again.outcome === 'already');
+  ok('and the list is untouched', eq(again.state, s));
+  ok('still one item', pantry.visibleItems(again.state).length === 1);
+
+  // Ticked off on the shopping trip, then needed again mid-cook.
+  const id = Object.values(s.items)[0].id;
+  const ticked = pantry.setChecked(s, 'phon', id, true);
+  const back = ours.addIngredientToList(ticked, 'rcpe', { name: 'Flour' });
+  ok('a ticked item is unticked, not duplicated', back.outcome === 'restored');
+  ok('no second line appeared', pantry.visibleItems(back.state).length === 1);
+  ok('and it is unticked', pantry.visibleItems(back.state)[0].checked.v === false);
+  ok('the untick wins over the stale ticked copy after a merge',
+    pantry.visibleItems(pantry.mergeList(ticked, back.state))[0].checked.v === false);
+  ok('in either merge order',
+    pantry.visibleItems(pantry.mergeList(back.state, ticked))[0].checked.v === false);
+
+  // Deleted items should not block a fresh add.
+  const gone = pantry.removeItem(s, 'phon', id);
+  const readd = ours.addIngredientToList(gone, 'rcpe', { name: 'Flour' });
+  ok('a deleted item does not count as present', readd.outcome === 'added');
+  ok('and the list shows it again', names(readd.state).includes('Flour'));
+}
+
+/* --- names off a recipe -------------------------------------------------- */
+section('tidying ingredient names');
+{
+  const t = ours.tidyName;
+  ok('sentence-cased', t('plain flour') === 'Plain flour');
+  ok('already capitalised is left alone', t('Oat milk') === 'Oat milk');
+  ok('preparation notes dropped', t('onions, finely sliced') === 'Onions');
+  ok('second comma clause also dropped', t('tomatoes, peeled, deseeded') === 'Tomatoes');
+  ok('whitespace collapsed', t('  red   lentils ') === 'Red lentils');
+  ok('empty stays empty', t('') === '' && t(null) === '');
+  ok('a lone comma does not empty it', t(', flour') === 'Flour', JSON.stringify(t(', flour')));
+  const empty = ours.addIngredientToList(pantry.EMPTY_STATE, 'rcpe', { name: '   ' });
+  ok('a blank ingredient is refused', empty.outcome === 'empty');
+  ok('and changes nothing', eq(empty.state, pantry.EMPTY_STATE));
+}
+
+/* --- adding a whole recipe's worth --------------------------------------- */
+section('adding several ingredients at once');
+{
+  let s = pantry.EMPTY_STATE;
+  s = pantry.addItem(s, 'phon', { name: 'Oat milk' });
+  const lines = [
+    { name: 'plain flour', qty: '200g' },
+    { name: 'oat milk', qty: '300ml' },      // already there
+    { name: 'caster sugar', qty: '2 tbsp' },
+  ];
+  const outcomes = [];
+  for (const l of lines) { const r = ours.addIngredientToList(s, 'rcpe', l); s = r.state; outcomes.push(r.outcome); }
+  ok('two added, one already present', outcomes.join(',') === 'added,already,added', outcomes.join(','));
+  ok('three items on the list', pantry.visibleItems(s).length === 3, names(s).join('|'));
+  ok('Pantry merges the lot cleanly', eq(pantry.mergeList(s, s), s));
+}
+
+section('clock safety across two apps');
+{
+  // Pantry's device wrote this an hour from now by our clock — clock skew
+  // between two phones is enough. Our edit must still win, which it only does
+  // if we observe the incoming timestamps before writing.
+  let s = pantry.EMPTY_STATE;
+  s = pantry.addItem(s, 'phon', { name: 'Flour' });
+  const id = Object.values(s.items)[0].id;
+  s = pantry.setChecked(s, 'phon', id, true);
+  const future = JSON.parse(JSON.stringify(s));
+  const skew = Date.now() + 3600_000;
+  for (const i of Object.values(future.items)) for (const f of ['name','qty','note','cat','checked','deleted','prio']) {
+    if (i[f]) i[f].t = skew;
+  }
+  const back = ours.addIngredientToList(future, 'rcpe', { name: 'Flour' });
+  ok('untick beats a future-dated ticked copy', back.outcome === 'restored');
+  ok('and wins the merge', pantry.visibleItems(pantry.mergeList(future, back.state))[0].checked.v === false);
+  ok('in either order', pantry.visibleItems(pantry.mergeList(back.state, future))[0].checked.v === false);
+
+  // Same for a brand new item added against a future-dated list.
+  const added = ours.addIngredientToList(future, 'rcpe', { name: 'Yeast' });
+  ok('a new item added against a skewed list survives', names(pantry.mergeList(future, added.state)).includes('Yeast'));
+}
+
+console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
+process.exit(fail === 0 ? 0 : 1);

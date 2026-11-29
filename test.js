@@ -9,7 +9,7 @@
 import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
-  parseIngredientLine, formatIngredient, normaliseFractions,
+  parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -184,6 +184,18 @@ section('vulgar fractions and ranges');
   ok('range halves to fractions', scaleQty('1-2', 0.5) === '1/2-1');
   ok('scaling a vulgar fraction', scaleQty('1\u00bd', 2) === '3');
   ok('range survives in a formatted ingredient', formatIngredient(p('2-3 onions'), 2) === '4-6 onions');
+}
+
+section('quantity labels for the shopping list');
+{
+  const p = parseIngredientLine;
+  ok('mass abbreviations are tight', quantityLabel(p('200g plain flour')) === '200g');
+  ok('spoons keep their space', quantityLabel(p('2 tbsp olive oil')) === '2 tbsp');
+  ok('a bare count has no unit', quantityLabel(p('3 onions')) === '3');
+  ok('no quantity at all', quantityLabel(p('Salt and pepper')) === '');
+  ok('scales', quantityLabel(p('200g flour'), 2) === '400g');
+  ok('scales a spoon', quantityLabel(p('2 tbsp oil'), 0.5) === '1 tbsp');
+  ok('scales a range', quantityLabel(p('2-3 cloves garlic'), 2) === '4-6 cloves');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

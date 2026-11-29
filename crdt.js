@@ -227,6 +227,16 @@ export function parseIngredientLine(line) {
   return { q, u: '', n: rest.trim() };
 }
 
+/* "200g" rather than "200 g" for the mass and volume abbreviations, which is
+ * how Pantry's own vocabulary and every shopping list is written. */
+const TIGHT_UNITS = new Set(['g', 'kg', 'mg', 'ml', 'l', 'cl', 'oz', 'lb']);
+export function quantityLabel(ing, factor = 1) {
+  const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
+  if (!ing.u) return q || '';
+  if (!q) return ing.u;
+  return TIGHT_UNITS.has(ing.u) ? `${q}${ing.u}` : `${q} ${ing.u}`;
+}
+
 export function formatIngredient(ing, factor = 1) {
   const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
   return [q, ing.u, ing.n].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
