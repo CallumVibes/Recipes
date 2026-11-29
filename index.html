@@ -164,6 +164,12 @@
     .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
   }
   .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .seg { display:flex; gap:.3rem; background:var(--line); padding:.25rem; border-radius:.7rem;
+    margin:.6rem 0 .5rem; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:.5rem; min-height:2.9rem;
+    font-size:1rem; color:var(--soft); }
+  .seg button[aria-pressed="true"] { background:var(--card); color:var(--ink); font-weight:600;
+    box-shadow:0 1px 2px #0001; }
   .filebtn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
     border:1px solid var(--edge); background:var(--card); border-radius:.6rem; padding:.7rem 1rem;
     min-height:2.9rem; font-size:1rem; cursor:pointer; text-align:center; }
@@ -201,7 +207,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.15';</script>
+<script>window.__BUILD = '2026-11-29.16';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -766,7 +772,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
-    updateReady: false,
+    updateReady: false, importMode: 'link',
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timerLeft: null, timerLabel: '', timerRinging: false,
@@ -1098,7 +1104,8 @@ const actions = {
     store.set(rest);
   },
   cancel: () => actions.back(),
-  openImport: () => store.set({ screen: 'import', importError: '', importNote: '', cameFrom: 'edit' }),
+  openImport: () => store.set({ screen: 'import', importError: '', importNote: '', visionError: '', cameFrom: 'edit' }),
+  setImportMode: (m) => store.set({ importMode: m, importError: '', visionError: '', importNote: '' }),
   saveProxy: async (u) => {
     const v = String(u || '').trim().replace(/\/+$/, '');
     await setMeta('proxyUrl', v);          // local copy, so it works offline
@@ -1470,7 +1477,7 @@ function Edit({ editing, isNew }) {
     <div class="card">
       ${isNew ? html`
         <button class="grow" style="width:100%" onClick=${actions.openImport}>
-          Import from a link
+          Import a recipe
         </button>
         <p class="hint" style="text-align:center;margin:.5rem 0 .2rem">or write it out below</p>
       ` : null}
@@ -1505,98 +1512,81 @@ function Edit({ editing, isNew }) {
     </div>`;
 }
 
-function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, visionError, visionModel }) {
+function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, visionError,
+                 visionModel, importMode }) {
   const [url, setUrl] = useState('');
   const [paste, setPaste] = useState('');
   const [proxy, setProxy] = useState(proxyUrl);
   const [model, setModel] = useState(visionModel);
-  const [showProxy, setShowProxy] = useState(!proxyUrl);
+  const [showSettings, setShowSettings] = useState(false);
+  const pick = (e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); };
+  const busy = importBusy || visionBusy;
+  const error = importError || visionError;
+
   return html`
     <div class="narrow">
-    <div class="card">
-      <label>Recipe page address</label>
-      <input placeholder="https://…" value=${url} inputmode="url" autocapitalize="off"
-        onInput=${(e) => setUrl(e.target.value)} />
-      <div class="row" style="margin-top:.7rem">
-        <button class="primary grow" disabled=${importBusy} onClick=${() => actions.importFromUrl(url)}>
-          ${importBusy ? 'Fetching…' : 'Import'}
-        </button>
+      <div class="seg">
+        ${[['link', 'Link'], ['photo', 'Photo'], ['paste', 'Paste']].map(([m, label]) => html`
+          <button key=${m} aria-pressed=${importMode === m}
+            onClick=${() => actions.setImportMode(m)}>${label}</button>`)}
       </div>
-      ${importNote ? html`<p class="hint">${importNote}</p>` : null}
-      ${importError ? html`<div class="warnbox">${importError}</div>` : null}
-      <p class="hint">
-        A browser cannot read another site's page directly, so this goes through your own
-        worker. It fetches the page and returns just its recipe data — never your key,
-        and nothing is stored there.
-      </p>
-    </div>
 
-    <div class="card">
-      <div class="row">
-        <strong class="grow" style="font-size:.95rem">Import proxy</strong>
-        <button class="ghost" onClick=${() => setShowProxy(!showProxy)}>${showProxy ? 'Hide' : 'Change'}</button>
+      <div class="card">
+        ${importMode === 'link' ? html`
+          <input placeholder="https://\u2026" value=${url} inputmode="url" autocapitalize="off"
+            onInput=${(e) => setUrl(e.target.value)} />
+          <button class="primary" style="width:100%;margin-top:.6rem" disabled=${busy}
+            onClick=${() => actions.importFromUrl(url)}>${busy ? 'Fetching\u2026' : 'Import'}</button>
+        ` : null}
+
+        ${importMode === 'photo' ? html`
+          <div class="row">
+            <label class="filebtn grow">\u{1F4F7} Take a photo
+              <input type="file" accept="image/*" capture="environment" disabled=${busy} onChange=${pick} /></label>
+            <label class="filebtn grow">Choose an image
+              <input type="file" accept="image/*" disabled=${busy} onChange=${pick} /></label>
+          </div>
+          ${busy ? html`<p class="hint">Reading the photo\u2026</p>` : null}
+        ` : null}
+
+        ${importMode === 'paste' ? html`
+          <textarea rows="6" value=${paste} placeholder="Paste the page source"
+            onInput=${(e) => setPaste(e.target.value)}></textarea>
+          <button class="primary" style="width:100%;margin-top:.6rem"
+            onClick=${() => actions.importFromPaste(paste)}>Read page</button>
+          <p class="hint">Works offline, and for sites that block automated requests.</p>
+        ` : null}
+
+        ${importNote && !error ? html`<p class="hint">${importNote}</p>` : null}
+        ${error ? html`<div class="warnbox">${error}</div>` : null}
       </div>
-      ${!showProxy
-        ? html`<p class="hint" style="word-break:break-all">${proxyUrl || 'not set'}</p>`
-        : html`
+
+      <p class="hint" style="text-align:center">
+        You check it before anything is saved.
+        \u00b7 <a href="#" onClick=${(e) => { e.preventDefault(); setShowSettings(!showSettings); }}>
+          ${showSettings ? 'hide settings' : 'settings'}</a>
+      </p>
+
+      ${showSettings ? html`
+        <div class="card">
+          <label>Proxy address</label>
           <input placeholder="https://recipe-proxy.yourname.workers.dev" value=${proxy}
             inputmode="url" autocapitalize="off" onInput=${(e) => setProxy(e.target.value)} />
           <label>AI model for photos</label>
           <input placeholder=${DEFAULT_VISION_MODEL} value=${model}
             autocapitalize="off" onInput=${(e) => setModel(e.target.value)} />
           <p class="hint">
-            Any id from <code>api.ppq.ai/v1/models</code> that accepts images. Some begin
-            with a tilde and are rejected without it.
+            Any id from <code>api.ppq.ai/v1/models</code> that accepts images. Some begin with a
+            tilde and are rejected without it. Shared with every device on this key.
           </p>
-          <div class="row" style="margin-top:.6rem">
-            <button onClick=${() => { actions.saveProxy(proxy); actions.setVisionModel(model); setShowProxy(false); }}>Save</button>
-          </div>
-          <p class="hint">
-            Deploy <code>worker/recipe-proxy.js</code> once, then paste its address here.
-            Shared with every device on this key \u2014 set it once, on any of them.
-          </p>`}
-    </div>
-
-    <div class="card">
-      <strong style="font-size:.95rem">Or photograph it</strong>
-      <p class="hint" style="margin-bottom:.5rem">
-        A page from a book, or a screenshot. Read by AI through your own proxy, then
-        shown to you to check before anything is saved.
-      </p>
-      <div class="row">
-        <label class="filebtn grow">
-          \u{1F4F7} Take a photo
-          <input type="file" accept="image/*" capture="environment" disabled=${visionBusy}
-            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); }} />
-        </label>
-        <label class="filebtn grow">
-          Choose an image
-          <input type="file" accept="image/*" disabled=${visionBusy}
-            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); }} />
-        </label>
-      </div>
-      ${visionBusy ? html`<p class="hint">Reading the photo\u2026 this takes a few seconds.</p>` : null}
-      ${visionError ? html`<div class="warnbox">${visionError}</div>` : null}
-      <p class="hint" style="margin-top:.5rem">
-        Model: <code>${visionModel}</code>. Quantities are transcribed, not converted \u2014
-        check them against the page before saving.
-      </p>
-    </div>
-
-    <div class="card">
-      <strong style="font-size:.95rem">Or paste the page</strong>
-      <p class="hint" style="margin-bottom:.4rem">
-        For sites that refuse automated requests. Open the recipe, view source, paste the lot.
-        Works with no proxy and no connection.
-      </p>
-      <textarea rows="5" value=${paste} onInput=${(e) => setPaste(e.target.value)}
-        placeholder="Paste the page source here"></textarea>
-      <div class="row" style="margin-top:.6rem">
-        <button class="grow" onClick=${() => actions.importFromPaste(paste)}>Read pasted page</button>
-      </div>
-    </div>
+          <button style="width:100%;margin-top:.6rem"
+            onClick=${() => { actions.saveProxy(proxy); actions.setVisionModel(model); setShowSettings(false); }}>
+            Save
+          </button>
+        </div>` : null}
     </div>`;
 }
+
 
 function Diag({ diag, logs, status, identity, persisted, updateReady, visionModel, authSecret }) {
   // Measured, not assumed. An installed app and a browser tab on the same
@@ -1697,7 +1687,7 @@ function App() {
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
         importError=${s.importError} importNote=${s.importNote} visionBusy=${s.visionBusy}
-        visionError=${s.visionError} visionModel=${s.visionModel} />` : null}
+        visionError=${s.visionError} visionModel=${s.visionModel} importMode=${s.importMode} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
         identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady}
         visionModel=${s.visionModel} authSecret=${s.authSecret} />` : null}

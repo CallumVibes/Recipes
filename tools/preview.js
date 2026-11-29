@@ -93,15 +93,27 @@ const SCREENS = {
   </div>`),
 
   import: app(header(true) + `<div class="narrow">
-    <div class="card"><label>Recipe page address</label><input placeholder="https://&hellip;">
-      <div class="row" style="margin-top:.7rem"><button class="primary grow">Import</button></div>
-      <p class="hint">A browser cannot read another site's page directly, so this goes through your own worker.</p></div>
-    <div class="card"><div class="row"><strong class="grow" style="font-size:.95rem">Import proxy</strong><button class="ghost">Change</button></div>
-      <p class="hint" style="word-break:break-all">https://recipe-proxy.example.workers.dev</p></div>
-    <div class="card"><strong style="font-size:.95rem">Or paste the page</strong>
-      <p class="hint" style="margin-bottom:.4rem">For sites that refuse automated requests.</p>
-      <textarea rows="5" placeholder="Paste the page source here"></textarea>
-      <div class="row" style="margin-top:.6rem"><button class="grow">Read pasted page</button></div></div>
+    <div class="seg">
+      <button aria-pressed="true">Link</button><button>Photo</button><button>Paste</button>
+    </div>
+    <div class="card">
+      <input placeholder="https://&hellip;">
+      <button class="primary" style="width:100%;margin-top:.6rem">Import</button>
+    </div>
+    <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
+  </div>`),
+
+  importPhoto: app(header(true) + `<div class="narrow">
+    <div class="seg">
+      <button>Link</button><button aria-pressed="true">Photo</button><button>Paste</button>
+    </div>
+    <div class="card">
+      <div class="row">
+        <label class="filebtn grow">&#128247; Take a photo</label>
+        <label class="filebtn grow">Choose an image</label>
+      </div>
+    </div>
+    <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
 
   diag: app(header(true) + `<div class="diag auto-cols">

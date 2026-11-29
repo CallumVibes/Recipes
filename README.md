@@ -130,8 +130,13 @@ offline → reconnect → heal path. That is what the tablet run is for.
 
 ## Import
 
-Paste a recipe URL. A browser can't fetch another site's page — CORS — so this
-goes through a Cloudflare Worker: **`worker/recipe-proxy.js`**, one file, no
+Three ways in, behind one segmented control: **Link**, **Photo**, **Paste**.
+One input on screen at a time, and the proxy and model settings folded away
+behind a `settings` link — adding a recipe shouldn't be three cards of
+explanation.
+
+Link import goes through a Cloudflare Worker, because a browser can't fetch
+another site's page — CORS: **`worker/recipe-proxy.js`**, one file, no
 dependencies, no build step.
 
 The worker is deliberately dumb. It fetches the page, pulls out the
