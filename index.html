@@ -88,7 +88,7 @@
   .inglist > :nth-last-child(-n+3) { border-bottom:0; }
   .inglist .q { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap;
     padding:.55rem .55rem .55rem 0; }
-  .inglist .n { overflow-wrap:anywhere; padding:.55rem .55rem .55rem 0; }
+  .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
@@ -129,7 +129,7 @@
     color:var(--soft); padding:.7rem 0 .1rem; position:sticky; top:0; background:var(--card); }
   .cook-label { font-size:.85rem; color:var(--accent); letter-spacing:.09em; text-transform:uppercase;
     margin-bottom:.7rem; font-weight:600; }
-  .cook-step { font-size:clamp(1.45rem,4vw,2.3rem); line-height:1.38; margin:0; }
+  .cook-step { font-size:clamp(1.1rem, min(4vw, 4.4vh), 2.3rem); line-height:1.36; margin:0; }
   .cook-done { font-size:clamp(1.4rem,3.6vw,2rem); text-align:center; color:var(--soft); }
   .cook-nav { display:flex; gap:.6rem; padding:.9rem 1rem calc(.9rem + env(safe-area-inset-bottom)); }
   .cook-nav button { min-height:4.3rem; font-size:1.15rem; font-weight:500; }
@@ -150,10 +150,10 @@
      with the ingredients always open so they need no tap at all. */
   /* Aspect ratio, not width: 1280x800 and 800x500 are the same shape and want
      the same layout, whatever the density reports. */
-  @media (min-width:36rem) and (min-aspect-ratio:5/4) {
+  @media (min-width:56rem) and (min-aspect-ratio:5/4) {
     .cook-main { flex-direction:row; }
     .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
-    .cook-step { font-size:clamp(1.5rem,2.6vw,2.1rem); }
+    .cook-step { font-size:clamp(1.1rem, min(2.6vw, 4.6vh), 2.1rem); }
     .cook-side { display:block; flex:1 1 38%; max-height:none; overflow-y:auto;
       border-top:0; border-left:1px solid var(--line); padding:0 1rem .4rem; }
     .side-head { display:block; }
@@ -173,6 +173,19 @@
   .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
     padding:.25rem .6rem; background:var(--card); cursor:pointer; }
   .timerpill.ringing { background:var(--bad); color:#fff; border-color:var(--bad); }
+  /* A 10" tablet in landscape has about 400 css pixels of height. Give the
+     step the room by trimming everything around it. */
+  @media (max-height:34rem) {
+    .cook-top { padding:.35rem .8rem .25rem; }
+    .cook-top button { min-height:2.2rem; padding:.3rem .6rem; }
+    .cook-body { padding:.7rem 1rem .4rem; }
+    .cook-nav { padding:.45rem .8rem calc(.45rem + env(safe-area-inset-bottom)); gap:.45rem; }
+    .cook-nav button { min-height:3rem; font-size:1.02rem; }
+    .cook-tools { padding:0 .8rem .35rem; }
+    .cook-tools button { min-height:2.6rem; font-size:.92rem; }
+    .cook-side.open { max-height:38vh; }
+    .timer { font-size:clamp(1.3rem,5vh,2rem); padding:0; }
+  }
   .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
@@ -188,7 +201,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.12';</script>
+<script>window.__BUILD = '2026-11-29.13';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
