@@ -29,7 +29,7 @@
      tablet's CSS viewport width depends on its pixel density, so keying off
      a px width guesses wrong on exactly the device this app is for. */
   .auto-cols { display:grid; gap:.7rem; align-items:start;
-    grid-template-columns:repeat(auto-fit, minmax(20rem, 1fr)); }
+    grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); }
   .narrow { max-width:40rem; margin:0 auto; }
   .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
     letter-spacing:.08em; text-transform:uppercase; font-weight:600; padding:.8rem 0 .1rem; }
@@ -135,7 +135,7 @@
      with the ingredients always open so they need no tap at all. */
   /* Aspect ratio, not width: 1280x800 and 800x500 are the same shape and want
      the same layout, whatever the density reports. */
-  @media (min-width:44rem) and (min-aspect-ratio:5/4) {
+  @media (min-width:36rem) and (min-aspect-ratio:5/4) {
     .cook-main { flex-direction:row; }
     .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
     .cook-step { font-size:clamp(1.5rem,2.6vw,2.1rem); }
@@ -253,7 +253,7 @@ clearTimeout(window.__bootTimer);
 const html = htm.bind(h);
 
 /* --- config --------------------------------------------------------------- */
-const BUILD = '2026-11-29.7';        // shown in diagnostics; must match sw.js CACHE_VERSION
+const BUILD = '2026-11-29.8';        // shown in diagnostics; must match sw.js CACHE_VERSION
 const KIND = 30078;
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
 const MAX_PLAINTEXT_BYTES = 48000;        // same NIP-44 practical ceiling as Pantry
@@ -1338,6 +1338,17 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
 }
 
 function Diag({ diag, logs, status, identity, persisted, updateReady }) {
+  // Measured, not assumed. An installed app and a browser tab on the same
+  // device can report different widths, and a tablet's CSS pixel count
+  // depends on its density — which is what decides whether columns appear.
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+  const w = window.innerWidth, h = window.innerHeight;
+  const viewport = {
+    w, h, rem: Math.round(rem * 10) / 10,
+    dpr: Math.round((window.devicePixelRatio || 1) * 100) / 100,
+    standalone: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+    cols: Math.max(1, Math.floor((w - 2 * 16 + 11) / (17 * rem + 11))),
+  };
   if (!diag) return html`<div class="empty">Starting…</div>`;
   const s = diag.stats;
   return html`
@@ -1361,6 +1372,8 @@ function Diag({ diag, logs, status, identity, persisted, updateReady }) {
           <tr><td>total payload</td><td>${diag.totalBytes} B across ${diag.rows.length} events</td></tr>
           <tr><td>largest single</td><td>${Math.max(0, ...diag.rows.map((r) => r.bytes))} B of ${MAX_PLAINTEXT_BYTES} B cap</td></tr>
           <tr><td>build</td><td>${BUILD}${updateReady ? ' (update ready)' : ''}</td></tr>
+          <tr><td>viewport</td><td>${viewport.w}\u00d7${viewport.h} css px \u00b7 dpr ${viewport.dpr} \u00b7 1rem = ${viewport.rem}px</td></tr>
+          <tr><td>columns</td><td>${viewport.cols} \u00b7 ${viewport.standalone ? 'installed app' : 'browser tab'}</td></tr>
           <tr><td>client id</td><td>${diag.clientId}</td></tr>
           <tr><td>clock</td><td>${diag.clock}</td></tr>
           <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>

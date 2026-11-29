@@ -249,12 +249,18 @@ Every screen uses the width: the recipe list, the recipe view, the edit form's
 two big text areas, and the diagnostics cards all fall into columns when there
 is room, and stack when there isn't.
 
-**No pixel breakpoints.** A tablet's CSS viewport width depends on its pixel
-density, so `min-width: 860px` guessed wrong on exactly the device this app is
-for — 1280×800 and 800×500 are the same shape and want the same layout. Columns
-come from `grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr))`, which
-needs no breakpoint at all, and cooking mode's side-by-side split keys off
-aspect ratio rather than width. `tools/preview.js` renders every screen at both
+**No pixel breakpoints, and a low threshold.** A tablet's CSS viewport width
+depends on its pixel density, not its panel: a 1280×800 screen can report 1280,
+853 or 640 CSS pixels depending on how the system scales it, and an installed
+PWA can differ from a browser tab on the same device. Guessing at that cost
+several rounds. Columns come from
+`grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr))`, which needs no
+breakpoint and starts working around 600px; cooking mode's side-by-side split
+keys off aspect ratio with a low width floor.
+
+**Diagnostics reports the viewport** — CSS pixel size, device pixel ratio,
+computed rem, how many columns fit, and whether it's the installed app or a
+browser tab. Read it off the device rather than reasoning about the hardware. `tools/preview.js` renders every screen at both
 sizes plus a phone, so the assumption is checked rather than trusted.
 
 ## Updating an installed PWA
