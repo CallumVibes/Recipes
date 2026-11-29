@@ -9,7 +9,7 @@
 import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
-  parseIngredientLine, formatIngredient,
+  parseIngredientLine, formatIngredient, normaliseFractions,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -165,6 +165,25 @@ section('ingredient lines');
   ok('round trips unchanged at 1x', formatIngredient(p('2 tbsp olive oil')) === '2 tbsp olive oil');
   ok('scales the quantity only', formatIngredient(p('200g plain flour'), 2) === '400 g plain flour');
   ok('unparseable quantity survives scaling', formatIngredient(p('Salt and pepper'), 4) === 'Salt and pepper');
+}
+
+section('vulgar fractions and ranges');
+{
+  ok('bare half', parseQty('\u00bd') === 0.5);
+  ok('one and a half, no space', parseQty('1\u00bd') === 1.5);
+  ok('three quarters', parseQty('\u00be') === 0.75);
+  ok('one third', parseQty('\u2153') === 1 / 3);
+  ok('normalises inside a line', normaliseFractions('1\u00bd cups flour') === '1 1/2 cups flour');
+  const p = parseIngredientLine;
+  ok('vulgar fraction in an ingredient line', equal(p('1\u00bd tsp salt'), { q: '1 1/2', u: 'tsp', n: 'salt' }));
+  ok('bare vulgar fraction in a line', equal(p('\u00bd cup oat milk'), { q: '1/2', u: 'cup', n: 'oat milk' }));
+  ok('hyphen range', equal(p('2-3 onions'), { q: '2-3', u: '', n: 'onions' }));
+  ok('en-dash range', equal(p('2\u20133 onions'), { q: '2-3', u: '', n: 'onions' }));
+  ok('"to" range', equal(p('2 to 3 onions'), { q: '2-3', u: '', n: 'onions' }));
+  ok('range scales at both ends', scaleQty('2-3', 2) === '4-6');
+  ok('range halves to fractions', scaleQty('1-2', 0.5) === '1/2-1');
+  ok('scaling a vulgar fraction', scaleQty('1\u00bd', 2) === '3');
+  ok('range survives in a formatted ingredient', formatIngredient(p('2-3 onions'), 2) === '4-6 onions');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

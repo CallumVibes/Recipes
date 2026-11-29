@@ -140,8 +140,26 @@ export function isRecipePayload(p) {
 /* Ingredient: {q, u, n} — quantity as written, unit, name. q stays a string so
  * "1 1/2" and "a pinch" both survive a round trip; only parseable quantities
  * scale, the rest pass through untouched. */
+/* Recipe sites write quantities as vulgar fractions constantly ("1½ cups"),
+ * often with no space before them, so they are normalised to ASCII before
+ * anything else looks at the string. */
+const VULGAR = {
+  '\u00bd': '1/2', '\u2153': '1/3', '\u2154': '2/3', '\u00bc': '1/4', '\u00be': '3/4',
+  '\u2155': '1/5', '\u2156': '2/5', '\u2157': '3/5', '\u2158': '4/5',
+  '\u2159': '1/6', '\u215a': '5/6', '\u215b': '1/8', '\u215c': '3/8',
+  '\u215d': '5/8', '\u215e': '7/8',
+};
+export function normaliseFractions(text) {
+  let out = String(text == null ? '' : text);
+  for (const [ch, ascii] of Object.entries(VULGAR)) {
+    // "1\u00bd" -> "1 1/2"; a bare "\u00bd" -> "1/2"
+    out = out.split(ch).join(` ${ascii} `);
+  }
+  return out.replace(/(\d)\s+(\d+\/\d+)/g, '$1 $2').replace(/\s+/g, ' ').trim();
+}
+
 export function parseQty(q) {
-  const s = String(q == null ? '' : q).trim();
+  const s = normaliseFractions(q);
   if (!s) return null;
   let m = s.match(/^(\d+)\s+(\d+)\/(\d+)$/);                      // 1 1/2
   if (m) return Number(m[1]) + Number(m[2]) / Number(m[3]);
@@ -161,8 +179,15 @@ export function formatQty(n) {
   }
   return String(r);
 }
+const RANGE = /^(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)\s*(?:-|\u2013|\u2014|to)\s*(\d+(?:\.\d+)?(?:\s+\d+\/\d+)?|\d+\/\d+)$/;
 export function scaleQty(q, factor) {
-  const n = parseQty(q);
+  const s = normaliseFractions(q);
+  const r = s.match(RANGE);                 // "2-3 onions" -> scale both ends
+  if (r) {
+    const lo = parseQty(r[1]), hi = parseQty(r[2]);
+    if (lo !== null && hi !== null) return `${formatQty(lo * factor)}-${formatQty(hi * factor)}`;
+  }
+  const n = parseQty(s);
   return n === null ? q : formatQty(n * factor);
 }
 
@@ -183,12 +208,14 @@ const UNITS = [
 const UNIT_SET = new Set(UNITS);
 
 export function parseIngredientLine(line) {
-  const s = String(line == null ? '' : line).trim().replace(/\s+/g, ' ');
+  const s = normaliseFractions(line);
   if (!s) return null;
-  // leading quantity: "1 1/2", "3/4", "2.5", "2"
-  const m = s.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?)\s*(.*)$/);
+  // leading quantity: "1 1/2", "3/4", "2.5", "2", or a range "2-3". Alternation
+  // order matters: mixed number and bare fraction must be tried before the plain
+  // integer, or "1 1/2 tsp salt" parses as a quantity of just 1.
+  const m = s.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*(?:-|–|—|to)\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(.*)$/);
   if (!m) return { q: '', u: '', n: s };
-  const q = m[1].replace(/\s+/g, ' ');
+  const q = m[1].replace(/\s*(?:-|\u2013|\u2014|to)\s*/, '-').replace(/\s+/g, ' ');
   let rest = m[2];
   // a unit glued to the number ("200g") lands in rest already
   const um = rest.match(/^([A-Za-z]+)\.?\s*(.*)$/);

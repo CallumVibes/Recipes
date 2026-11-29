@@ -1,0 +1,230 @@
+/* Recipe import — schema.org JSON-LD out of a recipe page.
+ *
+ * Pure, DOM-free, imports only crdt.js: so it runs in the browser, inside the
+ * proxy worker, and in node under test. It takes either a whole HTML page or a
+ * bare JSON-LD blob, because the two import routes feed it the same function:
+ *
+ *   paste a URL  -> worker fetches the page -> this parses it
+ *   paste a page -> this parses it
+ *
+ * Real pages are messy in specific, repeated ways, and every branch below
+ * exists because sites actually do it: @graph wrappers, @type as an array,
+ * instructions as one HTML blob, HowToSection nesting, yields as arrays,
+ * entities left undecoded, vulgar fractions.
+ */
+import { parseIngredientLine, normaliseFractions } from './crdt.js';
+
+/* --- text tidying --------------------------------------------------------- */
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', ndash: '–', mdash: '—',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', hellip: '…',
+  deg: '°', frac12: '½', frac14: '¼', frac34: '¾', eacute: 'é', egrave: 'è',
+};
+export function decodeEntities(s) {
+  return String(s == null ? '' : s)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&([a-z][a-z0-9]*);/gi, (m, name) => {
+      const k = ENTITIES[name] !== undefined ? name : name.toLowerCase();
+      return ENTITIES[k] !== undefined ? ENTITIES[k] : m;
+    });
+}
+export function clean(s) {
+  return decodeEntities(String(s == null ? '' : s))
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[ \t ]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+}
+
+/* --- finding the Recipe node ---------------------------------------------- */
+const typesOf = (node) => {
+  const t = node && (node['@type'] || node.type);
+  return (Array.isArray(t) ? t : [t]).filter(Boolean)
+    .map((x) => String(x).split('/').pop().toLowerCase());
+};
+const isRecipe = (node) => node && typeof node === 'object' && typesOf(node).includes('recipe');
+
+/* Walks anything: a single object, an array, a @graph, or recipes nested in
+ * mainEntity / mainEntityOfPage, which a few CMS templates do. */
+export function findRecipeNode(root, depth = 0) {
+  if (!root || typeof root !== 'object' || depth > 6) return null;
+  if (Array.isArray(root)) {
+    for (const x of root) { const r = findRecipeNode(x, depth + 1); if (r) return r; }
+    return null;
+  }
+  if (isRecipe(root)) return root;
+  for (const k of ['@graph', 'mainEntity', 'mainEntityOfPage', 'itemListElement', 'hasPart']) {
+    if (root[k]) { const r = findRecipeNode(root[k], depth + 1); if (r) return r; }
+  }
+  return null;
+}
+
+/* --- pulling the JSON-LD blocks out of a page ----------------------------- */
+export function extractJsonLdBlocks(html) {
+  const out = [];
+  const re = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let m;
+  while ((m = re.exec(html)) !== null) out.push(m[1]);
+  return out;
+}
+
+/* --- field extraction ----------------------------------------------------- */
+const first = (x) => (Array.isArray(x) ? x[0] : x);
+
+export function parseDuration(iso) {
+  const m = String(iso || '').match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/);
+  if (!m || (!m[1] && !m[2] && !m[3])) return '';
+  const d = Number(m[1] || 0), h = Number(m[2] || 0), mi = Number(m[3] || 0);
+  const parts = [];
+  if (d) parts.push(`${d} day${d > 1 ? 's' : ''}`);
+  if (h) parts.push(`${h} hr`);
+  if (mi) parts.push(`${mi} min`);
+  return parts.join(' ');
+}
+
+export function extractServings(node) {
+  const y = first(node.recipeYield ?? node.yield);
+  if (y == null) return '';
+  const s = clean(String(y));
+  const m = s.match(/\d+/);
+  return m ? m[0] : s;
+}
+
+export function extractIngredients(node) {
+  const raw = node.recipeIngredient || node.ingredients || [];
+  const list = Array.isArray(raw) ? raw : String(raw).split('\n');
+  return list.map((x) => clean(typeof x === 'string' ? x : (x?.text || x?.name || '')))
+    .flatMap((line) => line.split('\n'))
+    .map((line) => parseIngredientLine(line))
+    .filter(Boolean);
+}
+
+/* recipeInstructions is the field sites get most creative with. */
+export function extractSteps(node) {
+  const raw = node.recipeInstructions ?? node.instructions;
+  const out = [];
+  const pushText = (t) => {
+    const c = clean(t);
+    if (!c) return;
+    for (const line of c.split('\n')) { const l = line.trim(); if (l) out.push(l); }
+  };
+  const walk = (x, depth = 0) => {
+    if (!x || depth > 4) return;
+    if (typeof x === 'string') { pushText(x); return; }
+    if (Array.isArray(x)) { for (const i of x) walk(i, depth + 1); return; }
+    if (typeof x !== 'object') return;
+    const types = typesOf(x);
+    if (types.includes('howtosection')) {
+      // Keep the section heading as its own line — "For the sauce" is useful.
+      const name = clean(x.name || '');
+      if (name) out.push(name.endsWith(':') ? name : `${name}:`);
+      walk(x.itemListElement || x.steps || x.itemListElements, depth + 1);
+      return;
+    }
+    if (x.itemListElement) { walk(x.itemListElement, depth + 1); return; }
+    pushText(x.text || x.name || x.description || '');
+  };
+  walk(raw);
+  // A single HTML blob with no list markup arrives as one long line; split it
+  // on sentence boundaries so cooking mode has something to page through.
+  if (out.length === 1 && out[0].length > 240) {
+    return out[0].split(/(?<=[.!?])\s+(?=[A-Z0-9])/).map((s) => s.trim()).filter(Boolean);
+  }
+  return out;
+}
+
+export function extractTags(node) {
+  const bits = [];
+  const add = (v) => {
+    if (!v) return;
+    const list = Array.isArray(v) ? v : String(v).split(',');
+    for (const x of list) {
+      const c = clean(typeof x === 'string' ? x : (x?.name || '')).toLowerCase().trim();
+      if (c) bits.push(c);
+    }
+  };
+  add(node.keywords); add(node.recipeCategory); add(node.recipeCuisine);
+  return [...new Set(bits)].slice(0, 8).join(', ');
+}
+
+export function extractNotes(node, sourceUrl) {
+  const lines = [];
+  const desc = clean(node.description || '');
+  if (desc) lines.push(desc);
+  const times = [
+    ['Prep', parseDuration(node.prepTime)],
+    ['Cook', parseDuration(node.cookTime)],
+    ['Total', parseDuration(node.totalTime)],
+  ].filter(([, v]) => v).map(([k, v]) => `${k} ${v}`);
+  if (times.length) lines.push(times.join(' · '));
+  const author = clean(first(node.author)?.name || first(node.author) || '');
+  const url = sourceUrl || clean(node.url || '');
+  if (author && url) lines.push(`${author} — ${url}`);
+  else if (author) lines.push(author);
+  else if (url) lines.push(url);
+  return lines.join('\n');
+}
+
+/* --- the entry point ------------------------------------------------------ */
+/* Accepts a whole HTML page, a JSON-LD string, or an already-parsed object.
+ * Returns the fields the recipe document wants, or null with a reason. */
+export function importRecipe(input, sourceUrl) {
+  if (!input) return { ok: false, reason: 'nothing to parse' };
+
+  let candidates = [];
+  if (typeof input === 'object') {
+    candidates = [input];
+  } else {
+    const text = String(input).trim();
+    const blocks = extractJsonLdBlocks(text);
+    const sources = blocks.length ? blocks : [text];
+    for (const b of sources) {
+      try { candidates.push(JSON.parse(b)); }
+      catch {
+        // Some sites emit JSON-LD with a trailing comma or a stray newline in a
+        // string. One cheap repair is worth trying before giving up on a block.
+        try { candidates.push(JSON.parse(b.replace(/,\s*([}\]])/g, '$1'))); } catch {}
+      }
+    }
+    if (!candidates.length) {
+      return {
+        ok: false,
+        reason: blocks.length
+          ? 'found recipe data on the page but could not read it'
+          : 'no schema.org recipe data on the page',
+      };
+    }
+  }
+
+  let node = null;
+  for (const c of candidates) { node = findRecipeNode(c); if (node) break; }
+  if (!node) return { ok: false, reason: 'no schema.org recipe data on the page' };
+
+  const fields = {
+    title: clean(first(node.name) || ''),
+    servings: extractServings(node),
+    tags: extractTags(node),
+    notes: extractNotes(node, sourceUrl),
+    ingredients: extractIngredients(node),
+    steps: extractSteps(node).map((s) => normaliseFractions(s)),
+  };
+  if (!fields.title && !fields.ingredients.length) {
+    return { ok: false, reason: 'found a recipe but it had no title or ingredients' };
+  }
+  return { ok: true, fields };
+}
+
+/* The proxy returns the page's JSON-LD blocks rather than the page, so try
+ * each in turn and take the first that yields a recipe. */
+export function importFromBlocks(blocks, sourceUrl) {
+  let reason = 'no schema.org recipe data on that page';
+  for (const b of blocks || []) {
+    const r = importRecipe(b, sourceUrl);
+    if (r.ok) return r;
+    if (r.reason) reason = r.reason;
+  }
+  return { ok: false, reason };
+}

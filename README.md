@@ -75,7 +75,11 @@ subscribe → decrypt → merge → republish shape are Pantry's, unchanged.
 | file | what |
 | --- | --- |
 | `crdt.js` | registers, merge, recipe document, servings scaling, ingredient parsing. Pure, no imports, no DOM |
+| `importer.js` | schema.org JSON-LD parsing. Pure, DOM-free |
+| `worker/recipe-proxy.js` | the CORS proxy for URL import. Single file, no deps |
 | `test.js` | merge-property tests — `node test.js` |
+| `importer.test.js` | import tests — `node importer.test.js` |
+| `worker/recipe-proxy.test.js` | worker tests against a stubbed fetch |
 | `index.html` | sync engine, UI, diagnostics |
 | `sw.js` | offline shell |
 
@@ -88,7 +92,9 @@ build step: both are static files.
 node test.js
 ```
 
-52 assertions: register ties, concurrent field edits, tombstone survival,
+`node importer.test.js`, `node worker/recipe-proxy.test.js`
+
+150 assertions in total. The merge suite covers register ties, concurrent field edits, tombstone survival,
 associativity and convergence across 200 randomised three-replica histories,
 payload validation (including rejecting Pantry's list), servings scaling and
 ingredient parsing. The suite has been mutation-checked — breaking the clientId
@@ -98,15 +104,50 @@ What the tests **cannot** cover, because it needs live relays: per-tag
 `created_at` behaviour, the discovery filter against real relay limits, and the
 offline → reconnect → heal path. That is what the tablet run is for.
 
+## Import
+
+Paste a recipe URL. A browser can't fetch another site's page — CORS — so this
+goes through a Cloudflare Worker: **`worker/recipe-proxy.js`**, one file, no
+dependencies, no build step.
+
+The worker is deliberately dumb. It fetches the page, pulls out the
+`<script type="application/ld+json">` blocks and returns those; it does not
+understand recipes. All parsing is client-side in `importer.js`, so there is one
+implementation and nothing to keep in step. Returning only the JSON-LD means a
+few KB instead of a megabyte over the kitchen wifi, and makes the worker close
+to useless as a general-purpose open proxy.
+
+What it costs: the worker sees which URLs you import. Nothing else — recipes are
+encrypted client-side and the key never leaves the device. That's the reason to
+run your own rather than use a public CORS proxy.
+
+Deploy:
+
+```
+npx wrangler deploy worker/recipe-proxy.js --name recipe-proxy --compatibility-date 2024-11-01
+```
+
+Then put the app's own origin in `ALLOWED_ORIGINS` at the top of the worker, and
+paste the worker's address into the app under **Import from a link → Import
+proxy**. It's stored per device, so no code change is needed after deploying.
+
+**Paste-the-page is kept as a fallback, not a consolation.** Big recipe sites
+sit behind bot walls and answer an automated fetch with a 403; the worker
+reports that as "the site refused an automated request" and the same screen
+takes a pasted page source instead. That path needs no proxy and no connection.
+
+`importer.js` handles the variations real pages actually have: `@graph`
+wrappers, `@type` as an array, instructions as one HTML blob, `HowToSection`
+nesting, legacy `ingredients`, yields as arrays, undecoded entities, vulgar
+fractions (`1½` → `1 1/2`) and quantity ranges (`2-3`, `2–3`, `2 to 3`).
+
 ## Not built yet
 
 Cooking mode (Wake Lock), servings scaling in the UI (the maths is in `crdt.js`
-and tested), Pantry handoff, recipe import.
+and tested), Pantry handoff.
 
 ## Open questions
 
-- **Import:** proxy or paste. Leaning paste — the JSON-LD parsing is identical
-  either way, so pasting costs nothing now and avoids hosting a proxy.
 - **Photos:** skipped. Blossom on 2 GB of RAM and 32-bit ARM is real cost.
 - **Element-wise step merge:** `ingredients` and `steps` are whole-array
   registers, so two devices editing different steps of one recipe at the same

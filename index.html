@@ -106,6 +106,7 @@ import {
   setFields, markDeleted, visibleRecipes, equal, isRecipePayload,
   parseIngredientLine, formatIngredient, scaleQty,
 } from './crdt.js';
+import { importRecipe, importFromBlocks } from './importer.js';
 
 window.__booted = true;
 clearTimeout(window.__bootTimer);
@@ -431,6 +432,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1,
+    proxyUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
   return {
@@ -464,6 +466,7 @@ async function adopt(skHex) {
 }
 
 async function boot() {
+  store.set({ proxyUrl: (await getMeta('proxyUrl')) || '' });
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
   if (linkKey) {
     try {
@@ -522,6 +525,48 @@ const actions = {
     store.set({ screen: 'list', editing: null });
   },
   cancel: () => store.set({ screen: 'list', editing: null }),
+  openImport: () => store.set({ screen: 'import', importError: '', importNote: '' }),
+  saveProxy: async (u) => {
+    const v = String(u || '').trim().replace(/\/+$/, '');
+    await setMeta('proxyUrl', v);
+    store.set({ proxyUrl: v });
+    pushLog(v ? 'import proxy set' : 'import proxy cleared');
+  },
+  importFromUrl: async (pageUrl) => {
+    const proxy = store.get().proxyUrl;
+    const u = String(pageUrl || '').trim();
+    if (!/^https?:\/\//i.test(u)) { store.set({ importError: 'That does not look like a web address.' }); return; }
+    if (!proxy) { store.set({ importError: 'No import proxy set yet — see below.' }); return; }
+    store.set({ importBusy: true, importError: '', importNote: 'Fetching…' });
+    try {
+      const res = await fetch(`${proxy}/?url=${encodeURIComponent(u)}`, { headers: { accept: 'application/json' } });
+      const j = await res.json().catch(() => null);
+      if (!j || !j.ok) {
+        // The usual cause is a bot wall. The paste fallback below handles it.
+        store.set({ importBusy: false, importNote: '',
+          importError: `${(j && j.reason) || `the proxy returned ${res.status}`} — try pasting the page instead.` });
+        pushLog(`import failed for ${u}: ${(j && j.reason) || res.status}`);
+        return;
+      }
+      const out = importFromBlocks(j.blocks, j.url || u);
+      if (!out.ok) {
+        store.set({ importBusy: false, importNote: '', importError: `${out.reason} — try pasting the page instead.` });
+        return;
+      }
+      pushLog(`imported "${out.fields.title}" from ${u}`);
+      store.set({ importBusy: false, importNote: '', screen: 'edit', isNew: true, editing: draftFromFields(out.fields) });
+    } catch (e) {
+      store.set({ importBusy: false, importNote: '',
+        importError: 'Could not reach the import proxy. Offline, or the worker is down — pasting the page still works.' });
+      pushLog(`import proxy unreachable: ${e}`);
+    }
+  },
+  importFromPaste: (text) => {
+    const out = importRecipe(text);
+    if (!out.ok) { store.set({ importError: out.reason }); return; }
+    pushLog(`imported "${out.fields.title}" from pasted page`);
+    store.set({ screen: 'edit', isNew: true, editing: draftFromFields(out.fields), importError: '' });
+  },
   showDiag: () => store.set({ screen: 'diag' }),
   refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
   copyLink: async () => {
@@ -530,6 +575,18 @@ const actions = {
     catch { pushLog('clipboard refused — the link is shown in diagnostics'); }
   },
 };
+
+function draftFromFields(f) {
+  return {
+    id: newRecipe('import', {}).id,         // a fresh id; nothing is saved until Save
+    title: f.title || '',
+    servings: f.servings || '',
+    tags: f.tags || '',
+    notes: f.notes || '',
+    ingredients: (f.ingredients || []).map((i) => formatIngredient(i)).join('\n'),
+    steps: (f.steps || []).join('\n'),
+  };
+}
 
 function draftFrom(r) {
   return {
@@ -602,6 +659,9 @@ function List({ recipes, status }) {
               </div>
               <span style="color:var(--faint)">›</span>
             </div>`)}
+      <div class="row" style="margin-top:1rem">
+        <button class="grow" onClick=${actions.openImport}>Import from a link</button>
+      </div>
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
     </div>`;
 }
@@ -634,6 +694,63 @@ function Edit({ editing, isNew }) {
         <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
         <button onClick=${actions.cancel}>Cancel</button>
         ${!isNew ? html`<button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Delete</button>` : null}
+      </div>
+    </div>`;
+}
+
+function Import({ proxyUrl, importBusy, importError, importNote }) {
+  const [url, setUrl] = useState('');
+  const [paste, setPaste] = useState('');
+  const [proxy, setProxy] = useState(proxyUrl);
+  const [showProxy, setShowProxy] = useState(!proxyUrl);
+  return html`
+    <div class="card">
+      <label>Recipe page address</label>
+      <input placeholder="https://…" value=${url} inputmode="url" autocapitalize="off"
+        onInput=${(e) => setUrl(e.target.value)} />
+      <div class="row" style="margin-top:.7rem">
+        <button class="primary grow" disabled=${importBusy} onClick=${() => actions.importFromUrl(url)}>
+          ${importBusy ? 'Fetching…' : 'Import'}
+        </button>
+      </div>
+      ${importNote ? html`<p class="hint">${importNote}</p>` : null}
+      ${importError ? html`<div class="warnbox">${importError}</div>` : null}
+      <p class="hint">
+        A browser cannot read another site's page directly, so this goes through your own
+        worker. It fetches the page and returns just its recipe data — never your key,
+        and nothing is stored there.
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <strong class="grow" style="font-size:.95rem">Import proxy</strong>
+        <button class="ghost" onClick=${() => setShowProxy(!showProxy)}>${showProxy ? 'Hide' : 'Change'}</button>
+      </div>
+      ${!showProxy
+        ? html`<p class="hint" style="word-break:break-all">${proxyUrl || 'not set'}</p>`
+        : html`
+          <input placeholder="https://recipe-proxy.yourname.workers.dev" value=${proxy}
+            inputmode="url" autocapitalize="off" onInput=${(e) => setProxy(e.target.value)} />
+          <div class="row" style="margin-top:.6rem">
+            <button onClick=${() => { actions.saveProxy(proxy); setShowProxy(false); }}>Save</button>
+          </div>
+          <p class="hint">
+            Deploy <code>worker/recipe-proxy.js</code> once, then paste its address here.
+            Stored on this device only.
+          </p>`}
+    </div>
+
+    <div class="card">
+      <strong style="font-size:.95rem">Or paste the page</strong>
+      <p class="hint" style="margin-bottom:.4rem">
+        For sites that refuse automated requests. Open the recipe, view source, paste the lot.
+        Works with no proxy and no connection.
+      </p>
+      <textarea rows="5" value=${paste} onInput=${(e) => setPaste(e.target.value)}
+        placeholder="Paste the page source here"></textarea>
+      <div class="row" style="margin-top:.6rem">
+        <button class="grow" onClick=${() => actions.importFromPaste(paste)}>Read pasted page</button>
       </div>
     </div>`;
 }
@@ -700,6 +817,8 @@ function App() {
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
+    ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
+        importError=${s.importError} importNote=${s.importNote} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
         identity=${s.identity} persisted=${s.persisted} />` : null}`;
 }
