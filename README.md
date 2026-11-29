@@ -121,11 +121,22 @@ What it costs: the worker sees which URLs you import. Nothing else — recipes a
 encrypted client-side and the key never leaves the device. That's the reason to
 run your own rather than use a public CORS proxy.
 
-Deploy:
+Deploy it from the Cloudflare dashboard (no terminal needed — Workers & Pages →
+Create application → Create Worker → Deploy, then **Edit code**, paste the file,
+Deploy), or with wrangler if you have a terminal to hand:
 
 ```
 npx wrangler deploy worker/recipe-proxy.js --name recipe-proxy --compatibility-date 2024-11-01
 ```
+
+**CPU budget.** The Workers free plan allows 10 ms of CPU per request; time spent
+waiting on `fetch` doesn't count, but parsing does. Measured: ~1.8 ms for a
+2.4 MB page with the JSON-LD in the head, ~4 ms for an adversarial page with
+20,000 `<script>` tags and no match at all. That's the headroom `MAX_BYTES`
+(3 MB) is set against — raise it and the margin goes with it.
+
+The free plan is 100,000 requests a day across the account, which is not a
+constraint for importing recipes.
 
 Then put the app's own origin in `ALLOWED_ORIGINS` at the top of the worker, and
 paste the worker's address into the app under **+ Recipe → Import from a link →
