@@ -94,19 +94,18 @@ const SCREENS = {
 
   import: app(header(true) + `<div class="narrow">
     <div class="seg">
-      <button aria-pressed="true">Text</button><button>Link</button><button>Photo</button>
+      <button aria-pressed="true">Link</button><button>Photo</button>
     </div>
     <div class="card">
-      <textarea rows="7" placeholder="Paste or type the recipe&#10;&#10;Spicy lentil soup&#10;Serves 4&#10;&#10;1 onion&#10;160g red lentils&#10;&#10;Dice the onion and soften it.&#10;Simmer for 30 minutes."></textarea>
-      <button class="primary" style="width:100%;margin-top:.6rem">Read recipe</button>
-      <p class="hint">Needs nothing &mdash; works offline. A page's source works here too.</p>
+      <input placeholder="https://&hellip;" />
+      <button class="primary" style="width:100%;margin-top:.6rem">Import</button>
     </div>
     <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
 
   importPhoto: app(header(true) + `<div class="narrow">
     <div class="seg">
-      <button>Text</button><button>Link</button><button aria-pressed="true">Photo</button>
+      <button>Link</button><button aria-pressed="true">Photo</button>
     </div>
     <div class="card">
       <div class="row">

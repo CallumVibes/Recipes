@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-11-29.23';
+const CACHE_VERSION = '2026-11-29.24';
 const SHELL = `shell-${CACHE_VERSION}`;
 const RUNTIME = `runtime-${CACHE_VERSION}`;
 
