@@ -236,12 +236,26 @@ counter and read at arm's length. **Start cooking** from a recipe.
   a screen telling you to do nothing while holding a pan. A real section label
   ("For the sauce") attaches to the steps beneath it instead of taking a screen
   of its own.
-- **Landscape layout.** The kitchen tablet is 1280×800 — wide and short — and
-  the portrait stack wasted the width while squeezing the height until the
-  ingredients drawer showed a single row. Above 860px in landscape the step and
-  the ingredients sit side by side, with the ingredients always open so they
-  need no tap at all, and the step text is capped at a readable measure instead
-  of running the full 1280px.
+- **Landscape layout.** The kitchen tablet is wide and short, and the portrait
+  stack wasted the width while squeezing the height until the ingredients
+  drawer showed a single row. In landscape the step and the ingredients sit
+  side by side, with the ingredients always open so they need no tap at all,
+  and the step text is capped at a readable measure instead of running the full
+  width.
+
+## Laying out for the tablet
+
+Every screen uses the width: the recipe list, the recipe view, the edit form's
+two big text areas, and the diagnostics cards all fall into columns when there
+is room, and stack when there isn't.
+
+**No pixel breakpoints.** A tablet's CSS viewport width depends on its pixel
+density, so `min-width: 860px` guessed wrong on exactly the device this app is
+for — 1280×800 and 800×500 are the same shape and want the same layout. Columns
+come from `grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr))`, which
+needs no breakpoint at all, and cooking mode's side-by-side split keys off
+aspect ratio rather than width. `tools/preview.js` renders every screen at both
+sizes plus a phone, so the assumption is checked rather than trusted.
 
 ## The back button
 
@@ -266,9 +280,11 @@ node tools/preview.js
 ```
 
 Builds mock pages that pull the live `<style>` block out of `index.html` and
-screenshots them at 1280×800 both ways up, plus a phone size. The markup in
-there is a stand-in and will drift from the components — it is for judging
-layout without the app running, not for testing behaviour.
+screenshots all six screens at 1280×800, at 800×500, and at a phone size. The
+first two are the same shape at different densities and must look the same; the
+third proves the stacked path survives. The markup in there is a stand-in and
+will drift from the components — it is for judging layout without the app
+running, not for testing behaviour.
 
 ## Open questions
 

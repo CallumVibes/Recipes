@@ -24,7 +24,16 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
   body { font-size:17px; line-height:1.5; padding-bottom:5rem; }
-  #app { max-width:46rem; margin:0 auto; padding:0 1rem; }
+  #app { max-width:62rem; margin:0 auto; padding:0 1rem; }
+  /* Columns appear whenever there is room, with no pixel breakpoint. A
+     tablet's CSS viewport width depends on its pixel density, so keying off
+     a px width guesses wrong on exactly the device this app is for. */
+  .auto-cols { display:grid; gap:.7rem; align-items:start;
+    grid-template-columns:repeat(auto-fit, minmax(20rem, 1fr)); }
+  .narrow { max-width:40rem; margin:0 auto; }
+  .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
+    letter-spacing:.08em; text-transform:uppercase; font-weight:600; padding:.8rem 0 .1rem; }
+  .steps li.stephead::before { content:''; min-width:1.3rem; }
 
   header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
     background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
@@ -53,7 +62,7 @@
   .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
   .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
 
-  .fab { position:fixed; right:max(1rem,calc(50vw - 22rem)); bottom:1.2rem; z-index:20;
+  .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
     border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
 
   /* diagnostics — the reason this build exists */
@@ -124,10 +133,9 @@
      Wide and short: the portrait stack wastes the width and squeezes the
      height until the ingredients drawer shows one row. Side by side instead,
      with the ingredients always open so they need no tap at all. */
-  @media (min-width:860px) and (orientation:landscape) {
-    #app { max-width:62rem; }
-    .view-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);
-      gap:.7rem; align-items:start; }
+  /* Aspect ratio, not width: 1280x800 and 800x500 are the same shape and want
+     the same layout, whatever the density reports. */
+  @media (min-width:44rem) and (min-aspect-ratio:5/4) {
     .cook-main { flex-direction:row; }
     .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
     .cook-step { font-size:clamp(1.5rem,2.6vw,2.1rem); }
@@ -964,7 +972,7 @@ function Header({ status, screen, timerLeft, timerRinging }) {
 function Setup({ setupError }) {
   const [text, setText] = useState('');
   return html`
-    <div class="card">
+    <div class="card narrow">
       <h2 style="margin:.2rem 0 .4rem;font-size:1.1rem">Put recipes on the same key as Pantry</h2>
       <p style="color:var(--soft);margin:.2rem 0 .8rem">
         Paste your Pantry share link. Recipes and the shopping list then live on one key,
@@ -993,18 +1001,18 @@ function List({ recipes, status }) {
             <p>No recipes yet.</p>
             <p class="hint">Add two or three, then open this on the tablet and watch them arrive.</p>
           </div>`
-        : recipes.map((r) => html`
+        : html`<div class="auto-cols">${recipes.map((r) => html`
             <div class="card rcard" key=${r.id} onClick=${() => actions.open(r.id)}>
               <div class="grow">
                 <h3>${r.title?.v || '(untitled)'}</h3>
                 <div class="meta">
-                  ${(r.ingredients?.v || []).length} ingredients · ${(r.steps?.v || []).length} steps
+                  ${(r.ingredients?.v || []).length} ingredients · ${groupSteps(r.steps?.v || []).length} steps
                   ${r.servings?.v ? ` · serves ${r.servings.v}` : ''}
                   ${r.tags?.v ? ` · ${r.tags.v}` : ''}
                 </div>
               </div>
               <span style="color:var(--faint)">›</span>
-            </div>`)}
+            </div>`)}</div>`}
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
     </div>`;
 }
@@ -1014,7 +1022,7 @@ const SCALES = [[0.5, '\u00bd\u00d7'], [1, '1\u00d7'], [2, '2\u00d7'], [3, '3\u0
 function View({ recipe, scale, pantryReady }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
   const ings = recipe.ingredients?.v || [];
-  const steps = recipe.steps?.v || [];
+  const steps = groupSteps(recipe.steps?.v || []);   // same grouping cooking mode uses
   const servings = recipe.servings?.v;
   const scaled = servings && scaleQty(servings, scale);
   return html`
@@ -1034,7 +1042,7 @@ function View({ recipe, scale, pantryReady }) {
         </div>` : null}
     </div>
 
-    <div class="view-cols">
+    <div class="auto-cols">
     ${ings.length ? html`
       <div class="card">
         <div class="row" style="margin-bottom:.3rem">
@@ -1053,7 +1061,12 @@ function View({ recipe, scale, pantryReady }) {
     ${steps.length ? html`
       <div class="card">
         <strong style="font-size:.95rem">Method</strong>
-        <ol class="steps">${steps.map((st, i) => html`<li key=${i}>${st}</li>`)}</ol>
+        <ol class="steps">
+          ${steps.map((st, i) => html`
+            ${st.label && st.label !== (steps[i - 1] ? steps[i - 1].label : '')
+              ? html`<li class="stephead" key=${`h${i}`}>${st.label}</li>` : null}
+            <li key=${i}>${st.text}</li>`)}
+        </ol>
       </div>` : null}
     </div>
 
@@ -1176,15 +1189,21 @@ function Edit({ editing, isNew }) {
         <div class="grow"><label>Serves</label><input value=${d.servings} onInput=${set('servings')} placeholder="4" /></div>
         <div class="grow"><label>Tags</label><input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
       </div>
-      <label>Ingredients — one per line</label>
-      <textarea rows="7" value=${d.ingredients} onInput=${set('ingredients')}
-        placeholder=${'2 tbsp olive oil\n1 onion, diced\n200g red lentils\n1 tin chopped tomatoes'}></textarea>
-      <p class="hint">
-        Parsed: ${preview.length} ingredients, ${preview.filter((i) => scaleQty(i.q, 2) !== i.q).length} with a scalable quantity.
-      </p>
-      <label>Steps — one per line</label>
-      <textarea rows="7" value=${d.steps} onInput=${set('steps')}
-        placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
+      <div class="auto-cols" style="margin-top:.2rem">
+        <div>
+          <label>Ingredients — one per line</label>
+          <textarea rows="9" value=${d.ingredients} onInput=${set('ingredients')}
+            placeholder=${'2 tbsp olive oil\n1 onion, diced\n200g red lentils\n1 tin chopped tomatoes'}></textarea>
+          <p class="hint">
+            Parsed: ${preview.length} ingredients, ${preview.filter((i) => scaleQty(i.q, 2) !== i.q).length} with a scalable quantity.
+          </p>
+        </div>
+        <div>
+          <label>Steps — one per line</label>
+          <textarea rows="9" value=${d.steps} onInput=${set('steps')}
+            placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
+        </div>
+      </div>
       <label>Notes</label>
       <textarea rows="2" value=${d.notes} onInput=${set('notes')} placeholder="Freezes well."></textarea>
       <div class="row" style="margin-top:1.1rem">
@@ -1201,6 +1220,7 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
   const [proxy, setProxy] = useState(proxyUrl);
   const [showProxy, setShowProxy] = useState(!proxyUrl);
   return html`
+    <div class="narrow">
     <div class="card">
       <label>Recipe page address</label>
       <input placeholder="https://…" value=${url} inputmode="url" autocapitalize="off"
@@ -1249,6 +1269,7 @@ function Import({ proxyUrl, importBusy, importError, importNote }) {
       <div class="row" style="margin-top:.6rem">
         <button class="grow" onClick=${() => actions.importFromPaste(paste)}>Read pasted page</button>
       </div>
+    </div>
     </div>`;
 }
 
@@ -1256,7 +1277,7 @@ function Diag({ diag, logs, status, identity, persisted }) {
   if (!diag) return html`<div class="empty">Starting…</div>`;
   const s = diag.stats;
   return html`
-    <div class="diag">
+    <div class="diag auto-cols">
       <div class="card">
         <div class="row" style="margin-bottom:.6rem">
           <button onClick=${actions.refresh}>Pull now</button>
