@@ -201,7 +201,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.14';</script>
+<script>window.__BUILD = '2026-11-29.15';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1509,6 +1509,7 @@ function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, vis
   const [url, setUrl] = useState('');
   const [paste, setPaste] = useState('');
   const [proxy, setProxy] = useState(proxyUrl);
+  const [model, setModel] = useState(visionModel);
   const [showProxy, setShowProxy] = useState(!proxyUrl);
   return html`
     <div class="narrow">
@@ -1540,8 +1541,15 @@ function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, vis
         : html`
           <input placeholder="https://recipe-proxy.yourname.workers.dev" value=${proxy}
             inputmode="url" autocapitalize="off" onInput=${(e) => setProxy(e.target.value)} />
+          <label>AI model for photos</label>
+          <input placeholder=${DEFAULT_VISION_MODEL} value=${model}
+            autocapitalize="off" onInput=${(e) => setModel(e.target.value)} />
+          <p class="hint">
+            Any id from <code>api.ppq.ai/v1/models</code> that accepts images. Some begin
+            with a tilde and are rejected without it.
+          </p>
           <div class="row" style="margin-top:.6rem">
-            <button onClick=${() => { actions.saveProxy(proxy); setShowProxy(false); }}>Save</button>
+            <button onClick=${() => { actions.saveProxy(proxy); actions.setVisionModel(model); setShowProxy(false); }}>Save</button>
           </div>
           <p class="hint">
             Deploy <code>worker/recipe-proxy.js</code> once, then paste its address here.

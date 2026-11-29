@@ -13,7 +13,12 @@
  */
 import { importRecipe } from './importer.js';
 
-export const DEFAULT_VISION_MODEL = 'deepseek/deepseek-flash-latest';
+/* Must be an id from https://api.ppq.ai/v1/models whose pricing carries a
+ * non-null image_input_per_1M_tokens. Note some ids there begin with a tilde
+ * ("~deepseek/deepseek-flash-latest") and are rejected without it — which is
+ * exactly how this got set wrong the first time. The default below is a
+ * vision-language model with no such quirk; the app lets you change it. */
+export const DEFAULT_VISION_MODEL = 'inclusionai/ling-3.0-flash-vl';
 
 export const RECIPE_PROMPT = [
   'You are reading a recipe from a photograph or screenshot.',
