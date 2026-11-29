@@ -28,7 +28,10 @@ section('the request');
   ok('model passed through', r.model === 'some/model');
   ok('defaults to a vision model', visionRequest('data:x').model === DEFAULT_VISION_MODEL);
   ok('temperature is zero for transcription', r.temperature === 0);
-  ok('asks for a json schema', r.response_format.type === 'json_schema');
+  ok('does not send response_format by default', r.response_format === undefined,
+    'a model that chokes on it returns empty content, which reads as "returned nothing"');
+  ok('json mode is available when asked for',
+    visionRequest('data:x', 'm', { jsonMode: true }).response_format.type === 'json_schema');
   const parts = r.messages[0].content;
   ok('sends text then image', parts[0].type === 'text' && parts[1].type === 'image_url');
   ok('the image is the data url', parts[1].image_url.url === 'data:image/jpeg;base64,AAAA');
@@ -105,7 +108,11 @@ section('failures say why');
   ok('an api error is surfaced', !apiError.ok && /insufficient credit/.test(apiError.reason));
   ok('an api error given as a string', !readVisionResponse({ error: 'rate limited' }).ok);
 
-  ok('empty reply', !readVisionResponse(reply('')).ok);
+  const empty = readVisionResponse(reply(''));
+  ok('empty reply', !empty.ok);
+  ok('and says what to do about it', /another in settings/.test(empty.reason), empty.reason);
+  const truncated = readVisionResponse({ choices: [{ finish_reason: 'length', message: { content: '' } }] });
+  ok('a truncated reply is distinguished', /ran out of room/.test(truncated.reason), truncated.reason);
   ok('unreadable reply', !readVisionResponse(reply('I am unable to help with that')).ok);
   ok('json that is not a recipe',
     !readVisionResponse(reply('{"colour":"blue"}')).ok);

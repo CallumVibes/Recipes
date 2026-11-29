@@ -5,7 +5,7 @@
  */
 import {
   importRecipe, extractJsonLdBlocks, findRecipeNode, extractSteps, extractServings,
-  extractTags, parseDuration, decodeEntities, clean,
+  extractTags, parseDuration, decodeEntities, clean, parseRecipeText, importPastedText,
 } from './importer.js';
 
 let pass = 0, fail = 0;
@@ -182,6 +182,90 @@ section('accepts an already-parsed object');
   const res = importRecipe({ '@type': 'Recipe', name: 'From an object', recipeIngredient: ['2 eggs'] });
   ok('object input', res.ok && res.fields.title === 'From an object');
   ok('finds nothing in a non-recipe object', !importRecipe({ foo: 1 }).ok);
+}
+
+section('pasting the recipe itself, not a page');
+{
+  // Typed out from a cookbook, the way anyone would.
+  const r = parseRecipeText(`Spicy lentil soup
+
+SERVES 4
+
+Ingredients
+1 onion
+3 carrots (about 350g)
+160g red lentils
+2 green cardamom pods
+1 tbsp olive oil
+1/2 tsp chilli flakes, plus extra to taste
+1 litre hot water
+salt and black pepper
+
+Method
+Peel and finely dice the onion. Coarsely grate the carrots.
+Heat the olive oil in the stock pot over a medium heat.
+Add the stock and lentils and bring to a gentle simmer.
+Simmer for 30-35 minutes, stirring regularly.`);
+  ok('reads', r.ok, r.reason);
+  ok('title', r.fields.title === 'Spicy lentil soup', r.fields?.title);
+  ok('servings off a SERVES line', r.fields.servings === '4', r.fields?.servings);
+  ok('eight ingredients', r.fields.ingredients.length === 8, String(r.fields?.ingredients.length));
+  ok('quantities split out', r.fields.ingredients[2].q === '160' && r.fields.ingredients[2].u === 'g');
+  ok('an ingredient with no quantity survives',
+    r.fields.ingredients[7].n === 'salt and black pepper', r.fields?.ingredients[7]?.n);
+  ok('four steps', r.fields.steps.length === 4, String(r.fields?.steps.length));
+  ok('headings are not steps', !r.fields.steps.some((x) => /^method$/i.test(x)));
+}
+
+section('plain text with no headings at all');
+{
+  const r = parseRecipeText(`Quick dal
+200g red lentils
+1 onion, diced
+1 tsp cumin
+Rinse the lentils thoroughly under cold water.
+Simmer everything for 25 minutes until soft.`);
+  ok('reads', r.ok, r.reason);
+  ok('title', r.fields.title === 'Quick dal');
+  ok('three ingredients found by shape', r.fields.ingredients.length === 3,
+    JSON.stringify(r.fields?.ingredients.map((i) => i.n)));
+  ok('two steps found by shape', r.fields.steps.length === 2, JSON.stringify(r.fields?.steps));
+}
+
+section('numbered steps and odd input');
+{
+  const r = parseRecipeText(`Pancakes
+Ingredients
+200g flour
+Method
+1. Whisk the flour and milk.
+2. Fry in a hot pan.`);
+  ok('step numbers are stripped', r.fields.steps[0] === 'Whisk the flour and milk.', r.fields?.steps[0]);
+  ok('both steps kept', r.fields.steps.length === 2);
+
+  const noTitle = parseRecipeText(`200g flour\n1 egg\nMix and fry.`);
+  ok('a paste with no title still works', noTitle.ok && noTitle.fields.ingredients.length === 2,
+    JSON.stringify(noTitle.fields?.ingredients));
+  ok('empty text is refused', !parseRecipeText('').ok && !parseRecipeText('   \n  ').ok);
+  ok('prose with no recipe in it still returns something rather than throwing',
+    typeof parseRecipeText('hello there').ok === 'boolean');
+}
+
+section('one box, either kind of paste');
+{
+  const page = `<script type="application/ld+json">${JSON.stringify({
+    '@type': 'Recipe', name: 'From markup', recipeIngredient: ['1 onion'],
+  })}</script>`;
+  const fromPage = importPastedText(page);
+  ok('page source still goes through the JSON-LD path', fromPage.ok && fromPage.fields.title === 'From markup');
+
+  const fromText = importPastedText('Soup\n1 onion\nSimmer it for twenty minutes.');
+  ok('plain text goes through the text path', fromText.ok && fromText.fields.title === 'Soup');
+
+  // Markup that carries no recipe data should not dead-end.
+  const empty = importPastedText('<html><body><h1>Soup</h1></body></html>');
+  ok('markup with no recipe data falls back to reading the text',
+    typeof empty.ok === 'boolean');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

@@ -68,12 +68,17 @@ export function recipeResponseFormat() {
 }
 
 /* The request body, OpenAI-compatible, for a data: URL image. */
-export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL) {
+export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL, { jsonMode = false } = {}) {
   return {
     model,
     max_tokens: 2000,
     temperature: 0,                  // transcription, not writing
-    response_format: recipeResponseFormat(),
+    // response_format is deliberately NOT sent by default. Support for it
+    // varies by model, and a model that chokes on it returns empty content
+    // rather than an error — which looks exactly like "the model returned
+    // nothing". The prompt asks for JSON and extractJson copes with fences
+    // and surrounding prose, which is the more portable arrangement.
+    ...(jsonMode ? { response_format: recipeResponseFormat() } : {}),
     messages: [{
       role: 'user',
       content: [
@@ -127,7 +132,17 @@ export function readVisionResponse(response) {
     return { ok: false, reason: typeof m === 'string' ? m : (m.message || 'the model returned an error') };
   }
   const text = extractContent(response);
-  if (!text) return { ok: false, reason: 'the model returned nothing' };
+  if (!text) {
+    // Usually means the model cannot actually see the image, whatever its
+    // pricing says. Naming the fix beats naming the symptom.
+    const why = response?.choices?.[0]?.finish_reason;
+    return {
+      ok: false,
+      reason: why === 'length'
+        ? 'the model ran out of room before finishing \u2014 try photographing just the recipe'
+        : 'the model returned nothing \u2014 it may not read images. Try another in settings.',
+    };
+  }
   const obj = extractJson(text);
   if (!obj) return { ok: false, reason: 'could not read the model’s answer' };
   if (obj.error) return { ok: false, reason: String(obj.error) };

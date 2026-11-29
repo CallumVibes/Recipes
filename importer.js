@@ -13,6 +13,7 @@
  * entities left undecoded, vulgar fractions.
  */
 import { parseIngredientLine, normaliseFractions } from './crdt.js';
+import { headingKind } from './cooking.js';
 
 /* --- text tidying --------------------------------------------------------- */
 const ENTITIES = {
@@ -227,4 +228,107 @@ export function importFromBlocks(blocks, sourceUrl) {
     if (r.reason) reason = r.reason;
   }
   return { ok: false, reason };
+}
+
+
+/* --- plain text ----------------------------------------------------------
+ * Pasting the recipe itself, rather than a page's source. This is the route
+ * that needs nothing — no proxy, no key, no connection — so it is the one
+ * that has to work on a kitchen tablet at the first attempt.
+ *
+ * Headings do most of the work when they are there. When they are not, an
+ * ingredient and a step are told apart by shape: ingredients lead with a
+ * quantity or are short noun phrases, steps are sentences.
+ */
+const SERVES = /^(?:serves|makes|feeds)\b[^\d]*(\d+)/i;
+
+function looksLikeStep(line) {
+  const l = line.trim();
+  if (!l) return false;
+  if (/^\d+[.)]\s/.test(l)) return true;              // "1. Heat the oil"
+  if (l.length > 80) return true;
+  const words = l.split(/\s+/).length;
+  return /[.!?]$/.test(l) && words >= 5;
+}
+
+function looksLikeIngredient(line) {
+  const l = line.trim();
+  if (!l) return false;
+  const parsed = parseIngredientLine(l);
+  if (parsed && parsed.q) return true;                 // leads with a quantity
+  return l.length <= 60 && !/[.!?]$/.test(l) && l.split(/\s+/).length <= 9;
+}
+
+const stripNumber = (l) => l.replace(/^\d+[.)]\s*/, '').trim();
+
+export function parseRecipeText(text) {
+  const raw = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
+  const lines = raw.split('\n').map((l) => l.trim());
+  if (!lines.some(Boolean)) return { ok: false, reason: 'nothing to read' };
+
+  let title = '', servings = '', mode = 'head';
+  const ingredients = [], steps = [], notes = [];
+
+  for (const line of lines) {
+    if (!line) continue;
+
+    const m = line.match(SERVES);
+    if (m && !servings) { servings = m[1]; continue; }
+
+    // An explicit heading switches section and is never content itself.
+    if (headingKind(line)) {
+      const h = line.toLowerCase();
+      if (/ingredient|you will need/.test(h)) { mode = 'ing'; continue; }
+      if (/method|instruction|direction|step|prep|what to do|how to/.test(h)) { mode = 'step'; continue; }
+      if (/note|tip/.test(h)) { mode = 'note'; continue; }
+      // A section label like "For the sauce" belongs with whatever follows.
+      if (mode === 'step') { steps.push(line.replace(/:$/, '')); continue; }
+      continue;
+    }
+
+    if (mode === 'head') {
+      // The first ordinary line is the title, unless it is plainly an
+      // ingredient — some pastes start straight into the list.
+      if (!title && !(parseIngredientLine(line) || {}).q) { title = line; continue; }
+      mode = 'auto';
+    }
+
+    if (mode === 'note') { notes.push(line); continue; }
+    if (mode === 'ing') { ingredients.push(line); continue; }
+    if (mode === 'step') { steps.push(stripNumber(line)); continue; }
+
+    // No headings: ingredients run until the prose starts, then it is all steps.
+    if (!steps.length && looksLikeIngredient(line) && !looksLikeStep(line)) ingredients.push(line);
+    else steps.push(stripNumber(line));
+  }
+
+  const parsedIngredients = ingredients.map(parseIngredientLine).filter(Boolean);
+  if (!title && !parsedIngredients.length && !steps.length) {
+    return { ok: false, reason: 'could not find a recipe in that text' };
+  }
+  return {
+    ok: true,
+    fields: {
+      title,
+      servings,
+      tags: '',
+      notes: notes.join('\n'),
+      ingredients: parsedIngredients,
+      steps: steps.map((t) => normaliseFractions(t)),
+    },
+  };
+}
+
+/* What the Text box actually calls: a page's source and the recipe itself
+ * both arrive through the same field, so work out which this is. */
+export function importPastedText(text) {
+  const t = String(text == null ? '' : text);
+  const looksLikeMarkup = /<script[^>]*ld\+json|<html|<!doctype|"@type"\s*:\s*"Recipe"/i.test(t);
+  if (looksLikeMarkup) {
+    const out = importRecipe(t);
+    if (out.ok) return out;
+    // Fall through: a page that carries no recipe data might still have
+    // readable text pasted alongside it.
+  }
+  return parseRecipeText(t);
 }
