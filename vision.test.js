@@ -36,6 +36,10 @@ section('the request');
   ok('sends text then image', parts[0].type === 'text' && parts[1].type === 'image_url');
   ok('the image is the data url', parts[1].image_url.url === 'data:image/jpeg;base64,AAAA');
   ok('the prompt forbids inventing', /Never invent/.test(parts[0].text));
+  ok('it allows for a rotated photo', /may be rotated/.test(parts[0].text));
+  ok('it knows about bar-separated steps', /vertical bar/.test(parts[0].text));
+  ok('it excludes nutrition banners and equipment lists',
+    /nutrition banners/.test(parts[0].text) && /equipment lists/.test(parts[0].text));
   ok('the schema names the fields importer.js reads',
     Object.keys(recipeResponseFormat().json_schema.schema.properties).includes('recipeIngredient'));
 }
