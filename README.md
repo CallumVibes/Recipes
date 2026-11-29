@@ -77,11 +77,16 @@ subscribe → decrypt → merge → republish shape are Pantry's, unchanged.
 | `crdt.js` | registers, merge, recipe document, servings scaling, ingredient parsing. Pure, no imports, no DOM |
 | `importer.js` | schema.org JSON-LD parsing. Pure, DOM-free |
 | `pantry.js` | writing to the Pantry shopping list, on a verbatim copy of Pantry's CRDT |
+| `cooking.js` | step grouping and duration parsing for cooking mode. Pure |
+| `nav.js` | where "back" goes, as a pure function |
 | `test/pantry-crdt.js` | independent extraction of Pantry's CRDT, for compatibility tests |
 | `worker/recipe-proxy.js` | the CORS proxy for URL import. Single file, no deps |
 | `test.js` | merge-property tests — `node test.js` |
 | `importer.test.js` | import tests — `node importer.test.js` |
 | `pantry.test.js` | handoff compatibility — `node pantry.test.js` |
+| `cooking.test.js` | step grouping, timers — `node cooking.test.js` |
+| `nav.test.js` | back-navigation — `node nav.test.js` |
+| `check-app.js` | static checks over index.html — `node check-app.js` |
 | `worker/recipe-proxy.test.js` | worker tests against a stubbed fetch |
 | `index.html` | sync engine, UI, diagnostics |
 | `sw.js` | offline shell |
@@ -95,9 +100,20 @@ build step: both are static files.
 node test.js
 ```
 
-`node importer.test.js`, `node pantry.test.js`, `node worker/recipe-proxy.test.js`
+```
+./run-tests.sh
+```
 
-212 assertions in total. The merge suite covers register ties, concurrent field edits, tombstone survival,
+337 assertions across seven suites.
+
+`check-app.js` is worth naming separately: the module inside `index.html` can't
+be imported under test because it pulls Preact and nostr-tools from esm.sh, so
+a reference to an action or a component that doesn't exist survives until
+someone taps it. It checks that every `actions.x` and every rendered component
+is defined, that local imports resolve and export what's imported, that
+**every local module is in the service worker's shell list** (missing one
+breaks the app offline, which it caught on its first run), and that `nav.js`
+knows how to leave every screen the app can show. The merge suite covers register ties, concurrent field edits, tombstone survival,
 associativity and convergence across 200 randomised three-replica histories,
 payload validation (including rejecting Pantry's list), servings scaling and
 ingredient parsing. The suite has been mutation-checked — breaking the clientId
@@ -192,9 +208,46 @@ leave it and say so; ticked off from the last shop, untick it rather than
 adding a second line. Names are tidied for the list — `onions, finely sliced`
 becomes `Onions`.
 
-## Not built yet
+## Cooking mode
 
-Cooking mode (Wake Lock).
+Full screen, one step at a time, text sized for a 10" tablet propped on a
+counter and read at arm's length. **Start cooking** from a recipe.
+
+- **Screen stays on** via the Wake Lock API — and is re-requested on every
+  return to the foreground, because the browser releases it whenever the page
+  is hidden. Without that it dies silently the first time a notification pulls
+  focus, halfway through a recipe. Where the browser has no Wake Lock the app
+  says so rather than pretending.
+- **Swipe or tap.** Big Next and Back buttons, and a horizontal swipe does the
+  same — a knuckle drag works where a precise tap doesn't.
+- **Step timers.** "Simmer for 25 minutes" offers a 25 minute timer. Ranges
+  take the *lower* bound — checking early is free, burning it isn't. The
+  countdown runs against a wall-clock target rather than counting ticks, so a
+  throttled background tab can't make it run long, and it keeps running (with a
+  pill in the header) if you leave cooking mode to look at something else.
+  Oven temperatures and ingredient amounts aren't mistaken for durations, and
+  anything over six hours is treated as an overnight prove rather than offered
+  as a timer.
+- **Ingredients drawer** with the scaled quantities and the **+ list** buttons,
+  because noticing you're short of flour happens mid-step, not before you start.
+- **Section headings** from imported recipes ("For the sauce") attach to the
+  steps beneath them instead of taking a screen of their own.
+
+## The back button
+
+Installed as a PWA the app owns a window with nothing behind it, so a hardware
+back press walked off the end of its own history, unloaded the document and
+left a white screen that only a force-close recovered from.
+
+The app now keeps two history entries — a sentinel it never shows, and the one
+it lives on. A back press pops to the sentinel; the app immediately re-pushes
+and handles the press internally. Back therefore cannot leave the window, which
+also means it cannot close the app. That's the deliberate trade: the home
+button closes it, and a dead window is far worse.
+
+Where back *goes* lives in `nav.js` as a pure function with its own tests,
+shared by the hardware key, the on-screen Back button and cooking mode's Done,
+so the three can't disagree.
 
 ## Open questions
 

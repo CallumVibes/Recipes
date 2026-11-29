@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const SHELL = `shell-${CACHE_VERSION}`;
 const RUNTIME = `runtime-${CACHE_VERSION}`;
 
@@ -18,6 +18,8 @@ const SHELL_ASSETS = [
   './crdt.js',
   './importer.js',
   './pantry.js',
+  './cooking.js',
+  './nav.js',
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',

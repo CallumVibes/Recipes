@@ -82,6 +82,39 @@
   .steps li { counter-increment:step; display:flex; gap:.75rem; padding:.5rem 0; }
   .steps li::before { content:counter(step); font-family:var(--mono); font-size:.8rem; color:var(--faint);
     min-width:1.3rem; flex:none; padding-top:.15rem; }
+  /* Cooking mode. Sized for a 10" tablet propped on a counter and read from
+     arm's length, tapped with a knuckle. Everything here is deliberately
+     bigger than the rest of the app. */
+  .cook { position:fixed; inset:0; z-index:50; background:var(--paper); display:flex; flex-direction:column; }
+  .cook-top { display:flex; align-items:center; gap:.7rem; padding:.7rem 1rem .5rem; }
+  .cook-top .count { font-family:var(--mono); font-size:.85rem; color:var(--soft); }
+  .cook-top button { padding:.5rem .8rem; min-height:2.6rem; }
+  .progress { height:.3rem; background:var(--line); margin:0 1rem; border-radius:1rem; overflow:hidden; }
+  .progress i { display:block; height:100%; background:var(--accent); transition:width .18s ease; }
+  .cook-body { flex:1; overflow-y:auto; padding:1.4rem 1.3rem 1rem; display:flex; flex-direction:column;
+    justify-content:center; touch-action:pan-y; }
+  .cook-label { font-size:.85rem; color:var(--accent); letter-spacing:.09em; text-transform:uppercase;
+    margin-bottom:.7rem; font-weight:600; }
+  .cook-step { font-size:clamp(1.45rem,4vw,2.3rem); line-height:1.38; margin:0; }
+  .cook-done { font-size:clamp(1.4rem,3.6vw,2rem); text-align:center; color:var(--soft); }
+  .cook-nav { display:flex; gap:.6rem; padding:.9rem 1rem calc(.9rem + env(safe-area-inset-bottom)); }
+  .cook-nav button { min-height:4.3rem; font-size:1.15rem; font-weight:500; }
+  .cook-nav .next { flex:3; }
+  .cook-nav .back { flex:1; }
+  .cook-tools { display:flex; gap:.6rem; padding:0 1rem; }
+  .cook-tools button { flex:1; min-height:3.1rem; font-size:1rem; }
+  .timer { font-family:var(--mono); font-size:clamp(2rem,7vw,3.4rem); text-align:center; padding:.3rem 0 .1rem;
+    letter-spacing:.02em; }
+  .timer.ringing { color:var(--bad); }
+  .drawer { max-height:44vh; overflow-y:auto; border-top:1px solid var(--line); padding:.4rem 1rem .2rem;
+    background:var(--card); }
+  .drawer .ing { padding:.7rem 0; font-size:1.05rem; }
+  .drawer .ing .q { min-width:5.5rem; font-size:.95rem; }
+  .drawer .ing button { min-height:2.8rem; padding:.5rem .9rem; font-size:.95rem; }
+  .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.25rem .6rem; background:var(--card); cursor:pointer; }
+  .timerpill.ringing { background:var(--bad); color:#fff; border-color:var(--bad); }
   .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
@@ -108,7 +141,7 @@
 
 <script type="module">
 import { h, render } from 'https://esm.sh/preact@10.23.1';
-import { useState, useEffect } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
+import { useState, useEffect, useRef } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
 import htm from 'https://esm.sh/htm@3.1.1';
 import { SimplePool } from 'https://esm.sh/nostr-tools@2.10.4/pool';
 import { finalizeEvent, getPublicKey, generateSecretKey } from 'https://esm.sh/nostr-tools@2.10.4/pure';
@@ -121,6 +154,8 @@ import {
   setFields, markDeleted, visibleRecipes, equal, isRecipePayload,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel,
 } from './crdt.js';
+import { groupSteps, parseStepDuration, formatClock, durationLabel } from './cooking.js';
+import { backFrom } from './nav.js';
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
@@ -542,6 +577,8 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
+    cookIndex: 0, drawerOpen: false, wakeState: 'off',
+    timerLeft: null, timerLabel: '', timerRinging: false,
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
@@ -558,6 +595,110 @@ function pushLog(msg) {
   const line = { t: new Date().toTimeString().slice(0, 8), msg };
   store.set({ logs: [line, ...store.get().logs].slice(0, MAX_LOGS) });
 }
+
+/* --- keeping the screen on ------------------------------------------------
+ * The Wake Lock is released by the browser whenever the page is hidden, so it
+ * has to be re-requested on every return to the foreground — otherwise the
+ * screen stays on until the first notification pulls focus away and then dies
+ * silently halfway through a recipe. */
+let wakeLock = null;
+let wakeWanted = false;
+async function requestWake() {
+  if (!('wakeLock' in navigator)) { store.set({ wakeState: 'unsupported' }); return; }
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    store.set({ wakeState: 'on' });
+    wakeLock.addEventListener('release', () => { if (wakeWanted) store.set({ wakeState: 'off' }); });
+  } catch (e) {
+    // Thrown on a low battery or a background tab; not fatal, just honest.
+    store.set({ wakeState: 'failed' });
+    pushLog(`wake lock refused: ${e}`);
+  }
+}
+function releaseWake() {
+  wakeWanted = false;
+  try { wakeLock?.release(); } catch {}
+  wakeLock = null;
+  store.set({ wakeState: 'off' });
+}
+document.addEventListener('visibilitychange', () => {
+  if (wakeWanted && document.visibilityState === 'visible') requestWake();
+});
+
+/* --- the step timer -------------------------------------------------------
+ * Counts down against a wall-clock target rather than accumulating ticks, so
+ * a throttled background tab does not make a 25 minute timer run long. */
+let timer = null;
+let timerTick = null;
+let audioCtx = null;
+function primeAudio() {
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch {}
+}
+function beep(at = 0, freq = 880) {
+  if (!audioCtx) return;
+  try {
+    const t = audioCtx.currentTime + at;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.25, t + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + 0.5);
+  } catch {}
+}
+function ring() {
+  for (let i = 0; i < 3; i++) beep(i * 0.6);
+  try { navigator.vibrate?.([400, 180, 400, 180, 400]); } catch {}
+}
+function stopTimer() {
+  clearInterval(timerTick); timerTick = null; timer = null;
+  store.set({ timerLeft: null, timerLabel: '', timerRinging: false });
+}
+function startTimer(seconds, label) {
+  clearInterval(timerTick);
+  primeAudio();                                   // must happen on the tap
+  timer = { endsAt: Date.now() + seconds * 1000, label };
+  store.set({ timerLeft: seconds, timerLabel: label, timerRinging: false });
+  timerTick = setInterval(() => {
+    if (!timer) return;
+    const left = Math.round((timer.endsAt - Date.now()) / 1000);
+    if (left <= 0) {
+      clearInterval(timerTick); timerTick = null;
+      store.set({ timerLeft: 0, timerRinging: true });
+      ring();
+      return;
+    }
+    store.set({ timerLeft: left });
+  }, 250);
+}
+
+/* --- the hardware back button --------------------------------------------
+ *
+ * Installed as a PWA this app owns a window with nothing behind it, so a back
+ * press walked off the end of its own history, unloaded the document and left
+ * a white screen that only a force-close recovered from.
+ *
+ * Fix: keep two history entries — a sentinel we never show, and the one the
+ * app lives on. A back press pops to the sentinel; we immediately re-push and
+ * handle the press inside the app instead. Back therefore never leaves the
+ * window, which also means it cannot close the app: that is what the home
+ * button is for, and a dead window is the worse trade.
+ */
+function armHistory() {
+  try {
+    history.replaceState({ app: 'recipes', sentinel: true }, '');
+    history.pushState({ app: 'recipes' }, '');
+  } catch (e) { pushLog(`history unavailable: ${e}`); }
+}
+addEventListener('popstate', () => {
+  try { history.pushState({ app: 'recipes' }, ''); } catch {}
+  actions.back();
+});
 
 let toastTimer = null;
 function showToast(msg) {
@@ -627,6 +768,16 @@ const actions = {
     if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false, returnTo: 'view', viewing: id });
   },
   setScale: (f) => store.set({ scale: f }),
+  cook: (id) => {
+    store.set({ screen: 'cook', viewing: id, cookIndex: 0, drawerOpen: false });
+    wakeWanted = true;
+    requestWake();
+  },
+  stopCooking: () => actions.back(),
+  cookStep: (i, total) => store.set({ cookIndex: Math.max(0, Math.min(total, i)) }),
+  toggleDrawer: () => store.set({ drawerOpen: !store.get().drawerOpen }),
+  startTimer: (secs, label) => startTimer(secs, label),
+  stopTimer: () => stopTimer(),
 
   /* The handoff. One ingredient, scaled to whatever the servings control is
    * set to, onto the Pantry shopping list. */
@@ -677,19 +828,17 @@ const actions = {
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
     store.set({ screen: 'list', editing: null, viewing: null, returnTo: 'list' });
   },
-  cancel: () => {
-    // Back out of import to the blank recipe it was opened from, not the list.
-    const st = store.get();
-    if (st.screen === 'import' && st.cameFrom === 'edit' && st.editing) {
-      store.set({ screen: 'edit', cameFrom: null });
-      return;
-    }
-    if (st.screen === 'edit' && st.returnTo === 'view' && st.viewing) {
-      store.set({ screen: 'view', editing: null });
-      return;
-    }
-    store.set({ screen: 'list', editing: null, cameFrom: null, viewing: null, returnTo: 'list' });
+  /* Every way out of a screen comes through here: the on-screen Back button,
+   * cooking mode's Done, and the hardware back key. One definition, living in
+   * nav.js where it is tested, so the three cannot disagree. */
+  back: () => {
+    const patch = backFrom(store.get());
+    if (!patch) return;                          // already home; never leave the app
+    const { releaseWake: drop, ...rest } = patch;
+    if (drop) releaseWake();
+    store.set(rest);
   },
+  cancel: () => actions.back(),
   openImport: () => store.set({ screen: 'import', importError: '', importNote: '', cameFrom: 'edit' }),
   saveProxy: async (u) => {
     const v = String(u || '').trim().replace(/\/+$/, '');
@@ -766,7 +915,7 @@ function draftFrom(r) {
 }
 
 /* --- views ---------------------------------------------------------------- */
-function Header({ status, screen }) {
+function Header({ status, screen, timerLeft, timerRinging }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -777,6 +926,9 @@ function Header({ status, screen }) {
       <div class="dot ${cls}" title=${label}></div>
       <span class="pill">${label}</span>
       ${screen === 'list' ? html`<button class="ghost" onClick=${actions.showDiag}>Sync</button>` : null}
+      ${timerLeft !== null ? html`
+        <span class="timerpill ${timerRinging ? 'ringing' : ''}" onClick=${actions.stopTimer}
+          title="Tap to clear">${timerRinging ? 'done \u2715' : formatClock(timerLeft)}</span>` : null}
     </header>`;
 }
 
@@ -881,7 +1033,95 @@ function View({ recipe, scale, pantryReady }) {
       </div>` : null}
 
     <div class="row" style="margin:.8rem 0 2rem">
-      <button class="grow" onClick=${() => actions.edit(recipe.id)}>Edit</button>
+      ${steps.length ? html`
+        <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem"
+          onClick=${() => actions.cook(recipe.id)}>Start cooking</button>` : null}
+      <button onClick=${() => actions.edit(recipe.id)}>Edit</button>
+    </div>`;
+}
+
+function Cook({ recipe, index, scale, drawerOpen, wakeState, timerLeft, timerLabel, timerRinging, pantryReady }) {
+  if (!recipe) return html`<div class="empty">Gone.</div>`;
+  const steps = groupSteps(recipe.steps?.v || []);
+  const ings = recipe.ingredients?.v || [];
+  const total = steps.length;
+  const finished = index >= total;
+  const step = finished ? null : steps[index];
+  const secs = step ? parseStepDuration(step.text) : null;
+  const touch = useRef({ x: 0, y: 0 });
+
+  // Swiping is the forgiving input when your hands are covered: a knuckle
+  // drag works where a precise tap does not.
+  const onStart = (e) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; };
+  const onEnd = (e) => {
+    const t = e.changedTouches[0];
+    const dx = t.clientX - touch.current.x, dy = t.clientY - touch.current.y;
+    if (Math.abs(dx) < 60 || Math.abs(dy) > Math.abs(dx)) return;
+    actions.cookStep(index + (dx < 0 ? 1 : -1), total);
+  };
+
+  return html`
+    <div class="cook">
+      <div class="cook-top">
+        <button onClick=${actions.stopCooking}>\u2715 Done</button>
+        <span class="count">${finished ? `${total} of ${total}` : `${index + 1} of ${total}`}</span>
+        <span class="grow"></span>
+        ${timerLeft !== null ? html`
+          <span class="timerpill ${timerRinging ? 'ringing' : ''}" onClick=${actions.stopTimer}>
+            ${timerRinging ? 'done \u2715' : formatClock(timerLeft)}
+          </span>` : null}
+      </div>
+      <div class="progress"><i style=${`width:${total ? Math.round((Math.min(index, total) / total) * 100) : 0}%`}></i></div>
+
+      ${timerLeft !== null ? html`
+        <div class="timer ${timerRinging ? 'ringing' : ''}">
+          ${timerRinging ? `${timerLabel} \u2014 time's up` : formatClock(timerLeft)}
+        </div>` : null}
+
+      <div class="cook-body" onTouchStart=${onStart} onTouchEnd=${onEnd}>
+        ${finished
+          ? html`<p class="cook-done">That's everything.<br/><span style="font-size:1rem">Tap Done to go back.</span></p>`
+          : html`
+            ${step.label ? html`<div class="cook-label">${step.label}</div>` : null}
+            <p class="cook-step">${step.text}</p>`}
+      </div>
+
+      ${wakeState === 'unsupported' || wakeState === 'failed' ? html`
+        <div class="wakewarn">
+          ${wakeState === 'unsupported'
+            ? 'This browser can\u2019t hold the screen awake \u2014 set the screen timeout longer.'
+            : 'Couldn\u2019t hold the screen awake (low battery?).'}
+        </div>` : null}
+
+      ${!finished && secs ? html`
+        <div class="cook-tools" style="padding-bottom:.6rem">
+          <button onClick=${() => actions.startTimer(secs, durationLabel(secs))}>
+            \u23f1 Start ${durationLabel(secs)}
+          </button>
+        </div>` : null}
+
+      ${drawerOpen ? html`
+        <div class="drawer">
+          ${ings.length ? ings.map((ing, i) => html`
+            <div class="ing" key=${i}>
+              <span class="q">${quantityLabel(ing, scale)}</span>
+              <span class="n">${ing.n}</span>
+              <button onClick=${() => actions.addToList(ing, scale)}>+ list</button>
+            </div>`) : html`<p class="hint">No ingredients listed.</p>`}
+          ${!pantryReady ? html`<p class="hint">Shopping list not read yet \u2014 needs one online moment.</p>` : null}
+        </div>` : null}
+
+      <div class="cook-tools">
+        <button onClick=${actions.toggleDrawer}>
+          ${drawerOpen ? 'Hide ingredients' : `Ingredients (${ings.length})`}
+        </button>
+      </div>
+
+      <div class="cook-nav">
+        <button class="back" disabled=${index === 0} onClick=${() => actions.cookStep(index - 1, total)}>Back</button>
+        <button class="primary next" disabled=${finished}
+          onClick=${() => actions.cookStep(index + 1, total)}>${index + 1 >= total ? 'Finish' : 'Next'}</button>
+      </div>
     </div>`;
 }
 
@@ -1040,8 +1280,17 @@ function Diag({ diag, logs, status, identity, persisted }) {
 function App() {
   const [s, setS] = useState(store.get());
   useEffect(() => store.sub(setS), []);
+  const cooking = s.screen === 'cook';
+  const recipeFor = (id) => s.recipes.find((r) => r.id === id) || (sync && sync.box[id]);
+  if (cooking) {
+    return html`<${Cook} recipe=${recipeFor(s.viewing)} index=${s.cookIndex} scale=${s.scale}
+      drawerOpen=${s.drawerOpen} wakeState=${s.wakeState} timerLeft=${s.timerLeft}
+      timerLabel=${s.timerLabel} timerRinging=${s.timerRinging}
+      pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />
+      ${s.toast ? html`<div class="toast" style="z-index:60">${s.toast}</div>` : null}`;
+  }
   return html`
-    <${Header} status=${s.status} screen=${s.screen} />
+    <${Header} status=${s.status} screen=${s.screen} timerLeft=${s.timerLeft} timerRinging=${s.timerRinging} />
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
@@ -1056,7 +1305,7 @@ function App() {
 }
 
 render(html`<${App} />`, document.getElementById('app'));
-boot();
+boot().then(armHistory, armHistory);
 </script>
 </body>
 </html>

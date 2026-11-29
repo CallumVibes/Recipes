@@ -1,0 +1,98 @@
+/* Static checks on index.html.  node check-app.js
+ *
+ * The module in index.html can't be imported under test — it pulls Preact and
+ * nostr-tools from esm.sh — so nothing catches a reference to an action or a
+ * component that doesn't exist until it's tapped on a tablet. These are the
+ * cheap checks that would have caught exactly that.
+ */
+import { readFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+
+let pass = 0, fail = 0;
+const ok = (name, cond, extra) => {
+  if (cond) pass++; else { fail++; console.log(`  FAIL  ${name}${extra ? `\n        ${extra}` : ''}`); }
+};
+const section = (s) => console.log(`\n${s}`);
+
+const html = readFileSync('index.html', 'utf8');
+const body = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
+
+section('the module parses');
+{
+  const stripped = body.replace(/^import .*?from '(https:\/\/[^']+|\.\/[^']+)';$/gm, '');
+  writeFileSync('/tmp/_check.mjs', stripped);
+  let err = '';
+  try { execFileSync(process.execPath, ['--check', '/tmp/_check.mjs'], { stdio: 'pipe' }); }
+  catch (e) { err = String(e.stderr || e); }
+  ok('syntax', !err, err.split('\n').slice(0, 3).join('\n        '));
+}
+
+section('local imports resolve');
+{
+  const locals = [...body.matchAll(/from '(\.\/[^']+)'/g)].map((m) => m[1]);
+  ok('at least one local module is imported', locals.length > 0);
+  for (const l of locals) ok(`${l} exists`, existsSync(l.replace(/^\.\//, '')));
+
+  // Every local module the app imports must also be in the service worker's
+  // shell list, or it is missing when the app is opened offline.
+  const sw = readFileSync('sw.js', 'utf8');
+  for (const l of locals) ok(`${l} is cached by the service worker`, sw.includes(`'${l}'`));
+}
+
+section('named imports exist in their module');
+{
+  for (const m of body.matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.\/[^']+)'/g)) {
+    const file = m[2].replace(/^\.\//, '');
+    const src = readFileSync(file, 'utf8');
+    for (const raw of m[1].split(',')) {
+      const name = raw.trim().split(/\s+as\s+/)[0].trim();
+      if (!name) continue;
+      const exported = new RegExp(`export\\s+(?:async\\s+)?(?:function|const|let|class)\\s+${name}\\b`).test(src)
+        || new RegExp(`export\\s*\\{[^}]*\\b${name}\\b`).test(src);
+      ok(`${file} exports ${name}`, exported);
+    }
+  }
+}
+
+section('every action referenced is defined');
+{
+  const used = new Set([...body.matchAll(/actions\.([A-Za-z_$][\w$]*)/g)].map((m) => m[1]));
+  const block = body.slice(body.indexOf('const actions = {'));
+  const defined = new Set([...block.matchAll(/^  ([A-Za-z_$][\w$]*):/gm)].map((m) => m[1]));
+  const missing = [...used].filter((u) => !defined.has(u));
+  ok('no action is referenced without being defined', missing.length === 0, missing.join(', '));
+  ok('actions were actually found', defined.size > 5, `${defined.size} found`);
+}
+
+section('every component rendered is defined');
+{
+  const used = new Set([...body.matchAll(/<\$\{([A-Z][\w$]*)\}/g)].map((m) => m[1]));
+  const defined = new Set([...body.matchAll(/^function ([A-Z][\w$]*)\(/gm)].map((m) => m[1]));
+  const missing = [...used].filter((u) => !defined.has(u));
+  ok('no component is rendered without being defined', missing.length === 0, missing.join(', '));
+  ok('components were actually found', defined.size > 3, `${defined.size} found`);
+
+  const unused = [...defined].filter((d) => !used.has(d) && d !== 'App');
+  ok('no component is defined but never rendered', unused.length === 0, unused.join(', '));
+}
+
+section('screens are reachable and leavable');
+{
+  const screens = new Set([...body.matchAll(/screen === '(\w+)'/g)].map((m) => m[1]));
+  const nav = readFileSync('nav.js', 'utf8');
+  for (const s of screens) {
+    ok(`nav.js knows how to leave "${s}"`, nav.includes(`'${s}'`), `add a case for '${s}' in nav.js`);
+  }
+}
+
+section('the back button is wired to the hardware key');
+{
+  ok('a popstate listener exists', /addEventListener\('popstate'/.test(body));
+  ok('it re-pushes so the window is never unloaded',
+    /addEventListener\('popstate'[\s\S]{0,200}pushState/.test(body));
+  ok('history is armed at boot', /armHistory/.test(body) && /boot\(\)\.then\(armHistory/.test(body));
+}
+
+console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
+process.exit(fail === 0 ? 0 : 1);
