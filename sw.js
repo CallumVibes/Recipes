@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-11-29.6';
+const CACHE_VERSION = '2026-11-29.7';
 const SHELL = `shell-${CACHE_VERSION}`;
 const RUNTIME = `runtime-${CACHE_VERSION}`;
 
@@ -53,7 +53,7 @@ self.addEventListener('fetch', (event) => {
 
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
-      try { return await fetch(req); }
+      try { return await fetch(req, { cache: 'no-store' }); }
       catch {
         const cache = await caches.open(SHELL);
         return (await cache.match(new URL('./index.html', scopeUrl()).toString()))

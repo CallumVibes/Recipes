@@ -86,6 +86,24 @@ section('screens are reachable and leavable');
   }
 }
 
+section('the manifest identifies this app, not the origin');
+{
+  // Copied from Pantry, which sits at the root of its own domain. Here the app
+  // is at /Recipes/ on a shared github.io origin, so "id": "/" declared the
+  // identity as the ORIGIN — the same id every other PWA on that origin with a
+  // copied manifest would claim, and Chrome keys an installed app on its id.
+  const mf = JSON.parse(readFileSync('manifest.webmanifest', 'utf8'));
+  ok('the manifest has an id', typeof mf.id === 'string' && mf.id.length > 0);
+  ok('the id is not the bare origin root', mf.id !== '/',
+    'two apps on one origin sharing id "/" are one app to the browser');
+  ok('the id is a path', mf.id.startsWith('/') && mf.id.endsWith('/'), mf.id);
+  ok('start_url is relative, so it survives any subpath', mf.start_url === './');
+  ok('scope is relative too', mf.scope === './');
+  ok('the service worker does not let the HTTP cache answer a navigation',
+    /fetch\(req,\s*\{\s*cache:\s*'no-store'/.test(readFileSync('sw.js', 'utf8')),
+    'a PWA launch never does the cache-bypassing reload a pull-to-refresh does');
+}
+
 section('an installed PWA can actually get an update');
 {
   // The failure this guards: the website showed the new layout while the

@@ -259,8 +259,16 @@ sizes plus a phone, so the assumption is checked rather than trusted.
 
 ## Updating an installed PWA
 
-This went wrong once in a way worth recording: the site showed the new layout
-while the **installed** app kept running old code. Two causes, both fixed.
+This went wrong in a way worth recording: the site showed the new layout while
+the **installed** app kept running old code. Three causes, all fixed.
+
+0. `manifest.webmanifest` had `"id": "/"`, copied from Pantry — correct there,
+   because Pantry sits at the root of its own domain. This app is at
+   `/Recipes/` on the shared `callumvibes.github.io` origin, so that line
+   declared the app's identity as the **origin**, which every other PWA on that
+   origin with a copied manifest also claims. Chrome keys an installed app on
+   its `id`, so same id means same app. It is now `"/Recipes/"`. **Any other
+   project using a copied manifest on that origin has the same bug.**
 
 1. `sw.js` was registered without `updateViaCache: 'none'`, so the browser was
    free to answer the update check from its own HTTP cache. The `_headers` file
@@ -268,6 +276,10 @@ while the **installed** app kept running old code. Two causes, both fixed.
    it**, so the worker could go unnoticed for as long as the CDN cached it.
 2. Same-origin assets were served cache-first, so even after a new worker
    installed, the modules came from the old cache.
+3. `fetch(req)` inside a service worker still goes through the browser's HTTP
+   cache, and GitHub Pages sets a max-age. A browser tab bypasses that on
+   pull-to-refresh; a PWA launch never does, so the installed app could keep
+   being handed stale HTML. Navigations now use `cache: 'no-store'`.
 
 Now the worker script is never served from cache, an update is checked for
 every time the app comes to the foreground, our own modules are
