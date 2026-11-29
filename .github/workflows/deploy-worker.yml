@@ -1,13 +1,17 @@
 # Deploys worker/recipe-proxy.js to Cloudflare on every push that touches it.
 #
-# Needs two repository secrets (Settings -> Secrets and variables -> Actions):
+# Repository secrets (Settings -> Secrets and variables -> Actions):
 #   CLOUDFLARE_API_TOKEN    a token with the "Edit Cloudflare Workers" template
 #   CLOUDFLARE_ACCOUNT_ID   from the Workers & Pages page in the dashboard
+#   PPQ_API_KEY             the PayPerQ key, pushed to the Worker on deploy
+#   AUTH_SECRET             the household auth secret, likewise
+#
+# The last two are the Worker's own runtime secrets. Setting them here rather
+# than in the Cloudflare dashboard keeps them in one place, and means a Worker
+# recreated from scratch comes back fully configured.
 #
 # Once this is in place, stop editing the worker in the dashboard editor — a
-# push would silently overwrite those edits. The worker's SECRETS are a
-# different thing and are untouched by a deploy; keep setting those in the
-# dashboard.
+# push would silently overwrite those edits.
 name: Deploy worker
 
 on:
@@ -32,3 +36,13 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          # Pushed to the Worker with `wrangler secret put`, so GitHub is the
+          # one place these are managed rather than half here and half in the
+          # Cloudflare dashboard. Values never appear in the log: Actions
+          # masks them, and the Worker's own secrets are write-only after.
+          secrets: |
+            PPQ_API_KEY
+            AUTH_SECRET
+        env:
+          PPQ_API_KEY: ${{ secrets.PPQ_API_KEY }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
