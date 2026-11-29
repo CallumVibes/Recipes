@@ -133,22 +133,27 @@ async function handleVision(request, env, origin) {
   if (env.PPQ_MODEL) body.model = env.PPQ_MODEL;
 
   let res;
+  let text;
   try {
-    res = await fetch(PPQ_URL, {
-      method: 'POST',
-      signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
-      headers: {
-        'authorization': `Bearer ${env.PPQ_API_KEY}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify(body),
-    });
+    res = await callModel(env, body);
+    text = await res.text();
+    /* Some ids on PayPerQ carry a leading tilde and are rejected without it;
+     * others are rejected with it. Which is which is not discoverable from
+     * the id, so rather than make the household guess, toggle it and try the
+     * one other spelling. */
+    if (!res.ok && invalidModel(text)) {
+      const alt = toggleTilde(body.model);
+      if (alt) {
+        const retry = await callModel(env, { ...body, model: alt });
+        const retryText = await retry.text();
+        if (retry.ok || !invalidModel(retryText)) { res = retry; text = retryText; }
+      }
+    }
   } catch (e) {
     const timedOut = String(e).toLowerCase().includes('timeout') || e?.name === 'TimeoutError';
     return json({ ok: false, reason: timedOut ? 'the model took too long' : 'could not reach the AI service' }, 502, origin);
   }
 
-  const text = await res.text();
   if (!res.ok) {
     // Pass the upstream reason through where it is useful (no credit, bad
     // key) without ever echoing the key itself.
@@ -165,6 +170,32 @@ async function handleVision(request, env, origin) {
   let parsed;
   try { parsed = JSON.parse(text); } catch { return json({ ok: false, reason: 'the AI service sent something unreadable' }, 502, origin); }
   return json({ ok: true, response: parsed }, 200, origin);
+}
+
+export function toggleTilde(model) {
+  if (typeof model !== 'string' || model === '') return null;
+  return model.startsWith('~') ? model.slice(1) : `~${model}`;
+}
+
+export function invalidModel(text) {
+  let m = '';
+  try {
+    const j = JSON.parse(text);
+    m = String(j?.error?.message || j?.message || '');
+  } catch { m = String(text || ''); }
+  return /not a valid model|invalid model|unknown model|model not found|no such model/i.test(m);
+}
+
+function callModel(env, body) {
+  return fetch(PPQ_URL, {
+    method: 'POST',
+    signal: AbortSignal.timeout(VISION_TIMEOUT_MS),
+    headers: {
+      'authorization': `Bearer ${env.PPQ_API_KEY}`,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 function extractJsonLdBlocks(html) {

@@ -207,7 +207,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.22';</script>
+<script>window.__BUILD = '2026-11-29.23';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -900,7 +900,7 @@ addEventListener('popstate', () => {
 /* A phone photo is several megapixels and most of that is wasted on a model
  * reading print. Downscaling on the device cuts the upload — which on kitchen
  * wifi is the slow part — and the cost, which is charged per image token. */
-async function downscaleImage(file, maxEdge = 1800, quality = 0.85) {
+async function downscaleImage(file, maxEdge = 1300, quality = 0.78) {
   const bitmap = await (self.createImageBitmap
     ? createImageBitmap(file, { imageOrientation: 'from-image' })   // honour EXIF rotation
     : new Promise((res, rej) => {

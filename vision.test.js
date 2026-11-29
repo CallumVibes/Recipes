@@ -2,7 +2,7 @@
 import {
   visionRequest, recipeResponseFormat, extractContent, extractJson, readVisionResponse,
   deriveAuthSecret, signRequest, timestampFresh, AUTH_WINDOW_SECONDS, DEFAULT_VISION_MODEL,
-  repairTruncatedJson,
+  repairTruncatedJson, compactToSchema,
 } from './vision.js';
 
 let pass = 0, fail = 0;
@@ -30,7 +30,7 @@ section('the request');
   ok('defaults to a vision model', visionRequest('data:x').model === DEFAULT_VISION_MODEL);
   ok('temperature is zero for transcription', r.temperature === 0);
   ok('enough room for a full cookbook page', r.max_tokens >= 6000, String(r.max_tokens));
-  ok('asks for compact json and nothing else', /no markdown fences/.test(r.messages[0].content[0].text));
+  ok('asks for json only', /JSON only/.test(r.messages[0].content[0].text));
   ok('does not send response_format by default', r.response_format === undefined,
     'a model that chokes on it returns empty content, which reads as "returned nothing"');
   ok('json mode is available when asked for',
@@ -39,6 +39,8 @@ section('the request');
   ok('sends text then image', parts[0].type === 'text' && parts[1].type === 'image_url');
   ok('the image is the data url', parts[1].image_url.url === 'data:image/jpeg;base64,AAAA');
   ok('the prompt forbids inventing', /Never invent/.test(parts[0].text));
+  ok('it asks for the compact shape, not schema.org',
+    /\{"title":"","serves":"","ingredients"/.test(parts[0].text) && !/@type/.test(parts[0].text));
   ok('it allows for a rotated photo', /may be rotated/.test(parts[0].text));
   ok('it knows about bar-separated steps', /vertical bar/.test(parts[0].text));
   ok('it excludes nutrition banners and equipment lists',
@@ -197,6 +199,33 @@ section('rescuing a reply that was cut off');
   });
   ok('an unsalvageable truncation says to try another model',
     !hopeless.ok && /another model in settings/.test(hopeless.reason), hopeless.reason);
+}
+
+section('the compact shape the model is asked for');
+{
+  const out = readVisionResponse(reply(JSON.stringify({
+    title: 'Spicy lentil soup',
+    serves: '4',
+    ingredients: ['1 onion', '160g red lentils', '1\u00bd tsp cumin'],
+    steps: ['Peel and dice the onion', 'Simmer for 30 minutes'],
+  })));
+  ok('reads', out.ok, out.reason);
+  ok('title', out.fields.title === 'Spicy lentil soup');
+  ok('serves', out.fields.servings === '4');
+  ok('ingredients still go through the tested parser',
+    out.fields.ingredients[1].q === '160' && out.fields.ingredients[1].u === 'g');
+  ok('and still normalise fractions', out.fields.ingredients[2].q === '1 1/2');
+  ok('steps in order', out.fields.steps[0] === 'Peel and dice the onion');
+
+  ok('serves as a number not a string', readVisionResponse(reply(JSON.stringify({
+    title: 'x', serves: 4, ingredients: ['1 egg'], steps: ['Fry it'],
+  }))).fields.servings === '4');
+
+  // schema.org still works, in case a model produces it regardless.
+  ok('schema.org is still accepted', readVisionResponse(reply(JSON.stringify(RECIPE))).ok);
+  ok('a non-recipe object is still rejected', !readVisionResponse(reply('{"colour":"blue"}')).ok);
+  ok('compactToSchema ignores something that is not the compact shape',
+    compactToSchema({ foo: 1 }) === null && compactToSchema(null) === null);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

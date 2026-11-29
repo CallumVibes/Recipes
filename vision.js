@@ -16,42 +16,60 @@ import { importRecipe } from './importer.js';
 /* Must be an id from https://api.ppq.ai/v1/models whose pricing carries a
  * non-null image_input_per_1M_tokens. Two traps, both hit in practice:
  *
- *   - some ids begin with a tilde and are rejected without it;
+ *   - some ids begin with a tilde and are rejected without it, and others are
+ *     rejected with it; the worker tries both spellings so this is survivable;
  *   - a model that reasons before answering can spend the whole token budget
  *     thinking and return empty content with finish_reason "length". Raising
  *     max_tokens does not help; it just thinks for longer. ling-3.0-flash-vl
- *     did this on every cookbook page tried.
+ *     did this on every cookbook page tried, and so did deepseek-flash. An
+ *     "-instruct" id answers rather than deliberates, which is what
+ *     transcription wants.
  *
  * The app lets this be changed without a deploy, which matters more than the
  * default being right. */
-export const DEFAULT_VISION_MODEL = '~deepseek/deepseek-flash-latest';
+export const DEFAULT_VISION_MODEL = 'qwen/qwen3-vl-30b-a3b-instruct';
 
 export const RECIPE_PROMPT = [
-  'You are reading a recipe from a photograph or screenshot.',
-  'Return ONLY a JSON object: schema.org Recipe JSON-LD.',
+  'Read the recipe in this photograph and return ONLY this JSON:',
   '',
-  'Rules:',
-  '- Copy quantities and units exactly as printed. Do not convert, round or tidy them.',
-  '- recipeIngredient: an array of strings, one per ingredient, exactly as written.',
-  '- recipeInstructions: an array of {"@type":"HowToStep","text":"..."} in order.',
-  '- recipeYield: the number of servings if stated, otherwise omit it.',
-  '- name: the recipe title if visible, otherwise a short descriptive one.',
-  '- Include recipeCategory, recipeCuisine or keywords only if actually printed.',
-  '- Transcribe only what is legible. Never invent an ingredient, a step or a quantity.',
-  '- The photograph may be rotated. Read the text whichever way round it runs.',
+  '{"title":"","serves":"","ingredients":[""],"steps":[""]}',
+  '',
+  '- ingredients: one string each, exactly as printed. Copy quantities and',
+  '  units verbatim. Do not convert, round or tidy them.',
+  '- steps: one string each, in order.',
+  '- serves: the number only, or "" if not printed.',
+  '- The photograph may be rotated. Read the text whichever way it runs.',
   '- Some books separate the actions within a step with a vertical bar (|).',
-  '  Make each one its own step, and drop the bar.',
-  '- Ignore anything that is not the recipe: page numbers, nutrition banners',
-  '  (for example "434 KCAL | LOW FAT"), equipment lists, and the blurb above',
-  '  the ingredients. An equipment line is not an ingredient and not a step.',
-  '- If part of the page is cut off or unreadable, transcribe what you can and',
-  '  add a "transcriptionNote" field saying what was unclear.',
-  '- If the image is not a recipe at all, return {"error":"not a recipe"}.',
+  '  Make each one its own step and drop the bar.',
+  '- Skip anything that is not the recipe: page numbers, nutrition banners',
+  '  ("434 KCAL | LOW FAT"), equipment lists, and the blurb above the',
+  '  ingredients. An equipment list is not an ingredient list.',
+  '- Transcribe only what is legible. Never invent anything.',
+  '- If it is not a recipe, return {"error":"not a recipe"}.',
   '',
-  'Output compact JSON and nothing else: no @context, no markdown fences, no',
-  'commentary before or after. Every token spent on those is a token not spent',
-  'on the recipe.',
+  'No markdown, no commentary, no explanation. JSON only, starting with {.',
 ].join('\n');
+
+/* The shape above is deliberately not schema.org. The same recipe in JSON-LD
+ * costs roughly twice the output tokens — every step wrapped in its own
+ * {"@type":"HowToStep","text":...} — and two different models ran out of
+ * budget before finishing a cookbook page. This converts to the schema.org
+ * shape here instead, so importer.js and all its tested behaviour are
+ * unchanged; the model just has less to type. */
+export function compactToSchema(obj) {
+  if (!obj || typeof obj !== 'object') return null;
+  const hasCompact = Array.isArray(obj.ingredients) || Array.isArray(obj.steps);
+  if (!hasCompact) return null;
+  return {
+    '@type': 'Recipe',
+    name: typeof obj.title === 'string' ? obj.title : '',
+    recipeYield: obj.serves == null ? '' : String(obj.serves),
+    recipeIngredient: (obj.ingredients || []).filter((x) => typeof x === 'string'),
+    recipeInstructions: (obj.steps || [])
+      .filter((x) => typeof x === 'string')
+      .map((text) => ({ '@type': 'HowToStep', text })),
+  };
+}
 
 /* Sent as response_format so the model is constrained rather than trusted. */
 export function recipeResponseFormat() {
@@ -222,7 +240,9 @@ export function readVisionResponse(response) {
   // The model is told to produce schema.org; make sure it is tagged as such
   // so importer.js recognises it, without overriding a type it did set.
   const node = obj.recipe && typeof obj.recipe === 'object' ? obj.recipe : obj;
-  const tagged = { '@type': 'Recipe', ...node };
+  // Either the compact shape we asked for, or schema.org if the model
+  // produced that anyway. Both end up in the same parser.
+  const tagged = compactToSchema(node) || { '@type': 'Recipe', ...node };
   const out = importRecipe(tagged);
   if (!out.ok) return out;
   if (truncated) {

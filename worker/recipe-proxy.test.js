@@ -222,5 +222,67 @@ section('the vision route');
   ok('the page route is unaffected', g.status === 200 && g.body.ok === true, JSON.stringify(g.body));
 }
 
+section('the two spellings of a model id');
+{
+  const env = { PPQ_API_KEY: 'sk-x' };
+  const send = async (model) => {
+    const body = JSON.stringify({ model, messages: [{ role: 'user', content: 'x' }] });
+    const res = await handler.fetch(new Request('https://proxy.example/vision', {
+      method: 'POST', headers: { origin: ORIGIN, 'content-type': 'application/json' }, body,
+    }), env);
+    let out = null; try { out = await res.json(); } catch {}
+    return { status: res.status, body: out };
+  };
+  const invalid = (m) => new Response(
+    JSON.stringify({ error: { message: `${m} is not a valid model ID` } }),
+    { status: 400, headers: { 'content-type': 'application/json' } });
+  const answer = () => new Response(
+    JSON.stringify({ choices: [{ message: { content: '{"title":"Dal"}' } }] }),
+    { status: 200, headers: { 'content-type': 'application/json' } });
+
+  // Rejected without the tilde, accepted with it.
+  let asked = [];
+  stub(async (_url, init) => {
+    const m = JSON.parse(init.body).model;
+    asked.push(m);
+    return m.startsWith('~') ? answer() : invalid(m);
+  });
+  let r = await send('deepseek/x');
+  ok('a tilde-only id is retried with the tilde', r.status === 200 && r.body.ok === true,
+    JSON.stringify({ asked, body: r.body }));
+  ok('and only the two spellings are tried', asked.join() === 'deepseek/x,~deepseek/x', asked.join());
+
+  // And the other way round.
+  asked = [];
+  stub(async (_url, init) => {
+    const m = JSON.parse(init.body).model;
+    asked.push(m);
+    return m.startsWith('~') ? invalid(m) : answer();
+  });
+  r = await send('~qwen/y');
+  ok('a stray tilde is retried without it', r.status === 200 && r.body.ok === true, JSON.stringify(r.body));
+  ok('the model sent on is the one that worked', asked.join() === '~qwen/y,qwen/y', asked.join());
+
+  // A model that is wrong both ways reports the real reason, not a retry artefact.
+  asked = [];
+  stub(async (_url, init) => { asked.push(JSON.parse(init.body).model); return invalid('nope/z'); });
+  r = await send('nope/z');
+  ok('a genuinely unknown model still reports itself',
+    r.status === 502 && /not a valid model/.test(r.body.reason), JSON.stringify(r.body));
+  ok('it does not retry forever', asked.length === 2, String(asked.length));
+
+  // Any other failure must not be retried: a second call costs money and the
+  // answer would be the same.
+  asked = [];
+  stub(async (_url, init) => {
+    asked.push(JSON.parse(init.body).model);
+    return new Response(JSON.stringify({ error: { message: 'insufficient balance' } }),
+      { status: 402, headers: { 'content-type': 'application/json' } });
+  });
+  r = await send('qwen/y');
+  ok('an empty balance is not retried', asked.length === 1, String(asked.length));
+  ok('and is still reported plainly', /balance is empty/.test(r.body.reason), JSON.stringify(r.body));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
