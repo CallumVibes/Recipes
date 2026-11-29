@@ -2,6 +2,7 @@
 import {
   visionRequest, recipeResponseFormat, extractContent, extractJson, readVisionResponse,
   deriveAuthSecret, signRequest, timestampFresh, AUTH_WINDOW_SECONDS, DEFAULT_VISION_MODEL,
+  repairTruncatedJson,
 } from './vision.js';
 
 let pass = 0, fail = 0;
@@ -153,6 +154,43 @@ section('proving the request came from this household');
   ok('stale outside it', !timestampFresh(now - AUTH_WINDOW_SECONDS - 1, now));
   ok('a future timestamp is also bounded', !timestampFresh(now + AUTH_WINDOW_SECONDS + 1, now));
   ok('rubbish is not fresh', !timestampFresh('soon', now) && !timestampFresh(undefined, now));
+}
+
+section('rescuing a reply that was cut off');
+{
+  const r = repairTruncatedJson;
+  ok('closes an object', JSON.parse(r('{"a":1,')).a === 1);
+  ok('closes nested containers', JSON.parse(r('{"a":{"b":[1,2,')).a.b.length === 2);
+  ok('drops a half-written key and value', JSON.parse(r('{"a":1,"b":"half')).a === 1);
+  ok('drops a trailing comma', JSON.parse(r('{"a":1,"b":2,')).b === 2);
+  ok('leaves complete json alone', JSON.parse(r('{"a":1}')).a === 1);
+  // Conservative on purpose: a bare trailing number could have been cut
+  // mid-digits ("2" might have been "25"), so it is dropped rather than
+  // guessed at. Quantities matter too much to invent.
+  ok('a possibly-truncated number is dropped', JSON.parse(r('{"a":[1,2')).a.length === 1);
+  ok('nothing to work with', r('no json here') === null && r('') === null);
+
+  // The real case: a recipe cut off mid-method.
+  const cut = '{"@type":"Recipe","name":"Spicy lentil soup","recipeYield":"4",'
+    + '"recipeIngredient":["1 onion","160g red lentils","1 tbsp olive oil"],'
+    + '"recipeInstructions":[{"@type":"HowToStep","text":"Dice the onion."},'
+    + '{"@type":"HowToStep","text":"Heat the oil and soften the onio';
+  const out = readVisionResponse({
+    choices: [{ finish_reason: 'length', message: { content: cut } }],
+  });
+  ok('a cut-off recipe is still read', out.ok, out.reason);
+  ok('title survives', out.fields.title === 'Spicy lentil soup');
+  ok('all three ingredients survive', out.fields.ingredients.length === 3);
+  ok('the complete step survives', out.fields.steps[0] === 'Dice the onion.');
+  ok('the cook is warned the end may be missing',
+    /cut off, so check the end/.test(out.fields.notes), out.fields.notes);
+
+  // Cut off so early there is nothing to salvage.
+  const hopeless = readVisionResponse({
+    choices: [{ finish_reason: 'length', message: { content: 'Here is the rec' } }],
+  });
+  ok('an unsalvageable truncation says to try another model',
+    !hopeless.ok && /another model in settings/.test(hopeless.reason), hopeless.reason);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

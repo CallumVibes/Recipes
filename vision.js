@@ -130,8 +130,56 @@ export function extractJson(text) {
       try { return JSON.parse(slice); } catch {}
       try { return JSON.parse(slice.replace(/,\s*([}\]])/g, '$1')); } catch {}
     }
+    const repaired = repairTruncatedJson(c);
+    if (repaired) { try { return JSON.parse(repaired); } catch {} }
   }
   return null;
+}
+
+/* --- rescuing a cut-off reply --------------------------------------------
+ * A model that stops mid-JSON has still transcribed most of the recipe, and
+ * throwing that away to show an error helps nobody — the result goes to the
+ * edit screen to be checked anyway. This walks to the last point where a
+ * value was complete, then closes whatever is still open.
+ */
+export function repairTruncatedJson(text) {
+  const s = String(text == null ? '' : text);
+  const start = s.indexOf('{');
+  if (start === -1) return null;
+
+  // A "safe point" is somewhere a value is PROVABLY complete: just before a
+  // comma, or at a closing bracket. Anything looser and a half-written key
+  // ({"a":1,"b":"hal) gets kept and the repair produces invalid JSON.
+  let inString = false, escaped = false, depth = 0, safe = -1;
+  for (let i = start; i < s.length; i++) {
+    const c = s[i];
+    if (escaped) { escaped = false; continue; }
+    if (c === '\\') { escaped = true; continue; }
+    if (c === '"') { inString = !inString; continue; }
+    if (inString) continue;
+    if (c === '{' || c === '[') { depth++; continue; }
+    if (c === '}' || c === ']') { depth--; safe = i; continue; }
+    if (c === ',') safe = i - 1;
+  }
+  if (depth === 0) { try { JSON.parse(s.slice(start)); return s.slice(start); } catch { return null; } }
+  if (safe === -1) return null;
+
+  let out = s.slice(start, safe + 1).replace(/[,\s]+$/, '');
+  const open = [];
+  let str = false, esc = false;
+  for (let i = 0; i < out.length; i++) {
+    const c = out[i];
+    if (esc) { esc = false; continue; }
+    if (c === '\\') { esc = true; continue; }
+    if (c === '"') { str = !str; continue; }
+    if (str) continue;
+    if (c === '{') open.push('}');
+    else if (c === '[') open.push(']');
+    else if (c === '}' || c === ']') open.pop();
+  }
+  if (str) return null;
+  while (open.length) out += open.pop();
+  try { JSON.parse(out); return out; } catch { return null; }
 }
 
 /* Returns the same { ok, fields } / { ok:false, reason } shape as importer.js,
@@ -141,6 +189,7 @@ export function readVisionResponse(response) {
     const m = response.error;
     return { ok: false, reason: typeof m === 'string' ? m : (m.message || 'the model returned an error') };
   }
+  const truncated = response?.choices?.[0]?.finish_reason === 'length';
   const text = extractContent(response);
   if (!text) {
     // Usually means the model cannot actually see the image, whatever its
@@ -154,7 +203,14 @@ export function readVisionResponse(response) {
     };
   }
   const obj = extractJson(text);
-  if (!obj) return { ok: false, reason: 'could not read the model’s answer' };
+  if (!obj) {
+    return {
+      ok: false,
+      reason: truncated
+        ? 'the model ran long and nothing usable came back — try another model in settings'
+        : 'could not read the model’s answer',
+    };
+  }
   if (obj.error) return { ok: false, reason: String(obj.error) };
 
   // The model is told to produce schema.org; make sure it is tagged as such
@@ -163,6 +219,11 @@ export function readVisionResponse(response) {
   const tagged = { '@type': 'Recipe', ...node };
   const out = importRecipe(tagged);
   if (!out.ok) return out;
+  if (truncated) {
+    out.fields.notes = [out.fields.notes,
+      'Transcribed from a photo — the model was cut off, so check the end of the method.']
+      .filter(Boolean).join('\n');
+  }
   if (node.transcriptionNote) {
     const note = String(node.transcriptionNote).trim();
     if (note) out.fields.notes = [out.fields.notes, `Transcribed from a photo — ${note}`]
