@@ -87,6 +87,7 @@ subscribe → decrypt → merge → republish shape are Pantry's, unchanged.
 | `cooking.test.js` | step grouping, timers — `node cooking.test.js` |
 | `nav.test.js` | back-navigation — `node nav.test.js` |
 | `check-app.js` | static checks over index.html — `node check-app.js` |
+| `tools/preview.js` | renders the layout at tablet sizes — `node tools/preview.js` |
 | `worker/recipe-proxy.test.js` | worker tests against a stubbed fetch |
 | `index.html` | sync engine, UI, diagnostics |
 | `sw.js` | offline shell |
@@ -230,8 +231,17 @@ counter and read at arm's length. **Start cooking** from a recipe.
   as a timer.
 - **Ingredients drawer** with the scaled quantities and the **+ list** buttons,
   because noticing you're short of flour happens mid-step, not before you start.
-- **Section headings** from imported recipes ("For the sauce") attach to the
-  steps beneath them instead of taking a screen of their own.
+- **Section headings** are handled in two kinds. A generic one — "Method",
+  "Ingredients", "Directions" — is dropped: it was showing up as *step 1 of 6*,
+  a screen telling you to do nothing while holding a pan. A real section label
+  ("For the sauce") attaches to the steps beneath it instead of taking a screen
+  of its own.
+- **Landscape layout.** The kitchen tablet is 1280×800 — wide and short — and
+  the portrait stack wasted the width while squeezing the height until the
+  ingredients drawer showed a single row. Above 860px in landscape the step and
+  the ingredients sit side by side, with the ingredients always open so they
+  need no tap at all, and the step text is capped at a readable measure instead
+  of running the full 1280px.
 
 ## The back button
 
@@ -248,6 +258,17 @@ button closes it, and a dead window is far worse.
 Where back *goes* lives in `nav.js` as a pure function with its own tests,
 shared by the hardware key, the on-screen Back button and cooking mode's Done,
 so the three can't disagree.
+
+## Checking the layout
+
+```
+node tools/preview.js
+```
+
+Builds mock pages that pull the live `<style>` block out of `index.html` and
+screenshots them at 1280×800 both ways up, plus a phone size. The markup in
+there is a stand-in and will drift from the components — it is for judging
+layout without the app running, not for testing behaviour.
 
 ## Open questions
 

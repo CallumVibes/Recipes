@@ -12,14 +12,35 @@ import { normaliseFractions } from './crdt.js';
  * perform. Attach each heading to the steps that follow it instead of giving
  * it a screen of its own.
  */
-const isHeading = (s) => {
+/* Section labels that appear as their own line in pasted and imported
+ * recipes. "Method" was turning up as step 1 of 6 on the tablet: a screen
+ * telling you to do nothing, which is worse than useless when you're holding
+ * a pan.
+ *
+ * Two kinds, because they want different treatment. A GENERIC heading just
+ * announces that the method follows — dropping it entirely is right, and
+ * stamping "METHOD" above every step would be noise. A SECTION heading ("For
+ * the sauce") says which part of the dish you're on, which is worth carrying.
+ */
+const GENERIC_HEADINGS = new Set([
+  'method', 'methods', 'ingredients', 'instructions', 'instruction',
+  'directions', 'direction', 'preparation', 'prep', 'steps', 'step',
+  'you will need', "you'll need", 'equipment', 'how to make it', 'what to do',
+  'notes', 'note', 'tips', 'tip',
+]);
+
+/* Returns 'generic', 'section', or null for an ordinary step. */
+export function headingKind(s) {
   const t = String(s || '').trim();
-  if (!t) return false;
-  if (t.length > 48) return false;                 // a real step, just terse
-  if (t.endsWith(':')) return true;
+  if (!t) return null;
+  const bare = t.replace(/[:.]+$/, '').trim().toLowerCase();
+  if (GENERIC_HEADINGS.has(bare)) return 'generic';
+  if (t.length > 48) return null;                  // a real step, just terse
+  if (t.endsWith(':')) return 'section';
   // "For the sauce" / "To serve" with no trailing punctuation
-  return /^(for|to)\b/i.test(t) && !/[.!?]$/.test(t) && t.split(/\s+/).length <= 6;
-};
+  if (/^(for|to)\b/i.test(t) && !/[.!?]$/.test(t) && t.split(/\s+/).length <= 6) return 'section';
+  return null;
+}
 
 export function groupSteps(steps) {
   const out = [];
@@ -27,7 +48,9 @@ export function groupSteps(steps) {
   for (const raw of steps || []) {
     const t = String(raw == null ? '' : raw).trim();
     if (!t) continue;
-    if (isHeading(t)) { label = t.replace(/:$/, ''); continue; }
+    const kind = headingKind(t);
+    if (kind === 'generic') { label = ''; continue; }       // drop it, and any stale section
+    if (kind === 'section') { label = t.replace(/:$/, ''); continue; }
     out.push({ text: t, label });
   }
   // A recipe that is nothing but headings is not a recipe; fall back to

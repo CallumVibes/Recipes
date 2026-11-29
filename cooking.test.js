@@ -83,5 +83,27 @@ section('clock formatting');
   ok('label seconds', durationLabel(30) === '30 sec');
 }
 
+section('section labels that are not steps');
+{
+  // Straight off the tablet: "Method" was showing as step 1 of 6.
+  const g = groupSteps([
+    'Method',
+    'Soften the vegetables. Heat the oil in a large saucepan.',
+    'Simmer for 25 minutes.',
+  ]);
+  ok('"Method" is not a step', g.length === 2, JSON.stringify(g.map((x) => x.text)));
+  ok('the real first step is first', g[0].text.startsWith('Soften'));
+  ok('and it carries no stray label', g[0].label === '');
+
+  for (const h of ['Ingredients', 'INSTRUCTIONS', 'Directions:', 'Preparation', 'You will need', 'Notes', 'Tips']) {
+    ok(`"${h}" is treated as a heading`, groupSteps([h, 'Do the thing.']).length === 1, h);
+  }
+  ok('a heading with a full stop is still a heading', groupSteps(['Method.', 'Do it.']).length === 1);
+  ok('"Note the colour as it cooks." is a real step',
+    groupSteps(['Note the colour as it cooks.']).length === 1);
+  ok('"Steps" alone is a heading but "Steep the tea" is not',
+    groupSteps(['Steps', 'Steep the tea for 4 minutes.']).length === 1);
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

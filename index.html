@@ -72,7 +72,8 @@
     font-size:.92rem; box-shadow:0 .3rem 1rem #0003; max-width:min(90vw,30rem); text-align:center; }
   .ing { display:flex; align-items:baseline; gap:.6rem; padding:.55rem 0; border-bottom:1px solid var(--line); }
   .ing:last-child { border-bottom:0; }
-  .ing .q { font-family:var(--mono); font-size:.86rem; color:var(--soft); min-width:4.5rem; flex:none; }
+  .ing .q { font-family:var(--mono); font-size:.86rem; color:var(--soft); width:5.4rem; flex:none;
+    overflow-wrap:anywhere; }
   .ing .n { flex:1; }
   .ing button { padding:.35rem .7rem; min-height:2.2rem; font-size:.85rem; flex:none; }
   .scaler { display:flex; gap:.35rem; }
@@ -91,8 +92,17 @@
   .cook-top button { padding:.5rem .8rem; min-height:2.6rem; }
   .progress { height:.3rem; background:var(--line); margin:0 1rem; border-radius:1rem; overflow:hidden; }
   .progress i { display:block; height:100%; background:var(--accent); transition:width .18s ease; }
-  .cook-body { flex:1; overflow-y:auto; padding:1.4rem 1.3rem 1rem; display:flex; flex-direction:column;
-    justify-content:center; touch-action:pan-y; }
+  .cook-main { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .cook-body { flex:1; min-height:0; overflow-y:auto; padding:1.4rem 1.3rem 1rem; display:flex;
+    flex-direction:column; justify-content:center; touch-action:pan-y; }
+  /* A line of text wider than about 30 words is hard to track back from on a
+     1280px screen, so the step is capped and centred rather than stretched. */
+  .cook-step, .cook-label { max-width:26em; margin-left:auto; margin-right:auto; width:100%; }
+  .cook-side { display:none; background:var(--card); }
+  .cook-side.open { display:block; max-height:42vh; overflow-y:auto; border-top:1px solid var(--line);
+    padding:.1rem 1rem .3rem; }
+  .side-head { display:none; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--soft); padding:.7rem 0 .1rem; position:sticky; top:0; background:var(--card); }
   .cook-label { font-size:.85rem; color:var(--accent); letter-spacing:.09em; text-transform:uppercase;
     margin-bottom:.7rem; font-weight:600; }
   .cook-step { font-size:clamp(1.45rem,4vw,2.3rem); line-height:1.38; margin:0; }
@@ -106,11 +116,30 @@
   .timer { font-family:var(--mono); font-size:clamp(2rem,7vw,3.4rem); text-align:center; padding:.3rem 0 .1rem;
     letter-spacing:.02em; }
   .timer.ringing { color:var(--bad); }
-  .drawer { max-height:44vh; overflow-y:auto; border-top:1px solid var(--line); padding:.4rem 1rem .2rem;
-    background:var(--card); }
-  .drawer .ing { padding:.7rem 0; font-size:1.05rem; }
-  .drawer .ing .q { min-width:5.5rem; font-size:.95rem; }
-  .drawer .ing button { min-height:2.8rem; padding:.5rem .9rem; font-size:.95rem; }
+  .cook-side .ing { padding:.7rem 0; font-size:1.05rem; }
+  .cook-side .ing .q { width:5.4rem; font-size:.95rem; }
+  .cook-side .ing button { min-height:2.8rem; padding:.5rem .9rem; font-size:.95rem; }
+
+  /* --- landscape on a tablet (the kitchen device is 1280x800) --------------
+     Wide and short: the portrait stack wastes the width and squeezes the
+     height until the ingredients drawer shows one row. Side by side instead,
+     with the ingredients always open so they need no tap at all. */
+  @media (min-width:860px) and (orientation:landscape) {
+    #app { max-width:62rem; }
+    .view-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);
+      gap:.7rem; align-items:start; }
+    .cook-main { flex-direction:row; }
+    .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
+    .cook-step { font-size:clamp(1.5rem,2.6vw,2.1rem); }
+    .cook-side { display:block; flex:1 1 38%; max-height:none; overflow-y:auto;
+      border-top:0; border-left:1px solid var(--line); padding:0 1rem .4rem; }
+    .side-head { display:block; }
+    .toggle-ings { display:none; }          /* always visible, nothing to toggle */
+    .cook-nav button { min-height:3.6rem; }
+    .cook-nav { padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); }
+    .cook-timerbtn { padding-bottom:.5rem; }
+    .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
+  }
   .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
   .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
     padding:.25rem .6rem; background:var(--card); cursor:pointer; }
@@ -1005,6 +1034,7 @@ function View({ recipe, scale, pantryReady }) {
         </div>` : null}
     </div>
 
+    <div class="view-cols">
     ${ings.length ? html`
       <div class="card">
         <div class="row" style="margin-bottom:.3rem">
@@ -1025,6 +1055,7 @@ function View({ recipe, scale, pantryReady }) {
         <strong style="font-size:.95rem">Method</strong>
         <ol class="steps">${steps.map((st, i) => html`<li key=${i}>${st}</li>`)}</ol>
       </div>` : null}
+    </div>
 
     ${recipe.notes?.v ? html`
       <div class="card">
@@ -1078,12 +1109,24 @@ function Cook({ recipe, index, scale, drawerOpen, wakeState, timerLeft, timerLab
           ${timerRinging ? `${timerLabel} \u2014 time's up` : formatClock(timerLeft)}
         </div>` : null}
 
-      <div class="cook-body" onTouchStart=${onStart} onTouchEnd=${onEnd}>
-        ${finished
-          ? html`<p class="cook-done">That's everything.<br/><span style="font-size:1rem">Tap Done to go back.</span></p>`
-          : html`
-            ${step.label ? html`<div class="cook-label">${step.label}</div>` : null}
-            <p class="cook-step">${step.text}</p>`}
+      <div class="cook-main">
+        <div class="cook-body" onTouchStart=${onStart} onTouchEnd=${onEnd}>
+          ${finished
+            ? html`<p class="cook-done">That's everything.<br/><span style="font-size:1rem">Tap Done to go back.</span></p>`
+            : html`
+              ${step.label ? html`<div class="cook-label">${step.label}</div>` : null}
+              <p class="cook-step">${step.text}</p>`}
+        </div>
+        <aside class="cook-side ${drawerOpen ? 'open' : ''}">
+          <div class="side-head">Ingredients</div>
+          ${ings.length ? ings.map((ing, i) => html`
+            <div class="ing" key=${i}>
+              <span class="q">${quantityLabel(ing, scale)}</span>
+              <span class="n">${ing.n}</span>
+              <button onClick=${() => actions.addToList(ing, scale)}>+ list</button>
+            </div>`) : html`<p class="hint">No ingredients listed.</p>`}
+          ${!pantryReady ? html`<p class="hint">Shopping list not read yet \u2014 needs one online moment.</p>` : null}
+        </aside>
       </div>
 
       ${wakeState === 'unsupported' || wakeState === 'failed' ? html`
@@ -1094,24 +1137,13 @@ function Cook({ recipe, index, scale, drawerOpen, wakeState, timerLeft, timerLab
         </div>` : null}
 
       ${!finished && secs ? html`
-        <div class="cook-tools" style="padding-bottom:.6rem">
+        <div class="cook-tools cook-timerbtn">
           <button onClick=${() => actions.startTimer(secs, durationLabel(secs))}>
             \u23f1 Start ${durationLabel(secs)}
           </button>
         </div>` : null}
 
-      ${drawerOpen ? html`
-        <div class="drawer">
-          ${ings.length ? ings.map((ing, i) => html`
-            <div class="ing" key=${i}>
-              <span class="q">${quantityLabel(ing, scale)}</span>
-              <span class="n">${ing.n}</span>
-              <button onClick=${() => actions.addToList(ing, scale)}>+ list</button>
-            </div>`) : html`<p class="hint">No ingredients listed.</p>`}
-          ${!pantryReady ? html`<p class="hint">Shopping list not read yet \u2014 needs one online moment.</p>` : null}
-        </div>` : null}
-
-      <div class="cook-tools">
+      <div class="cook-tools toggle-ings">
         <button onClick=${actions.toggleDrawer}>
           ${drawerOpen ? 'Hide ingredients' : `Ingredients (${ings.length})`}
         </button>
