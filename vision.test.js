@@ -28,6 +28,8 @@ section('the request');
   ok('model passed through', r.model === 'some/model');
   ok('defaults to a vision model', visionRequest('data:x').model === DEFAULT_VISION_MODEL);
   ok('temperature is zero for transcription', r.temperature === 0);
+  ok('enough room for a full cookbook page', r.max_tokens >= 6000, String(r.max_tokens));
+  ok('asks for compact json and nothing else', /no markdown fences/.test(r.messages[0].content[0].text));
   ok('does not send response_format by default', r.response_format === undefined,
     'a model that chokes on it returns empty content, which reads as "returned nothing"');
   ok('json mode is available when asked for',

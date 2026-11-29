@@ -41,6 +41,10 @@ export const RECIPE_PROMPT = [
   '- If part of the page is cut off or unreadable, transcribe what you can and',
   '  add a "transcriptionNote" field saying what was unclear.',
   '- If the image is not a recipe at all, return {"error":"not a recipe"}.',
+  '',
+  'Output compact JSON and nothing else: no @context, no markdown fences, no',
+  'commentary before or after. Every token spent on those is a token not spent',
+  'on the recipe.',
 ].join('\n');
 
 /* Sent as response_format so the model is constrained rather than trusted. */
@@ -77,7 +81,7 @@ export function recipeResponseFormat() {
 export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL, { jsonMode = false } = {}) {
   return {
     model,
-    max_tokens: 2000,
+    max_tokens: 6000,
     temperature: 0,                  // transcription, not writing
     // response_format is deliberately NOT sent by default. Support for it
     // varies by model, and a model that chokes on it returns empty content

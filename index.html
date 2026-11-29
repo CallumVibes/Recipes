@@ -207,7 +207,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.19';</script>
+<script>window.__BUILD = '2026-11-29.20';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1176,7 +1176,7 @@ const actions = {
         `chars=${String(choice?.message?.content || '').length}`);
       const out = readVisionResponse(j.response);
       if (!out.ok) {
-        store.set({ visionBusy: false, visionError: `${out.reason} \u2014 try a straighter, closer photo.` });
+        store.set({ visionBusy: false, visionError: out.reason });
         return;
       }
       pushLog(`read "${out.fields.title}" from a photo`);
