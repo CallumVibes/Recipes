@@ -118,8 +118,14 @@ section('failures say why');
   const empty = readVisionResponse(reply(''));
   ok('empty reply', !empty.ok);
   ok('and says what to do about it', /another in settings/.test(empty.reason), empty.reason);
-  const truncated = readVisionResponse({ choices: [{ finish_reason: 'length', message: { content: '' } }] });
-  ok('a truncated reply is distinguished', /ran out of room/.test(truncated.reason), truncated.reason);
+  // Empty content with finish_reason "length" means the model reasoned until
+  // it ran out and never wrote an answer. More tokens make that worse, not
+  // better, so the advice has to be "change the model".
+  const thinking = readVisionResponse({ choices: [{ finish_reason: 'length', message: { content: '' } }] });
+  ok('a model that thought itself out of budget is named as such',
+    /budget thinking/.test(thinking.reason), thinking.reason);
+  ok('and is told to change the model, not the photo',
+    /change the model in settings/.test(thinking.reason) && !/photograph/.test(thinking.reason));
   ok('unreadable reply', !readVisionResponse(reply('I am unable to help with that')).ok);
   ok('json that is not a recipe',
     !readVisionResponse(reply('{"colour":"blue"}')).ok);

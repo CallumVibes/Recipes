@@ -14,11 +14,17 @@
 import { importRecipe } from './importer.js';
 
 /* Must be an id from https://api.ppq.ai/v1/models whose pricing carries a
- * non-null image_input_per_1M_tokens. Note some ids there begin with a tilde
- * ("~deepseek/deepseek-flash-latest") and are rejected without it — which is
- * exactly how this got set wrong the first time. The default below is a
- * vision-language model with no such quirk; the app lets you change it. */
-export const DEFAULT_VISION_MODEL = 'inclusionai/ling-3.0-flash-vl';
+ * non-null image_input_per_1M_tokens. Two traps, both hit in practice:
+ *
+ *   - some ids begin with a tilde and are rejected without it;
+ *   - a model that reasons before answering can spend the whole token budget
+ *     thinking and return empty content with finish_reason "length". Raising
+ *     max_tokens does not help; it just thinks for longer. ling-3.0-flash-vl
+ *     did this on every cookbook page tried.
+ *
+ * The app lets this be changed without a deploy, which matters more than the
+ * default being right. */
+export const DEFAULT_VISION_MODEL = '~deepseek/deepseek-flash-latest';
 
 export const RECIPE_PROMPT = [
   'You are reading a recipe from a photograph or screenshot.',
@@ -198,7 +204,7 @@ export function readVisionResponse(response) {
     return {
       ok: false,
       reason: why === 'length'
-        ? 'the model ran out of room before finishing \u2014 try photographing just the recipe'
+        ? 'that model used up its budget thinking and never answered \u2014 change the model in settings'
         : 'the model returned nothing \u2014 it may not read images. Try another in settings.',
     };
   }
