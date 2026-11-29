@@ -188,7 +188,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-29.11';</script>
+<script>window.__BUILD = '2026-11-29.12';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -915,19 +915,31 @@ const actions = {
     const r = sync.box[id];
     if (!r) return;
     const base = parseServings(r.servings?.v);
-    store.set({ screen: 'view', viewing: id, scale: 1, baseServings: base, servings: base });
+    // No stated yield? Seed the stepper at 4 and ask, rather than dropping the
+    // cook into a different mental model.
+    store.set({ screen: 'view', viewing: id, scale: 1, baseServings: base, servings: base || 4 });
   },
   edit: (id) => {
     const r = sync.box[id];
     if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false, returnTo: 'view', viewing: id });
   },
-  setScale: (f) => store.set({ scale: f }),
   /* People, not multipliers: the factor is worked out from the recipe's own
    * yield. Clamped so a stray tap cannot ask for fifty portions. */
   setServings: (n) => {
     const base = store.get().baseServings;
     const want = Math.max(1, Math.min(50, Math.round(Number(n) || 1)));
-    store.set({ servings: want, scale: servingsFactor(base, want) });
+    // With no base there is nothing to scale from, so the number is just an
+    // answer to "how many does this make?" until it is saved.
+    store.set({ servings: want, scale: base ? servingsFactor(base, want) : 1 });
+  },
+  /* Fills in a yield the recipe never had. One tap, once — and because it is
+   * saved to the recipe it syncs to every device, so nobody is asked twice. */
+  setRecipeServings: () => {
+    const { viewing, servings } = store.get();
+    if (!viewing || !servings) return;
+    sync.mutate(viewing, (cur, c) => (cur ? setFields(cur, c, { servings: String(servings) }) : null));
+    store.set({ baseServings: servings, scale: 1 });
+    showToast(`Saved \u2014 this recipe serves ${servings}`);
   },
   cook: (id) => {
     store.set({ screen: 'cook', viewing: id, cookIndex: 0, drawerOpen: false });
@@ -1201,7 +1213,6 @@ function List({ recipes, status }) {
     </div>`;
 }
 
-const SCALES = [[0.5, '\u00bd\u00d7'], [1, '1\u00d7'], [2, '2\u00d7'], [3, '3\u00d7']];
 
 function View({ recipe, scale, servings, baseServings, pantryReady }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
@@ -1213,24 +1224,22 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`
         <div class="servings">
-          ${baseServings ? html`
-            <span class="slabel">Cooking for</span>
-            <button class="step" aria-label="fewer" disabled=${servings <= 1}
-              onClick=${() => actions.setServings(servings - 1)}>\u2212</button>
-            <span class="scount">${servings}</span>
-            <button class="step" aria-label="more"
-              onClick=${() => actions.setServings(servings + 1)}>+</button>
-            ${servings !== baseServings ? html`
-              <button class="ghost reset" onClick=${() => actions.setServings(baseServings)}>
-                reset to ${baseServings}
-              </button>` : null}
-          ` : html`
-            <span class="slabel">Scale</span>
-            <div class="scaler">
-              ${SCALES.map(([f, label]) => html`
-                <button key=${f} aria-pressed=${scale === f} onClick=${() => actions.setScale(f)}>${label}</button>`)}
-            </div>`}
-        </div>` : null}
+          <span class="slabel">${baseServings ? 'Cooking for' : 'How many does this make?'}</span>
+          <button class="step" aria-label="fewer" disabled=${servings <= 1}
+            onClick=${() => actions.setServings(servings - 1)}>\u2212</button>
+          <span class="scount">${servings}</span>
+          <button class="step" aria-label="more"
+            onClick=${() => actions.setServings(servings + 1)}>+</button>
+          ${baseServings
+            ? (servings !== baseServings ? html`
+                <button class="ghost reset" onClick=${() => actions.setServings(baseServings)}>
+                  reset to ${baseServings}
+                </button>` : null)
+            : html`<button onClick=${actions.setRecipeServings}>Save</button>`}
+        </div>
+        ${!baseServings ? html`
+          <p class="hint" style="margin:.5rem 0 0">This recipe doesn\u2019t say how many it serves \u2014
+            set it once and quantities scale from then on.</p>` : null}` : null}
     </div>
 
     <div class="auto-cols">

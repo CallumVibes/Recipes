@@ -178,8 +178,13 @@ fractions (`1½` → `1 1/2`) and quantity ranges (`2-3`, `2–3`, `2 to 3`).
 
 The control asks **"Cooking for N"** with a − / + stepper, not ×½ / ×2. You
 think "there's three of us tonight", not "times nought point seven five", and
-the factor comes from the recipe's own yield. If a recipe states no yield there
-is nothing to work from, so it falls back to multipliers.
+the factor comes from the recipe's own yield.
+
+Plenty of recipes state no yield, and the first version fell back to
+multipliers there — which meant the control you actually met was often the one
+I'd just argued against. Now it asks instead: **"How many does this make?"**
+with a Save button. One tap fills in what the recipe was missing, it syncs to
+every device, and scaling works from then on. There is one control, not two.
 
 Quantities come out as cooks write them: one onion for six people reads
 `1 1/2`, not `1.5`. Anything unparseable ("salt and pepper") passes through
