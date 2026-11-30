@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes,
+  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -275,6 +275,57 @@ section('searching the box');
 
   // A recipe mid-import can be missing fields entirely.
   ok('a bare recipe does not throw', filterRecipes([{ id: 'x', born: 1 }], 'anything').length === 0);
+}
+
+section('favourites');
+{
+  const c = 'dev1';
+  let r = newRecipe(c, { title: 'Dal' });
+  ok('a new recipe is not a favourite', r.favourite.v === false);
+
+  const starred = setFavourite(r, c, true);
+  ok('starring sets it', starred.favourite.v === true);
+  ok('and it is a register like any other field', typeof starred.favourite.t === 'number');
+  ok('the original is untouched', r.favourite.v === false);
+  ok('unstarring clears it', setFavourite(starred, c, false).favourite.v === false);
+
+  // It has to merge, or a star set on the tablet never reaches the phone.
+  const onPhone = setFavourite(r, 'dev2', true);
+  ok('the later star wins a merge', mergeRecipe(r, onPhone).favourite.v === true);
+  ok('and the merge is still commutative', mergeRecipe(onPhone, r).favourite.v === true);
+
+  // A peer running the old build sends a document with no favourite at all.
+  const old = { ...r }; delete old.favourite;
+  ok('a document from before the field existed still merges',
+    mergeRecipe(old, starred).favourite.v === true);
+  ok('and still validates', isRecipePayload({ v: 1, k: 'recipe', r: old }));
+  ok('a missing field reads as not-favourite', mergeRecipe(old, old).favourite.v === false);
+}
+
+section('favourites come first in the list');
+{
+  const c = 'dev1';
+  const box = {};
+  for (const name of ['Apple cake', 'Dal', 'Zucchini fritters']) {
+    const r = newRecipe(c, { title: name }); box[r.id] = r;
+  }
+  ok('alphabetical to start with',
+    vis(box).map((r) => r.title.v).join() === 'Apple cake,Dal,Zucchini fritters');
+
+  const z = Object.values(box).find((r) => r.title.v.startsWith('Zucchini'));
+  box[z.id] = setFavourite(z, c, true);
+  ok('a favourite jumps to the top',
+    vis(box).map((r) => r.title.v).join() === 'Zucchini fritters,Apple cake,Dal');
+
+  const a = Object.values(box).find((r) => r.title.v.startsWith('Apple'));
+  box[a.id] = setFavourite(a, c, true);
+  ok('and favourites are alphabetical among themselves',
+    vis(box).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+
+  box[z.id] = markDeleted(box[z.id], c);
+  ok('a deleted favourite is still gone', vis(box).map((r) => r.title.v).join() === 'Apple cake,Dal');
+  box[z.id] = restore(box[z.id], c);
+  ok('and comes back where it was', vis(box).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

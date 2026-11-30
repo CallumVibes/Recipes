@@ -1,5 +1,6 @@
 /* Cooking mode tests.  node cooking.test.js */
-import { groupSteps, parseStepDuration, formatClock, durationLabel } from './cooking.js';
+import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor,
+} from './cooking.js';
 import { canonical } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -103,6 +104,35 @@ section('section labels that are not steps');
     groupSteps(['Note the colour as it cooks.']).length === 1);
   ok('"Steps" alone is a heading but "Steep the tea" is not',
     groupSteps(['Steps', 'Steep the tea for 4 minutes.']).length === 1);
+}
+
+section('more than one timer at a time');
+{
+  const T0 = 1_000_000;
+  const at = (id, secs, label) => ({ id, endsAt: T0 + secs * 1000, label });
+
+  let rows = timerRows([at('a', 600, '10 min'), at('b', 120, '2 min')], T0);
+  ok('the one finishing soonest comes first', rows.map((r) => r.id).join() === 'b,a');
+  ok('seconds left are counted from the target', rows[0].left === 120 && rows[1].left === 600);
+  ok('neither is ringing yet', !rows[0].ringing && !rows[1].ringing);
+  ok('labels survive', rows[0].label === '2 min');
+
+  rows = timerRows([at('a', 600, '10 min'), at('b', -5, '2 min')], T0);
+  ok('a finished timer rings', rows[0].ringing && rows[0].id === 'b');
+  ok('and never counts past zero', rows[0].left === 0);
+  ok('a ringing timer sorts above a running one', rows.map((r) => r.id).join() === 'b,a');
+
+  ok('nothing in, nothing out', timerRows([], T0).length === 0 && timerRows(null, T0).length === 0);
+  ok('equal timers are still ordered the same way every tick',
+    timerRows([at('b', 60), at('a', 60)], T0).map((r) => r.id).join() === 'a,b');
+
+  // Labels
+  ok('the duration is label enough on its own', timerLabelFor(600, 2, []) === '10 min');
+  ok('a second timer of the same length says which step it came from',
+    timerLabelFor(600, 2, [{ label: '10 min' }]) === '10 min \u00b7 step 3');
+  ok('a different length needs no disambiguating',
+    timerLabelFor(120, 2, [{ label: '10 min' }]) === '2 min');
+  ok('no step to name means no suffix', timerLabelFor(600, null, [{ label: '10 min' }]) === '10 min');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

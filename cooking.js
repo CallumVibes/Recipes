@@ -127,3 +127,26 @@ export function durationLabel(seconds) {
   if (s < 60) return `${s} sec`;
   return `${m} min`;
 }
+
+/* --- timers ---------------------------------------------------------------
+ * A kitchen runs more than one clock: the oven and the pan at the same time.
+ * The list is kept raw — a label and a wall-clock target — and turned into
+ * something displayable here, so the countdown is a pure function of the
+ * time you ask about and can be tested without waiting for it.
+ *
+ * Counting against a target rather than accumulating ticks means a throttled
+ * background tab cannot make a 25 minute timer run long. */
+export function timerRows(timers, nowMs) {
+  return (timers || []).map((t) => {
+    const left = Math.max(0, Math.round((t.endsAt - nowMs) / 1000));
+    return { id: t.id, label: t.label || '', left, ringing: t.endsAt <= nowMs };
+  }).sort((a, b) => a.left - b.left || String(a.id).localeCompare(String(b.id)));
+}
+
+/* Two timers of the same length on the same recipe are indistinguishable by
+ * duration alone, which is exactly when you most need to know which is which. */
+export function timerLabelFor(seconds, stepIndex, existing) {
+  const base = durationLabel(seconds);
+  const clash = (existing || []).some((t) => (t.label || '').startsWith(base));
+  return clash && stepIndex != null ? `${base} \u00b7 step ${stepIndex + 1}` : base;
+}

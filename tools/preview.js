@@ -44,22 +44,26 @@ const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
 <body>${body}</body></html>`;
 const app = (inner) => page(`<div id="app">${inner}</div>`);
 
-const card = (title, sub) => `<div class="card rcard"><div class="grow">
-  <h3>${title}</h3><div class="meta">${sub}</div></div><span style="color:var(--faint)">&rsaquo;</span></div>`;
+const card = (title, sub, fav) => `<div class="card rcard"><div class="grow">
+  <h3>${title}</h3><div class="meta">${sub}</div></div>
+  <button class="star ${fav ? 'on' : ''}">${fav ? '&#9733;' : '&#9734;'}</button></div>`;
 
 const SCREENS = {
   list: app(header(false) + `<div class="searchbar">
     <input type="search" placeholder="Search recipes" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div><div class="auto-cols">
-    ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4 &middot; soup, vegan')}
+    ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4 &middot; soup, vegan', true)}
     ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
     ${card('Pancakes', '6 ingredients &middot; 4 steps &middot; serves 2')}
   </div><button class="primary fab">+ Recipe</button>`),
 
   view: app(header(true) + `
   <div class="card">
-    <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
+    <div class="titlerow">
+      <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
+      <button class="star on">&#9733;</button>
+    </div>
     <div class="meta" style="font-size:.82rem;color:var(--faint)">soup, vegan, batch</div>
     <div class="servings"><span class="slabel">How many does this make?</span>
       <button class="step">&minus;</button><span class="scount">4</span><button class="step">+</button>
@@ -136,8 +140,10 @@ const SCREENS = {
   </div>`),
 
   cook: page(`<div class="cook">
-    <div class="cook-top"><button>&#10005; Done</button><span class="count">1 of 5</span><span class="grow"></span></div>
+    <div class="cook-top"><button>&#10005; Done</button><span class="count">1 of 5</span><span class="grow"></span>
+      <span class="timerpill ringing">2 min &#10005;</span><span class="timerpill">18:42</span></div>
     <div class="progress"><i style="width:20%"></i></div>
+    <div class="timer ringing">2 min &mdash; time&rsquo;s up<span class="timersub">2 min &middot; 1 more</span></div>
     <div class="cook-main">
       <div class="cook-body"><p class="cook-step">${STEPS[0]}</p></div>
       <aside class="cook-side"><div class="side-head">Ingredients</div>${rows}</aside>

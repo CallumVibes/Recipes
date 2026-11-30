@@ -62,6 +62,13 @@
   .clearq { position:absolute; right:.35rem; top:50%; transform:translateY(-50%);
             border:0; background:transparent; font-size:1.4rem; line-height:1;
             min-width:2.2rem; min-height:2.2rem; color:var(--faint); cursor:pointer; }
+  .star { border:0; background:transparent; cursor:pointer; padding:.2rem .35rem;
+          min-width:2.6rem; min-height:2.6rem; font-size:1.3rem; line-height:1;
+          color:var(--faint); }
+  .star.on { color:#d4a01a; }
+  .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
+  .titlerow h2 { flex:1; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
   .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
@@ -82,6 +89,9 @@
   .log .t { color:var(--faint); }
   .pill { font-family:var(--mono); font-size:.7rem; border:1px solid var(--edge); border-radius:1rem;
     padding:.1rem .5rem; color:var(--soft); }
+  .toastbtn { margin-left:.7rem; border:1px solid currentColor; background:transparent;
+              color:inherit; border-radius:.5rem; padding:.25rem .7rem; font:inherit;
+              font-weight:600; cursor:pointer; min-height:2.2rem; }
   .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:5.2rem; z-index:40;
     background:var(--ink); color:var(--paper); padding:.7rem 1.1rem; border-radius:2rem;
     font-size:.92rem; box-shadow:0 .3rem 1rem #0003; max-width:min(90vw,30rem); text-align:center; }
@@ -143,6 +153,9 @@
   .cook-nav .back { flex:1; }
   .cook-tools { display:flex; gap:.6rem; padding:0 1rem; }
   .cook-tools button { flex:1; min-height:3.1rem; font-size:1rem; }
+  .timersub { display:block; font-family:var(--sans,inherit); font-size:.72rem;
+              color:var(--faint); letter-spacing:.02em; margin-top:.1rem; }
+  .timer.ringing .timersub { color:inherit; opacity:.85; }
   .timer { font-family:var(--mono); font-size:clamp(2rem,7vw,3.4rem); text-align:center; padding:.3rem 0 .1rem;
     letter-spacing:.02em; }
   .timer.ringing { color:var(--bad); }
@@ -213,7 +226,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.2';</script>
+<script>window.__BUILD = '2026-11-30.3';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -291,10 +304,10 @@ import { sha256 } from 'https://esm.sh/@noble/hashes@1.4.0/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashes@1.4.0/utils';
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
-  setFields, markDeleted, visibleRecipes, filterRecipes, equal, isRecipePayload,
+  setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
-import { groupSteps, parseStepDuration, formatClock, durationLabel } from './cooking.js';
+import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
 import { backFrom } from './nav.js';
 import {
   visionRequest, readVisionResponse, deriveAuthSecret, signRequest, DEFAULT_VISION_MODEL,
@@ -777,11 +790,11 @@ const store = (() => {
   let s = {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
-    persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null,
+    persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
-    timerLeft: null, timerLabel: '', timerRinging: false,
+    timers: [],
     proxyUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
@@ -831,7 +844,8 @@ document.addEventListener('visibilitychange', () => {
 /* --- the step timer -------------------------------------------------------
  * Counts down against a wall-clock target rather than accumulating ticks, so
  * a throttled background tab does not make a 25 minute timer run long. */
-let timer = null;
+let timers = [];
+let timerSeq = 0;
 let timerTick = null;
 let audioCtx = null;
 function primeAudio() {
@@ -858,26 +872,28 @@ function ring() {
   for (let i = 0; i < 3; i++) beep(i * 0.6);
   try { navigator.vibrate?.([400, 180, 400, 180, 400]); } catch {}
 }
-function stopTimer() {
-  clearInterval(timerTick); timerTick = null; timer = null;
-  store.set({ timerLeft: null, timerLabel: '', timerRinging: false });
+function publishTimers() { store.set({ timers: timerRows(timers, Date.now()) }); }
+
+/* A ringing timer stays in the list until it is dismissed, so the tick keeps
+ * running: it is what redraws the countdown of everything still going. */
+function onTimerTick() {
+  const at = Date.now();
+  for (const t of timers) if (!t.rang && t.endsAt <= at) { t.rang = true; ring(); }
+  publishTimers();
 }
-function startTimer(seconds, label) {
-  clearInterval(timerTick);
+
+function stopTimer(id) {
+  timers = id == null ? [] : timers.filter((t) => t.id !== id);
+  if (!timers.length) { clearInterval(timerTick); timerTick = null; }
+  publishTimers();
+}
+
+function startTimer(seconds, stepIndex) {
   primeAudio();                                   // must happen on the tap
-  timer = { endsAt: Date.now() + seconds * 1000, label };
-  store.set({ timerLeft: seconds, timerLabel: label, timerRinging: false });
-  timerTick = setInterval(() => {
-    if (!timer) return;
-    const left = Math.round((timer.endsAt - Date.now()) / 1000);
-    if (left <= 0) {
-      clearInterval(timerTick); timerTick = null;
-      store.set({ timerLeft: 0, timerRinging: true });
-      ring();
-      return;
-    }
-    store.set({ timerLeft: left });
-  }, 250);
+  const label = timerLabelFor(seconds, stepIndex, timers);
+  timers.push({ id: `t${++timerSeq}`, endsAt: Date.now() + seconds * 1000, label, rang: false });
+  if (!timerTick) timerTick = setInterval(onTimerTick, 250);
+  publishTimers();
 }
 
 /* --- the hardware back button --------------------------------------------
@@ -926,10 +942,12 @@ async function downscaleImage(file, maxEdge = 1300, quality = 0.78) {
 }
 
 let toastTimer = null;
-function showToast(msg) {
+function showToast(msg, action = null) {
   clearTimeout(toastTimer);
-  store.set({ toast: msg });
-  toastTimer = setTimeout(() => store.set({ toast: null }), 2600);
+  store.set({ toast: msg, toastAction: action });
+  // An undo needs long enough to read the message and reach the button.
+  toastTimer = setTimeout(() => store.set({ toast: null, toastAction: null }),
+    action ? 7000 : 2600);
 }
 
 async function adopt(skHex) {
@@ -1047,8 +1065,8 @@ const actions = {
   stopCooking: () => actions.back(),
   cookStep: (i, total) => store.set({ cookIndex: Math.max(0, Math.min(total, i)) }),
   toggleDrawer: () => store.set({ drawerOpen: !store.get().drawerOpen }),
-  startTimer: (secs, label) => startTimer(secs, label),
-  stopTimer: () => stopTimer(),
+  startTimer: (secs, stepIndex) => startTimer(secs, stepIndex),
+  stopTimer: (id) => stopTimer(id),
 
   /* The handoff. One ingredient, scaled to whatever the servings control is
    * set to, onto the Pantry shopping list. */
@@ -1095,9 +1113,26 @@ const actions = {
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
   },
+  toggleFavourite: (id) => {
+    const cur = sync.box[id];
+    if (!cur) return;
+    const on = !cur.favourite?.v;
+    sync.mutate(id, (r, c) => setFavourite(r, c, on));
+    showToast(on ? 'Added to favourites' : 'Removed from favourites');
+  },
   deleteDraft: (id) => {
+    const title = sync.box[id]?.title?.v || 'That recipe';
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
     store.set({ screen: 'list', editing: null, viewing: null, returnTo: 'list' });
+    /* Delete is a tombstone, not an erasure, so undo is a second write rather
+     * than a rescue — the document is still there with deleted set. */
+    showToast(`${title} deleted`, {
+      label: 'Undo',
+      fn: () => {
+        sync.mutate(id, (cur, c) => (cur ? restore(cur, c) : null));
+        showToast('Put back');
+      },
+    });
   },
   /* Every way out of a screen comes through here: the on-screen Back button,
    * cooking mode's Done, and the hardware back key. One definition, living in
@@ -1259,7 +1294,20 @@ function draftFrom(r) {
 }
 
 /* --- views ---------------------------------------------------------------- */
-function Header({ status, screen, timerLeft, timerRinging, updateReady }) {
+/* Every running timer, soonest first. Tapping one clears it — a ringing
+ * timer has nothing left to do, and a running one you are done with should
+ * take one tap to be rid of, not two. */
+function TimerPills({ timers }) {
+  if (!timers.length) return null;
+  return timers.map((t) => html`
+    <span class="timerpill ${t.ringing ? 'ringing' : ''}" key=${t.id}
+      title=${t.ringing ? `${t.label} — time's up` : `${t.label} — tap to clear`}
+      onClick=${() => actions.stopTimer(t.id)}>
+      ${t.ringing ? `${t.label} \u2715` : formatClock(t.left)}
+    </span>`);
+}
+
+function Header({ status, screen, timers, updateReady }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -1271,9 +1319,7 @@ function Header({ status, screen, timerLeft, timerRinging, updateReady }) {
       <span class="pill">${label}</span>
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       ${screen === 'list' ? html`<button class="ghost" onClick=${actions.showDiag}>Sync</button>` : null}
-      ${timerLeft !== null ? html`
-        <span class="timerpill ${timerRinging ? 'ringing' : ''}" onClick=${actions.stopTimer}
-          title="Tap to clear">${timerRinging ? 'done \u2715' : formatClock(timerLeft)}</span>` : null}
+      <${TimerPills} timers=${timers} />
     </header>`;
 }
 
@@ -1362,7 +1408,12 @@ function List({ recipes, status }) {
                   ${r.tags?.v ? ` · ${r.tags.v}` : ''}
                 </div>
               </div>
-              <span style="color:var(--faint)">›</span>
+              <button class="star ${r.favourite?.v ? 'on' : ''}"
+                aria-label=${r.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
+                aria-pressed=${!!r.favourite?.v}
+                onClick=${(e) => { e.stopPropagation(); actions.toggleFavourite(r.id); }}>
+                ${r.favourite?.v ? '★' : '☆'}
+              </button>
             </div>`)}</div>`}
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
     </div>`;
@@ -1375,7 +1426,15 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
   const steps = groupSteps(recipe.steps?.v || []);   // same grouping cooking mode uses
   return html`
     <div class="card">
-      <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
+      <div class="titlerow">
+        <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
+        <button class="star ${recipe.favourite?.v ? 'on' : ''}"
+          aria-label=${recipe.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
+          aria-pressed=${!!recipe.favourite?.v}
+          onClick=${() => actions.toggleFavourite(recipe.id)}>
+          ${recipe.favourite?.v ? '★' : '☆'}
+        </button>
+      </div>
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`
         <div class="servings">
@@ -1440,7 +1499,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
     </div>`;
 }
 
-function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeState, timerLeft, timerLabel, timerRinging, pantryReady }) {
+function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeState, timers, pantryReady }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
   const steps = groupSteps(recipe.steps?.v || []);
   const ings = recipe.ingredients?.v || [];
@@ -1467,16 +1526,16 @@ function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeSt
         <span class="count">${finished ? `${total} of ${total}` : `${index + 1} of ${total}`}</span>
         ${servings && servings !== baseServings ? html`<span class="count">\u00b7 for ${servings}</span>` : null}
         <span class="grow"></span>
-        ${timerLeft !== null ? html`
-          <span class="timerpill ${timerRinging ? 'ringing' : ''}" onClick=${actions.stopTimer}>
-            ${timerRinging ? 'done \u2715' : formatClock(timerLeft)}
-          </span>` : null}
+        <${TimerPills} timers=${timers} />
       </div>
       <div class="progress"><i style=${`width:${total ? Math.round((Math.min(index, total) / total) * 100) : 0}%`}></i></div>
 
-      ${timerLeft !== null ? html`
-        <div class="timer ${timerRinging ? 'ringing' : ''}">
-          ${timerRinging ? `${timerLabel} \u2014 time's up` : formatClock(timerLeft)}
+      ${timers.length ? html`
+        <div class="timer ${timers[0].ringing ? 'ringing' : ''}">
+          ${timers[0].ringing ? `${timers[0].label} \u2014 time's up` : formatClock(timers[0].left)}
+          ${timers.length > 1 || !timers[0].ringing
+            ? html`<span class="timersub">${timers[0].label}${timers.length > 1
+                ? ` \u00b7 ${timers.length - 1} more` : ''}</span>` : null}
         </div>` : null}
 
       <div class="cook-main">
@@ -1509,7 +1568,7 @@ function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeSt
 
       ${!finished && secs ? html`
         <div class="cook-tools cook-timerbtn">
-          <button onClick=${() => actions.startTimer(secs, durationLabel(secs))}>
+          <button onClick=${() => actions.startTimer(secs, index)}>
             \u23f1 Start ${durationLabel(secs)}
           </button>
         </div>` : null}
@@ -1530,7 +1589,8 @@ function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeSt
 
 function Edit({ editing, isNew }) {
   const [d, setD] = useState(editing);
-  useEffect(() => setD(editing), [editing.id]);
+  const [confirmDel, setConfirmDel] = useState(false);
+  useEffect(() => { setD(editing); setConfirmDel(false); }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
   const preview = d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean);
   return html`
@@ -1567,7 +1627,11 @@ function Edit({ editing, isNew }) {
       <div class="row" style="margin-top:1.1rem">
         <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
         <button onClick=${actions.cancel}>Cancel</button>
-        ${!isNew ? html`<button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Delete</button>` : null}
+        ${!isNew ? (confirmDel
+          ? html`
+            <button onClick=${() => setConfirmDel(false)}>Keep it</button>
+            <button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Yes, delete</button>`
+          : html`<button class="danger" onClick=${() => setConfirmDel(true)}>Delete</button>`) : null}
       </div>
     </div>`;
 }
@@ -1722,14 +1786,20 @@ function App() {
   if (cooking) {
     return html`<${Cook} recipe=${recipeFor(s.viewing)} index=${s.cookIndex} scale=${s.scale}
       servings=${s.servings} baseServings=${s.baseServings}
-      drawerOpen=${s.drawerOpen} wakeState=${s.wakeState} timerLeft=${s.timerLeft}
-      timerLabel=${s.timerLabel} timerRinging=${s.timerRinging}
+      drawerOpen=${s.drawerOpen} wakeState=${s.wakeState} timers=${s.timers}
       pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />
-      ${s.toast ? html`<div class="toast" style="z-index:60">${s.toast}</div>` : null}`;
+      ${s.toast ? html`<div class="toast" style="z-index:60">
+        ${s.toast}
+        ${s.toastAction ? html`<button class="toastbtn" onClick=${() => {
+          clearTimeout(toastTimer);
+          store.set({ toast: null, toastAction: null });
+          s.toastAction.fn();
+        }}>${s.toastAction.label}</button>` : null}
+      </div>` : null}`;
   }
   return html`
-    <${Header} status=${s.status} screen=${s.screen} timerLeft=${s.timerLeft}
-      timerRinging=${s.timerRinging} updateReady=${s.updateReady} />
+    <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
+      updateReady=${s.updateReady} />
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
@@ -1742,7 +1812,14 @@ function App() {
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
         identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady}
         visionModel=${s.visionModel} authSecret=${s.authSecret} />` : null}
-    ${s.toast ? html`<div class="toast">${s.toast}</div>` : null}`;
+    ${s.toast ? html`<div class="toast">
+        ${s.toast}
+        ${s.toastAction ? html`<button class="toastbtn" onClick=${() => {
+          clearTimeout(toastTimer);
+          store.set({ toast: null, toastAction: null });
+          s.toastAction.fn();
+        }}>${s.toastAction.label}</button>` : null}
+      </div>` : null}`;
 }
 
 render(html`<${App} />`, document.getElementById('app'));

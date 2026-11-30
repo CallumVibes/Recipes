@@ -49,9 +49,12 @@ export function mergeReg(a, b) {
  * That is the deliberate trade — element-wise would need a sequence CRDT, and
  * in a household the realistic conflict is "two people opened the same recipe",
  * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
-export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'deleted'];
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'favourite', 'deleted'];
 const EMPTY_REG = { v: '', t: 0, c: '' };
-const MISSING = { ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' }, deleted: { v: false, t: 0, c: '' } };
+const MISSING = {
+  ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' },
+  favourite: { v: false, t: 0, c: '' }, deleted: { v: false, t: 0, c: '' },
+};
 const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
 
 export function newRecipe(c, f = {}, rng) {
@@ -64,6 +67,7 @@ export function newRecipe(c, f = {}, rng) {
     notes: reg(f.notes || '', c),
     ingredients: reg(f.ingredients || [], c),
     steps: reg(f.steps || [], c),
+    favourite: reg(f.favourite || false, c),
     deleted: reg(false, c),
   };
 }
@@ -86,6 +90,7 @@ export function setFields(r, c, patch) {
 }
 export const markDeleted = (r, c) => setFields(r, c, { deleted: true });
 export const restore = (r, c) => setFields(r, c, { deleted: false });
+export const setFavourite = (r, c, on) => setFields(r, c, { favourite: !!on });
 
 /* --- the box (a local map of recipes; never published as one document) ---- */
 export function mergeBox(a, b) {
@@ -101,6 +106,10 @@ export function visibleRecipes(box) {
   return Object.values(box)
     .filter((r) => !field(r, 'deleted').v)
     .sort((x, y) => {
+      // Favourites first: in a box of two hundred, the dozen you actually
+      // cook should not be scattered through the alphabet.
+      const f = (field(y, 'favourite').v ? 1 : 0) - (field(x, 'favourite').v ? 1 : 0);
+      if (f) return f;
       const t = field(x, 'title').v.localeCompare(field(y, 'title').v);
       return t || x.born - y.born;
     });
