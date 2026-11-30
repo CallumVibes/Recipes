@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor,
+  parseServings, servingsFactor, filterRecipes,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -236,6 +236,45 @@ section('a multiplier in front of the name');
   ok('a name that merely starts with x is left alone',
     p('1 xanthan gum sachet').n === 'xanthan gum sachet');
   ok('an x on its own is not stripped', p('1 x').n === 'x');
+}
+
+section('searching the box');
+{
+  const mk = (title, tags, ings) => ({
+    id: title, born: 1,
+    title: { v: title, t: 1, c: 'a' },
+    tags: { v: tags, t: 1, c: 'a' },
+    ingredients: { v: ings.map((n) => ({ q: '', u: '', n })), t: 1, c: 'a' },
+  });
+  const box = [
+    mk('Spicy soup with red lentils', 'batch, freezer', ['red lentils', 'cumin']),
+    mk('Flapjacks', 'baking', ['oats', 'golden syrup']),
+    mk('Dal', 'curry', ['red lentils', 'garlic']),
+  ];
+  const names = (q) => filterRecipes(box, q).map((r) => r.title.v);
+
+  ok('an empty query changes nothing', filterRecipes(box, '') === box);
+  ok('so does whitespace', filterRecipes(box, '   ') === box);
+  ok('and null', filterRecipes(box, null) === box);
+
+  ok('matches a title', names('flapjack').join() === 'Flapjacks');
+  ok('case does not matter', names('FLAPJACK').join() === 'Flapjacks');
+  ok('matches a tag', names('freezer').join() === 'Spicy soup with red lentils');
+  ok('matches an ingredient', names('garlic').join() === 'Dal');
+
+  ok('every word must match, not just one',
+    names('lentil soup').join() === 'Spicy soup with red lentils', names('lentil soup').join());
+  ok('words can match different fields',
+    names('dal garlic').join() === 'Dal', names('dal garlic').join());
+  ok('word order does not matter', names('soup lentil').join() === names('lentil soup').join());
+  ok('no match is empty, not everything', names('pheasant').length === 0);
+
+  // The method is deliberately not searched.
+  const withSteps = [{ ...mk('Toast', '', ['bread']), steps: { v: ['Stir well'], t: 1, c: 'a' } }];
+  ok('the method is not searched', filterRecipes(withSteps, 'stir').length === 0);
+
+  // A recipe mid-import can be missing fields entirely.
+  ok('a bare recipe does not throw', filterRecipes([{ id: 'x', born: 1 }], 'anything').length === 0);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

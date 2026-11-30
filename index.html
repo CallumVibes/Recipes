@@ -57,7 +57,13 @@
   .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
 
   .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.75rem .9rem; margin:.5rem 0; }
+  .searchbar { position:relative; margin:0 0 .7rem; }
+  .searchbar input { width:100%; padding-right:2.6rem; }
+  .clearq { position:absolute; right:.35rem; top:50%; transform:translateY(-50%);
+            border:0; background:transparent; font-size:1.4rem; line-height:1;
+            min-width:2.2rem; min-height:2.2rem; color:var(--faint); cursor:pointer; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
+  .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
   .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
   .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
@@ -207,7 +213,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.1';</script>
+<script>window.__BUILD = '2026-11-30.2';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -275,7 +281,7 @@
 
 <script type="module">
 import { h, render } from 'https://esm.sh/preact@10.23.1';
-import { useState, useEffect, useRef } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
+import { useState, useEffect, useRef, useMemo } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
 import htm from 'https://esm.sh/htm@3.1.1';
 import { SimplePool } from 'https://esm.sh/nostr-tools@2.10.4/pool';
 import { finalizeEvent, getPublicKey, generateSecretKey } from 'https://esm.sh/nostr-tools@2.10.4/pure';
@@ -285,7 +291,7 @@ import { sha256 } from 'https://esm.sh/@noble/hashes@1.4.0/sha256';
 import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashes@1.4.0/utils';
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
-  setFields, markDeleted, visibleRecipes, equal, isRecipePayload,
+  setFields, markDeleted, visibleRecipes, filterRecipes, equal, isRecipePayload,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel } from './cooking.js';
@@ -1294,21 +1300,64 @@ function Setup({ setupError }) {
     </div>`;
 }
 
+// Below this many recipes the box fits on a screen and a search field is
+// just something else to look at.
+const SEARCH_FROM = 8;
+
+/* Screens swap by state rather than by navigation, so the list unmounts when
+ * a recipe opens and comes back scrolled to the top. On a tablet holding a
+ * real box that means losing your place every time you look something up. */
+let listScroll = 0;
+
 function List({ recipes, status }) {
+  const [q, setQ] = useState('');
+
+  useEffect(() => {
+    if (listScroll) window.scrollTo(0, listScroll);
+    return () => { listScroll = window.scrollY; };
+  }, []);
+
+  /* The summary line costs a grouping pass per recipe, which is wasted work
+   * on every keystroke in the search field. Do it once per box instead. */
+  const rows = useMemo(() => recipes.map((r) => ({
+    r,
+    ingredients: (r.ingredients?.v || []).length,
+    steps: groupSteps(r.steps?.v || []).length,
+  })), [recipes]);
+
+  const searchable = recipes.length >= SEARCH_FROM;
+  const keep = searchable && q.trim() ? new Set(filterRecipes(recipes, q)) : null;
+  const visible = keep ? rows.filter((x) => keep.has(x.r)) : rows;
+
   return html`
     <div>
       ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
+      ${searchable ? html`
+        <div class="searchbar">
+          <input type="search" value=${q} placeholder="Search recipes" aria-label="Search recipes"
+            autocapitalize="off" autocomplete="off" onInput=${(e) => setQ(e.target.value)} />
+          ${q ? html`<button class="clearq" aria-label="Clear search"
+            onClick=${() => setQ('')}>×</button>` : null}
+        </div>` : null}
+
       ${recipes.length === 0
         ? html`<div class="empty">
             <p>No recipes yet.</p>
             <p class="hint">Add two or three, then open this on the tablet and watch them arrive.</p>
           </div>`
-        : html`<div class="auto-cols">${recipes.map((r) => html`
-            <div class="card rcard" key=${r.id} onClick=${() => actions.open(r.id)}>
+        : visible.length === 0
+          ? html`<div class="empty">
+              <p>Nothing matches “${q}”.</p>
+              <button onClick=${() => setQ('')}>Show all ${recipes.length}</button>
+            </div>`
+          : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps }) => html`
+            <div class="card rcard" key=${r.id} role="button" tabIndex="0"
+              onClick=${() => actions.open(r.id)}
+              onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); actions.open(r.id); } }}>
               <div class="grow">
                 <h3>${r.title?.v || '(untitled)'}</h3>
                 <div class="meta">
-                  ${(r.ingredients?.v || []).length} ingredients · ${groupSteps(r.steps?.v || []).length} steps
+                  ${ingredients} ingredients · ${steps} steps
                   ${r.servings?.v ? ` · serves ${r.servings.v}` : ''}
                   ${r.tags?.v ? ` · ${r.tags.v}` : ''}
                 </div>

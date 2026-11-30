@@ -106,6 +106,23 @@ export function visibleRecipes(box) {
     });
 }
 
+/* Search across the box. Matches every word of the query independently, so
+ * "lentil soup" finds "Spicy soup with red lentils", and looks at the things
+ * you would actually search by: the title, the tags, and the ingredient
+ * names. Not the method — searching "stir" should not return half the box. */
+export function filterRecipes(list, query) {
+  const words = String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((r) => {
+    const hay = [
+      field(r, 'title').v,
+      field(r, 'tags').v,
+      (field(r, 'ingredients').v || []).map((i) => (i && i.n) || '').join(' '),
+    ].join(' ').toLowerCase();
+    return words.every((w) => hay.includes(w));
+  });
+}
+
 /* --- structural equality -------------------------------------------------- */
 /* Key order independent, so a document that survived a JSON round trip on
  * another device compares equal to ours. Used to decide two things: whether a

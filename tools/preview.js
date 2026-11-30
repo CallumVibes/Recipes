@@ -48,7 +48,10 @@ const card = (title, sub) => `<div class="card rcard"><div class="grow">
   <h3>${title}</h3><div class="meta">${sub}</div></div><span style="color:var(--faint)">&rsaquo;</span></div>`;
 
 const SCREENS = {
-  list: app(header(false) + `<div class="auto-cols">
+  list: app(header(false) + `<div class="searchbar">
+    <input type="search" placeholder="Search recipes" value="lentil" />
+    <button class="clearq" aria-label="Clear search">&times;</button>
+  </div><div class="auto-cols">
     ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4 &middot; soup, vegan')}
     ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
     ${card('Pancakes', '6 ingredients &middot; 4 steps &middot; serves 2')}
