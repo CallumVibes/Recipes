@@ -64,10 +64,12 @@ const SCREENS = {
 
   view: app(header(true) + `
   <div class="card">
-    <img class="hero" src="${PIC}" alt="" />
-    <div class="titlerow">
-      <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
-      <button class="star on">&#9733;</button>
+    <div class="headrow">
+      <img class="hero" src="${PIC}" alt="" />
+      <div class="grow titlerow">
+        <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
+        <button class="star on">&#9733;</button>
+      </div>
     </div>
     <div class="picrow">
       <label class="filebtn">&#128247; Retake</label>

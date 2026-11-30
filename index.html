@@ -83,22 +83,25 @@
      and a ragged row of cards is harder to read than a cropped one. */
   .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
            object-fit:cover; background:var(--line); }
-  /* Once anything in the box has a picture, every card gets the picture
-     layout — a thumbnail beside a title is for finding a recipe you already
-     have in mind, and this view is for deciding. Cards without one keep the
-     same shape so the grid does not go ragged. */
-  .rcard.pic { display:block; padding:0; overflow:hidden; position:relative; }
-  .rcard.pic .shot { width:100%; height:9.5rem; object-fit:cover; display:block;
-                     background:var(--line); }
-  .rcard.pic .noshot { width:100%; height:9.5rem; display:block;
-      background:linear-gradient(135deg, var(--line) 0%, var(--edge) 100%); }
-  .rcard.pic .grow { padding:.7rem .85rem .85rem; }
-  .rcard.pic .star { position:absolute; top:.35rem; right:.35rem;
-                     background:#fffdf8cc; border-radius:.5rem; }
-  /* A picture should set the scene, not take the screen: on a short
-     landscape tablet a fixed 14rem is most of the page. */
-  .hero { width:100%; max-height:min(14rem, 30vh); object-fit:cover; border-radius:.7rem;
-          display:block; margin:0 0 .7rem; background:var(--line); }
+  /* Pictures are shown at about the size they are stored at.
+     A single Nostr event holds roughly 30 KB of image, which is a 480px
+     photograph of food — enough texture in one to use the whole budget. A
+     card the width of a phone is around 1000 device pixels, so filling it
+     meant upscaling that picture twofold and it looked like it. Displayed
+     small it is sharp, and the grid still reads as a board of photographs.
+     Cards without a picture keep the same shape so it does not go ragged. */
+  .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; }
+  .rcard.pic .shot, .rcard.pic .noshot {
+      width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
+  .rcard.pic .shot { object-fit:cover; background:var(--line); }
+  .rcard.pic .noshot { background:linear-gradient(135deg, var(--line) 0%, var(--edge) 100%); }
+  /* Beside the title rather than above it, for the same reason as the
+     cards: at 10rem the stored picture is shown at or below its own
+     resolution on a dense screen, so it stays sharp. */
+  .headrow { display:flex; gap:.9rem; align-items:flex-start; }
+  .hero { width:10rem; height:7.5rem; flex:none; object-fit:cover; border-radius:.7rem;
+          display:block; background:var(--line); }
+  @media (max-width:26rem) { .hero { width:7.5rem; height:5.6rem; } }
   .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
   .picrow .thumb { width:3.4rem; height:3.4rem; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
@@ -303,7 +306,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.16';</script>
+<script>window.__BUILD = '2026-11-30.17';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1714,15 +1717,17 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
   return html`
     <div class="card">
-      ${imageOf(recipe) ? html`<img class="hero" src=${imageOf(recipe)} alt="" />` : null}
-      <div class="titlerow">
+      <div class="headrow">
+        ${imageOf(recipe) ? html`<img class="hero" src=${imageOf(recipe)} alt="" />` : null}
+        <div class="grow titlerow">
         <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
         <button class="star ${recipe.favourite?.v ? 'on' : ''}"
           aria-label=${recipe.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
           aria-pressed=${!!recipe.favourite?.v}
           onClick=${() => actions.toggleFavourite(recipe.id)}>
           ${recipe.favourite?.v ? '★' : '☆'}
-        </button>
+          </button>
+        </div>
       </div>
 
       ${/* On the recipe rather than in the editor: the picture is of the
