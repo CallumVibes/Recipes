@@ -164,9 +164,18 @@ section('a recipe with a picture still fits in one event');
   ok('the biggest picture leaves room for the longest recipe',
     image + LONG_RECIPE <= plain, `${image} + ${LONG_RECIPE} > ${plain}`);
 
-  /* NIP-44 pads to a power of two, then base64 adds a third. The cap has to
-   * be set so the finished event clears the 65536 limit common on relays. */
-  const padded = 2 + Math.pow(2, Math.ceil(Math.log2(plain)));
+  /* NIP-44's padding, as specified — not "round up to a power of two", which
+   * is what this used to assume and is far more pessimistic than the real
+   * thing. The next power of two sets the chunk size, and the plaintext is
+   * padded up to a multiple of that chunk. Base64 then adds a third. The cap
+   * has to leave the finished event under the 65536 limit common on relays. */
+  const padTo = (n) => {
+    if (n <= 32) return 32;
+    const next = Math.pow(2, Math.floor(Math.log2(n - 1)) + 1);
+    const chunk = next <= 256 ? 32 : next / 8;
+    return chunk * (Math.floor((n - 1) / chunk) + 1);
+  };
+  const padded = 2 + padTo(plain);
   const onWire = Math.ceil((1 + 32 + padded + 32) / 3) * 4;
   ok('a full-size event clears the usual relay limit',
     onWire + 420 < 65536, `${onWire + 420} B on the wire`);
