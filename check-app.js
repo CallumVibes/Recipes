@@ -145,5 +145,33 @@ section('the back button is wired to the hardware key');
   ok('history is armed at boot', /armHistory/.test(body) && /boot\(\)\.then\(armHistory/.test(body));
 }
 
+section('a recipe with a picture still fits in one event');
+{
+  const num = (name) => {
+    const m = new RegExp(`const ${name} = (\\d+)`).exec(html);
+    return m ? Number(m[1]) : null;
+  };
+  const image = num('IMAGE_MAX_CHARS');
+  const plain = num('MAX_PLAINTEXT_BYTES');
+  const wire = num('MAX_WIRE_BYTES');
+  ok('all three budgets are declared', image && plain && wire, JSON.stringify({ image, plain, wire }));
+
+  /* A long recipe — twenty-five ingredients and twenty steps — is about
+   * eight kilobytes of JSON. One of those plus the largest picture the app
+   * will store has to stay inside the plaintext cap, or the two features
+   * are fine alone and break together. */
+  const LONG_RECIPE = 8000;
+  ok('the biggest picture leaves room for the longest recipe',
+    image + LONG_RECIPE <= plain, `${image} + ${LONG_RECIPE} > ${plain}`);
+
+  /* NIP-44 pads to a power of two, then base64 adds a third. The cap has to
+   * be set so the finished event clears the 65536 limit common on relays. */
+  const padded = 2 + Math.pow(2, Math.ceil(Math.log2(plain)));
+  const onWire = Math.ceil((1 + 32 + padded + 32) / 3) * 4;
+  ok('a full-size event clears the usual relay limit',
+    onWire + 420 < 65536, `${onWire + 420} B on the wire`);
+  ok('and the wire guard would catch it first', wire < 65536 - 420, String(wire));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

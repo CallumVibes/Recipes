@@ -291,7 +291,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.9';</script>
+<script>window.__BUILD = '2026-11-30.10';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -396,7 +396,17 @@ const html = htm.bind(h);
 const BUILD = window.__BUILD;   // set in the head, so the service worker URL carries it too
 const KIND = 30078;
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
-const MAX_PLAINTEXT_BYTES = 48000;        // same NIP-44 practical ceiling as Pantry
+/* Pantry uses 48000, which was fine while a recipe was three kilobytes of
+ * text. Pictures made a big event possible for the first time, and the cap
+ * is measured on the wrong thing: NIP-44 pads to a power of two and then
+ * base64s, so 48000 bytes of plaintext leaves the device as a ~64.5 KB
+ * event — over the 65536 limit a lot of relays actually run. It would be
+ * accepted locally, saved, marked clean, and silently dropped by the relay.
+ *
+ * So the plaintext budget comes down, and the finished payload is measured
+ * as well, since that is the number the relay judges. */
+const MAX_PLAINTEXT_BYTES = 32000;
+const MAX_WIRE_BYTES = 56000;             // headroom under the common 65536
 const PANTRY_NS = 'kitchenostr/v1';       // Pantry's d-tag namespace — kept, so one key serves both apps
 const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff later
 
@@ -464,7 +474,11 @@ function makeCipher(sk) {
       const j = JSON.stringify(payload);
       const bytes = new TextEncoder().encode(j).length;
       if (bytes > MAX_PLAINTEXT_BYTES) throw new Error(`too large (${bytes} B)`);
-      return { content: nip44v2.encrypt(j, ck), bytes };
+      const content = nip44v2.encrypt(j, ck);
+      if (content.length > MAX_WIRE_BYTES) {
+        throw new Error(`too large once encrypted (${content.length} B on the wire)`);
+      }
+      return { content, bytes };
     },
     decrypt(content) { return JSON.parse(nip44v2.decrypt(content, ck)); },
   };
@@ -1014,8 +1028,12 @@ async function downscaleImage(file, maxEdge = 1300, quality = 0.78) {
  * no more. 320px at q0.65 measures around 12 KB as a data URL for a real
  * photograph; the loop is there for the ones that do not compress — a busy,
  * noisy picture rather than a plate against a worktop. Stepping quality
- * down before size keeps the picture sharp and lets the artefacts go. */
-const IMAGE_MAX_CHARS = 24000;
+ * down before size keeps the picture sharp and lets the artefacts go.
+ *
+ * The budget has to leave room for a long recipe beside it: check-app.js
+ * fails the build if a picture plus a generous recipe could breach the
+ * plaintext cap. */
+const IMAGE_MAX_CHARS = 18000;
 const IMAGE_STEPS = [[320, 0.65], [320, 0.5], [256, 0.5], [200, 0.45]];
 
 async function recipeThumbnail(file) {
