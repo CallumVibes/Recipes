@@ -258,12 +258,17 @@ const UNIT_SET = new Set(UNITS);
 export function parseIngredientLine(line) {
   const s = normaliseFractions(line);
   if (!s) return null;
-  // leading quantity: "1 1/2", "3/4", "2.5", "2", or a range "2-3". Alternation
-  // order matters: mixed number and bare fraction must be tried before the plain
-  // integer, or "1 1/2 tsp salt" parses as a quantity of just 1.
-  const m = s.match(/^(\d+\s+\d+\/\d+|\d+\/\d+|\d+(?:\.\d+)?\s*(?:-|–|—|to)\s*\d+(?:\.\d+)?|\d+(?:\.\d+)?)\s*(.*)$/);
+  /* leading quantity: "1 1/2", "3/4", "2.5", "2", or a range "2-3" / "1 - 1 1/4".
+   * Order matters twice over. The range goes first, or "1 - 1 1/4 cups" stops
+   * at "1-1" and leaves "1/4 cups" stranded in the name. Mixed number and bare
+   * fraction come before the plain integer, or "1 1/2 tsp salt" parses as 1.
+   * "to" needs spaces around it so that "2 tortillas" is not read as a range. */
+  const NUM = String.raw`\d+(?:\s+\d+\/\d+|\/\d+|\.\d+)?`;
+  const SEP = String.raw`(?:\s*[-–—]\s*|\s+to\s+)`;
+  const m = s.match(new RegExp(
+    `^(${NUM}${SEP}${NUM}|\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?)\\s*(.*)$`));
   if (!m) return { q: '', u: '', n: s };
-  const q = m[1].replace(/\s*(?:-|\u2013|\u2014|to)\s*/, '-').replace(/\s+/g, ' ');
+  const q = m[1].replace(new RegExp(SEP), '-').replace(/\s+/g, ' ');
   let rest = m[2];
   // "1 x 400g tin chopped tomatoes" — the x is a multiplication sign, not the
   // start of the name, and it is how tins and packets are written on a UK

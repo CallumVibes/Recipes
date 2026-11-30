@@ -140,20 +140,48 @@ export function addIngredientToList(state, clientId, { name, qty } = {}) {
   return { state: addItem(state, clientId, { name: clean, qty: String(qty == null ? '' : qty).trim() }), outcome: 'added', name: clean };
 }
 
-/* Pantry capitalises its built-in vocabulary; ingredient names off a recipe
- * arrive lowercase mid-sentence ("plain flour"). Sentence-case them so the
- * list doesn't end up a mix of both. Anything already capitalised is left be. */
+/* A recipe line is written for a cook mid-recipe; a shopping list line is
+ * read while standing in a shop. "medium ripe banana (brown and spotty
+ * preferred)" is the first; "Medium ripe banana" is the second.
+ *
+ * Rules rather than the AI on purpose. This runs on a tap, in a kitchen, on
+ * wifi that drops — a round trip to the proxy would make a free instant
+ * action into a slow one that can fail, and the list is editable anyway. */
+
+// Trailing clauses that describe what to do with the thing, not what to buy.
+const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |well )*(?:'
+  + 'chopped|diced|sliced|minced|grated|melted|softened|peeled|rinsed|drained|divided'
+  + '|crushed|beaten|packed|cooked|uncooked|thawed|trimmed|halved|quartered|zested'
+  + '|juiced|shredded|cubed|torn|seeded|deseeded|stemmed|pitted|washed|scrubbed|warmed'
+  + '|at room temperature|room temperature|to taste|to serve|for serving|for garnish'
+  + '|optional|plus more\\b.*|or more\\b.*|cut into\\b.*|preferably\\b.*|if needed\\b.*'
+  + '|if using\\b.*|about\\b.*|such as\\b.*)\\s*$', 'i');
+
 export function tidyName(name) {
-  const s = String(name == null ? '' : name).trim().replace(/\s+/g, ' ');
+  let s = String(name == null ? '' : name);
+
+  // "(we recommend Grade A)", "[optional]" — an aside to the cook.
+  s = s.replace(/\s*\([^()]*\)/g, ' ').replace(/\s*\[[^\]]*\]/g, ' ');
+  // An unclosed bracket means the aside ran to the end of the line.
+  s = s.replace(/\s*[([].*$/, '');
+  // Footnote markers: "gluten-free oat flour*".
+  s = s.replace(/[*\u2020\u2021\u00b9\u00b2\u00b3]+/g, '');
+  s = s.replace(/\s+/g, ' ').trim();
+
+  /* Drop trailing preparation, one clause at a time, and only when the clause
+   * says what to do with it. A blunt split on the first comma would turn
+   * "olive, avocado, or melted coconut oil" into "olive", which is not a
+   * thing you can buy. */
+  let parts = s.split(',').map((x) => x.trim()).filter(Boolean);
+  while (parts.length > 1 && PREP.test(parts[parts.length - 1])) parts.pop();
+  s = parts.join(', ');
+
+  // A lone trailing clause is all there was, so keep it rather than return ''.
+  s = s.replace(/[\s,;:.\u2013\u2014-]+$/, '').replace(/^[\s,;:]+/, '');
   if (!s) return '';
-  // Drop trailing preparation notes — "onions, finely sliced" is "onions" on a
-  // shopping list. Take the first segment that has anything in it, so a
-  // leading comma does not win.
-  const head = s.split(',').map((x) => x.trim()).find(Boolean) || '';
-  if (!head) return '';
-  if (/[A-Z]/.test(head[0])) return head;
-  return head[0].toUpperCase() + head.slice(1);
+  return /[A-Z]/.test(s[0]) ? s : s[0].toUpperCase() + s.slice(1);
 }
+
 
 export {
   EMPTY_STATE, TOMBSTONE_TTL_MS, mergeList, mergeItem, mergeReg, addItem, setFields,

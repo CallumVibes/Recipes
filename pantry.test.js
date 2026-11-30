@@ -175,5 +175,43 @@ section('clock safety across two apps');
   ok('a new item added against a skewed list survives', names(pantry.mergeList(future, added.state)).includes('Yeast'));
 }
 
+section('an ingredient line becomes a shopping list line');
+{
+  const is = (from, to) => ok(`${JSON.stringify(from)} \u2192 ${JSON.stringify(to)}`,
+    ours.tidyName(from) === to, JSON.stringify(ours.tidyName(from)));
+
+  // Asides to the cook, which is what sent "(brown and spotty preferred)"
+  // to the shop.
+  is('medium ripe banana (brown and spotty preferred)', 'Medium ripe banana');
+  is('maple syrup (we recommend Grade A)', 'Maple syrup');
+  is('rice [or quinoa]', 'Rice');
+  is('chicken stock (or vegetable', 'Chicken stock');
+  is('gluten-free oat flour* (we recommend grinding from rolled oats)', 'Gluten-free oat flour');
+
+  // Trailing preparation is an instruction, not a thing to buy.
+  is('onion, finely diced', 'Onion');
+  is('butter, melted', 'Butter');
+  is('parsley, chopped, to serve', 'Parsley');
+  is('sea salt and black pepper, to taste', 'Sea salt and black pepper');
+  is('rice, cut into whatever', 'Rice');
+
+  // But a comma is not on its own a reason to throw away the rest of the
+  // line: these are all one thing, and "Olive" is not a thing you can buy.
+  is('olive, avocado, or melted coconut oil', 'Olive, avocado, or melted coconut oil');
+  is('coriander, stalks and leaves separated', 'Coriander, stalks and leaves separated');
+
+  // The ordinary cases still behave.
+  is('plain flour', 'Plain flour');
+  is('Smoked paprika', 'Smoked paprika');
+  is('  spring   onions ', 'Spring onions');
+  is('', '');
+  ok('null does not throw', ours.tidyName(null) === '' && ours.tidyName(undefined) === '');
+
+  // A line that is nothing but a prep word is all we were given, so it is
+  // better on the list than nothing at all.
+  is('chopped', 'Chopped');
+  is('(entirely parenthetical)', '');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
