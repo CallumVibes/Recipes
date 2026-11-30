@@ -118,6 +118,21 @@
           display:block; background:var(--line); }
   @media (max-width:26rem) { .hero { width:7.5rem; height:5.6rem; } }
   .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
+  .editor label .hint { font-weight:400; }
+  .startrow { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; flex-wrap:wrap; }
+  /* Save follows the page rather than sitting under the fold: the two long
+     boxes used to push it past the bottom of a phone, and nothing on this
+     form is saved until it is pressed. */
+  .editbar { position:sticky; bottom:0; z-index:5; display:flex; gap:.5rem;
+             margin:1.1rem -1rem 0; padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));
+             background:var(--card); border-top:1px solid var(--line); }
+  /* On a short landscape screen a permanent bar costs more height than the
+     scroll it saves, and the two boxes sit side by side there anyway, so
+     Save is never far. */
+  @media (max-height:520px) { .editbar { position:static; } }
+  .dangerzone { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
+                margin-top:1.6rem; padding-top:.9rem; border-top:1px solid var(--line); }
+  button.ghost.danger { color:var(--bad); }
   .picrow .thumb { width:3.4rem; height:3.4rem; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
   .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
@@ -321,7 +336,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.29';</script>
+<script>window.__BUILD = '2026-11-30.30';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2179,35 +2194,28 @@ function Edit({ editing, isNew }) {
   };
   const dropPic = () => { setPic(''); pendingPicture = { id: d.id, dataUrl: '' }; };
   const preview = d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean);
+  const scalable = preview.filter((i) => scaleQty(i.q, 2) !== i.q).length;
   return html`
-    <div class="card">
+    <div class="card editor">
       ${isNew ? html`
-        <button class="grow" style="width:100%" onClick=${actions.openImport}>
-          Import a recipe
-        </button>
-        <p class="hint" style="text-align:center;margin:.5rem 0 .2rem">or write it out below</p>
+        <div class="startrow">
+          <button class="primary grow" onClick=${actions.openImport}>Import from a link or photo</button>
+          <span class="hint">or write it out</span>
+        </div>
       ` : null}
+
       <label>Title</label>
       <input value=${d.title} onInput=${set('title')} placeholder="Tomato and red lentil soup" />
+
       <div class="row">
-        <div class="grow"><label>Serves</label><input value=${d.servings} onInput=${set('servings')} placeholder="4" /></div>
-        <div class="grow"><label>Tags</label><input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
+        <div class="grow"><label>Serves</label>
+          <input value=${d.servings} onInput=${set('servings')} placeholder="4" /></div>
+        <div class="grow"><label>Tags</label>
+          <input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
       </div>
-      <div class="auto-cols" style="margin-top:.2rem">
-        <div>
-          <label>Ingredients — one per line</label>
-          <textarea rows="9" value=${d.ingredients} onInput=${set('ingredients')}
-            placeholder=${'2 tbsp olive oil\n1 onion, diced\n200g red lentils\n1 tin chopped tomatoes'}></textarea>
-          <p class="hint">
-            Parsed: ${preview.length} ingredients, ${preview.filter((i) => scaleQty(i.q, 2) !== i.q).length} with a scalable quantity.
-          </p>
-        </div>
-        <div>
-          <label>Steps — one per line</label>
-          <textarea rows="9" value=${d.steps} onInput=${set('steps')}
-            placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
-        </div>
-      </div>
+
+      ${/* Near the top, where it is a quick decision, rather than buried
+           under the two long boxes. */''}
       <label>Picture</label>
       <div class="picrow">
         ${shown ? html`<img class="thumb" src=${shown} alt="" />` : null}
@@ -2216,21 +2224,48 @@ function Edit({ editing, isNew }) {
         <label class="filebtn">${shown ? 'Choose another' : 'Choose an image'}
           <input type="file" accept="image/*" onChange=${pickPic} /></label>
         ${shown ? html`<button class="ghost" onClick=${dropPic}>Remove</button>` : null}
-        ${picBusy ? html`<span class="hint">Resizing\u2026</span>` : null}
+        ${picBusy ? html`<span class="hint">Resizing…</span>` : null}
       </div>
-      ${pic !== null ? html`<p class="hint">Saved with the recipe.</p>` : null}
+
+      <div class="auto-cols" style="margin-top:.9rem">
+        <div>
+          <label>Ingredients <span class="hint">one per line</span></label>
+          <textarea rows="6" value=${d.ingredients} onInput=${set('ingredients')}
+            placeholder=${'2 tbsp olive oil\n1 onion, diced\n200g red lentils'}></textarea>
+          ${preview.length ? html`<p class="hint">
+            ${preview.length} ingredient${preview.length === 1 ? '' : 's'}${scalable
+              ? ` · ${scalable} scale${scalable === 1 ? 's' : ''} with the servings`
+              : ' · none scale with the servings'}${scalable && scalable < preview.length
+              ? ', the rest stay as written' : ''}
+          </p>` : null}
+        </div>
+        <div>
+          <label>Method <span class="hint">one step per line</span></label>
+          <textarea rows="6" value=${d.steps} onInput=${set('steps')}
+            placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
+        </div>
+      </div>
 
       <label>Notes</label>
       <textarea rows="2" value=${d.notes} onInput=${set('notes')} placeholder="Freezes well."></textarea>
-      <div class="row" style="margin-top:1.1rem">
+
+      ${/* Sticky, because the two long boxes used to push Save off the
+           bottom of a phone and nothing is saved until it is pressed. */''}
+      <div class="editbar">
         <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
         <button onClick=${actions.cancel}>Cancel</button>
-        ${!isNew ? (confirmDel
-          ? html`
-            <button onClick=${() => setConfirmDel(false)}>Keep it</button>
-            <button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Yes, delete</button>`
-          : html`<button class="danger" onClick=${() => setConfirmDel(true)}>Delete</button>`) : null}
       </div>
+
+      ${/* Well away from Save, which it used to sit beside. */''}
+      ${!isNew ? html`
+        <div class="dangerzone">
+          ${confirmDel
+            ? html`
+              <span class="hint grow">Delete this recipe?</span>
+              <button onClick=${() => setConfirmDel(false)}>Keep it</button>
+              <button class="danger" onClick=${() => actions.deleteDraft(d.id)}>Yes, delete</button>`
+            : html`<button class="ghost danger" onClick=${() => setConfirmDel(true)}>Delete this recipe</button>`}
+        </div>` : null}
     </div>`;
 }
 

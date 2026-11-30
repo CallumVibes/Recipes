@@ -98,24 +98,34 @@ const SCREENS = {
     <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
   </div>`),
 
-  edit: app(header(true) + `<div class="card">
-    <label>Title</label><input value="Tomato and red lentil soup">
-    <div class="row"><div class="grow"><label>Serves</label><input value="4"></div>
-      <div class="grow"><label>Tags</label><input value="soup, vegan, batch"></div></div>
-    <div class="auto-cols" style="margin-top:.2rem">
-      <div><label>Ingredients &mdash; one per line</label>
-        <textarea rows="9">${INGS.map(([q, n]) => `${q} ${n}`.trim()).join('\n')}</textarea>
-        <p class="hint">Parsed: 10 ingredients, 8 with a scalable quantity.</p></div>
-      <div><label>Steps &mdash; one per line</label><textarea rows="9">${STEPS.join('\n')}</textarea></div>
+  edit: app(header(true) + `<div class="card editor">
+    <div class="startrow"><button class="primary grow">Import from a link or photo</button>
+      <span class="hint">or write it out</span></div>
+    <label>Title</label><input value="Tomato and red lentil soup" />
+    <div class="row">
+      <div class="grow"><label>Serves</label><input value="4" /></div>
+      <div class="grow"><label>Tags</label><input value="soup, batch" /></div>
     </div>
     <label>Picture</label>
     <div class="picrow"><img class="thumb" src="${PIC}" alt="" />
       <label class="filebtn">&#128247; Retake</label>
       <label class="filebtn">Choose another</label>
       <button class="ghost">Remove</button></div>
+    <div class="auto-cols" style="margin-top:.9rem">
+      <div><label>Ingredients <span class="hint">one per line</span></label>
+        <textarea rows="6">2 tbsp olive oil
+1 onion, diced
+200g red lentils
+1 tin chopped tomatoes</textarea>
+        <p class="hint">4 ingredients &middot; 3 scale with the servings, the rest stay as written</p></div>
+      <div><label>Method <span class="hint">one step per line</span></label>
+        <textarea rows="6">Heat the oil and soften the onion.
+Add the lentils and tomatoes.
+Simmer 25 minutes.</textarea></div>
+    </div>
     <label>Notes</label><textarea rows="2">Freezes well.</textarea>
-    <div class="row" style="margin-top:1.1rem"><button class="primary grow">Save</button>
-      <button>Cancel</button><button class="danger">Delete</button></div>
+    <div class="editbar"><button class="primary grow">Save</button><button>Cancel</button></div>
+    <div class="dangerzone"><button class="ghost danger">Delete this recipe</button></div>
   </div>`),
 
   import: app(header(true) + `<div class="narrow">
