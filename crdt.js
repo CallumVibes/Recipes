@@ -49,10 +49,11 @@ export function mergeReg(a, b) {
  * That is the deliberate trade — element-wise would need a sequence CRDT, and
  * in a household the realistic conflict is "two people opened the same recipe",
  * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
-export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'favourite', 'deleted'];
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'deleted'];
 const EMPTY_REG = { v: '', t: 0, c: '' };
 const MISSING = {
   ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' },
+  image: { v: '', t: 0, c: '' },
   favourite: { v: false, t: 0, c: '' }, deleted: { v: false, t: 0, c: '' },
 };
 const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
@@ -67,6 +68,7 @@ export function newRecipe(c, f = {}, rng) {
     notes: reg(f.notes || '', c),
     ingredients: reg(f.ingredients || [], c),
     steps: reg(f.steps || [], c),
+    image: reg(f.image || '', c),
     favourite: reg(f.favourite || false, c),
     deleted: reg(false, c),
   };
@@ -129,6 +131,21 @@ export function visibleRecipes(box) {
  * Entries that are not objects are dropped: nothing this app writes produces
  * one. Missing parts of a real entry are filled in rather than dropped,
  * because an ingredient with a name and no unit is still worth showing. */
+/* The picture is stored in the recipe itself, as a data URL, and is read
+ * straight into an <img src>. That makes this the one field where a document
+ * arriving from a relay could point the app at somewhere else: an http URL
+ * would fetch from a third party and hand them an IP every time the list
+ * renders, which is exactly the property the rest of the app is built to
+ * avoid. Only an inline image is ever returned — no http, no blob, no
+ * javascript:, no svg (which can carry script of its own). */
+const IMAGE_PREFIX = /^data:image\/(?:jpeg|png|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+
+export function imageOf(recipe) {
+  const v = recipe && recipe.image && recipe.image.v;
+  if (typeof v !== 'string' || !v) return '';
+  return IMAGE_PREFIX.test(v) ? v : '';
+}
+
 export function ingredientsOf(recipe) {
   const raw = recipe && recipe.ingredients && recipe.ingredients.v;
   if (!Array.isArray(raw)) return [];
@@ -192,6 +209,7 @@ export function isRecipePayload(p) {
   }
   if (r.ingredients && !Array.isArray(r.ingredients.v)) return false;
   if (r.steps && !Array.isArray(r.steps.v)) return false;
+  if (r.image && typeof r.image.v !== 'string') return false;
   return true;
 }
 

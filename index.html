@@ -69,6 +69,26 @@
   .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
   .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
   .titlerow h2 { flex:1; }
+  /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
+     and a ragged row of cards is harder to read than a cropped one. */
+  .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
+           object-fit:cover; background:var(--line); }
+  /* Once anything in the box has a picture, every card gets the picture
+     layout — a thumbnail beside a title is for finding a recipe you already
+     have in mind, and this view is for deciding. Cards without one keep the
+     same shape so the grid does not go ragged. */
+  .rcard.pic { display:block; padding:0; overflow:hidden; position:relative; }
+  .rcard.pic .shot { width:100%; height:9.5rem; object-fit:cover; display:block;
+                     background:var(--line); }
+  .rcard.pic .noshot { width:100%; height:9.5rem; display:block;
+      background:linear-gradient(135deg, var(--line) 0%, var(--edge) 100%); }
+  .rcard.pic .grow { padding:.7rem .85rem .85rem; }
+  .rcard.pic .star { position:absolute; top:.35rem; right:.35rem;
+                     background:#fffdf8cc; border-radius:.5rem; }
+  .hero { width:100%; max-height:14rem; object-fit:cover; border-radius:.7rem;
+          display:block; margin:0 0 .7rem; background:var(--line); }
+  .picrow { display:flex; align-items:center; gap:.7rem; }
+  .picrow .thumb { width:3.4rem; height:3.4rem; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
   .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
   .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
@@ -239,7 +259,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.5';</script>
+<script>window.__BUILD = '2026-11-30.6';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -318,7 +338,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashe
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
-  ingredientsOf, stepsOf,
+  ingredientsOf, stepsOf, imageOf,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
@@ -955,6 +975,25 @@ async function downscaleImage(file, maxEdge = 1300, quality = 0.78) {
   return { dataUrl: canvas.toDataURL('image/jpeg', quality), w, h };
 }
 
+/* A recipe event has 48 KB of plaintext to play with and the recipe itself
+ * uses two or three of them, so the picture gets a fifth of the budget and
+ * no more. 320px at q0.65 measures around 12 KB as a data URL for a real
+ * photograph; the loop is there for the ones that do not compress — a busy,
+ * noisy picture rather than a plate against a worktop. Stepping quality
+ * down before size keeps the picture sharp and lets the artefacts go. */
+const IMAGE_MAX_CHARS = 24000;
+const IMAGE_STEPS = [[320, 0.65], [320, 0.5], [256, 0.5], [200, 0.45]];
+
+async function recipeThumbnail(file) {
+  let last = '';
+  for (const [edge, q] of IMAGE_STEPS) {
+    const { dataUrl } = await downscaleImage(file, edge, q);
+    last = dataUrl;
+    if (dataUrl.length <= IMAGE_MAX_CHARS) return dataUrl;
+  }
+  return last.length <= IMAGE_MAX_CHARS * 1.5 ? last : '';
+}
+
 let toastTimer = null;
 function showToast(msg, action = null) {
   clearTimeout(toastTimer);
@@ -1126,6 +1165,23 @@ const actions = {
     sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
+  },
+  setRecipeImage: async (id, file) => {
+    if (!file) return;
+    try {
+      const dataUrl = await recipeThumbnail(file);
+      if (!dataUrl) { showToast('That picture would not compress small enough'); return; }
+      sync.mutate(id, (r, c) => (r ? setFields(r, c, { image: dataUrl }) : r));
+      pushLog(`picture set on ${id} (${Math.round(dataUrl.length / 1024)} KB)`);
+      showToast('Picture added');
+    } catch (e) {
+      showToast('Could not read that picture');
+      pushLog(`picture failed: ${e}`);
+    }
+  },
+  clearRecipeImage: (id) => {
+    sync.mutate(id, (r, c) => (r ? setFields(r, c, { image: '' }) : r));
+    showToast('Picture removed');
   },
   toggleFavourite: (id) => {
     const cur = sync.box[id];
@@ -1385,6 +1441,7 @@ function List({ recipes, status }) {
     steps: groupSteps(stepsOf(r)).length,
   })), [recipes]);
 
+  const anyPictures = rows.some((x) => imageOf(x.r));
   const searchable = recipes.length >= SEARCH_FROM;
   const keep = searchable && q.trim() ? new Set(filterRecipes(recipes, q)) : null;
   const visible = keep ? rows.filter((x) => keep.has(x.r)) : rows;
@@ -1411,9 +1468,14 @@ function List({ recipes, status }) {
               <button onClick=${() => setQ('')}>Show all ${recipes.length}</button>
             </div>`
           : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps }) => html`
-            <div class="card rcard" key=${r.id} role="button" tabIndex="0"
+            <div class="card rcard ${anyPictures ? 'pic' : ''}" key=${r.id} role="button" tabIndex="0"
               onClick=${() => actions.open(r.id)}
               onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); actions.open(r.id); } }}>
+              ${anyPictures
+                ? (imageOf(r)
+                    ? html`<img class="shot" src=${imageOf(r)} alt="" loading="lazy" />`
+                    : html`<span class="noshot"></span>`)
+                : null}
               <div class="grow">
                 <h3>${r.title?.v || '(untitled)'}</h3>
                 <div class="meta">
@@ -1440,6 +1502,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
   return html`
     <div class="card">
+      ${imageOf(recipe) ? html`<img class="hero" src=${imageOf(recipe)} alt="" />` : null}
       <div class="titlerow">
         <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
         <button class="star ${recipe.favourite?.v ? 'on' : ''}"
@@ -1448,6 +1511,18 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
           onClick=${() => actions.toggleFavourite(recipe.id)}>
           ${recipe.favourite?.v ? '★' : '☆'}
         </button>
+      </div>
+
+      ${/* On the recipe rather than in the editor: the picture is of the
+          dinner you just made, and writing it straight through means it is
+          on the other devices before the plates are cleared. */''}
+      <div class="picrow" style="margin:.5rem 0 .2rem">
+        <label class="filebtn">${imageOf(recipe) ? 'Replace picture' : '\u{1F4F7} Add a picture'}
+          <input type="file" accept="image/*" capture="environment"
+            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.setRecipeImage(recipe.id, f); }} /></label>
+        ${imageOf(recipe)
+          ? html`<button class="ghost" onClick=${() => actions.clearRecipeImage(recipe.id)}>Remove</button>`
+          : html`<span class="hint">Everyone on the key sees it</span>`}
       </div>
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`

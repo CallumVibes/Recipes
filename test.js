@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf,
+  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -358,6 +358,46 @@ section('reading ingredients and steps off a document you did not write');
   ok('and drop anything that would render as [object Object]',
     stepsOf(st(['Stir', { text: 'Wait' }, null, 5])).join() === 'Stir');
   ok('steps that are not an array give nothing', stepsOf(st('Stir')).length === 0 && stepsOf({}).length === 0);
+}
+
+section('the recipe picture');
+{
+  const c = 'dev1';
+  const PIC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+  const wrap = (v) => ({ image: { v, t: 1, c: 'a' } });
+
+  let r = newRecipe(c, { title: 'Dal' });
+  ok('a new recipe has no picture', r.image.v === '' && imageOf(r) === '');
+
+  const withPic = setFields(r, c, { image: PIC });
+  ok('one can be set', imageOf(withPic) === PIC);
+  ok('and cleared', imageOf(setFields(withPic, c, { image: '' })) === '');
+  ok('it merges like any other field', imageOf(mergeRecipe(r, withPic)) === PIC);
+
+  // A document from before the field existed.
+  const old = { ...r }; delete old.image;
+  ok('an older document still merges', imageOf(mergeRecipe(old, withPic)) === PIC);
+  ok('and still validates', isRecipePayload({ v: 1, k: 'recipe', r: old }));
+
+  /* The picture is the one field read straight into an <img src>, so a
+   * document from a relay must not be able to point the app elsewhere. */
+  ok('an http url is refused', imageOf(wrap('https://tracker.example/pixel.png')) === '');
+  ok('so is a protocol-relative one', imageOf(wrap('//tracker.example/p.png')) === '');
+  ok('a javascript: url is refused', imageOf(wrap('javascript:alert(1)')) === '');
+  ok('a blob url is refused', imageOf(wrap('blob:https://x/abc')) === '');
+  ok('an svg data url is refused, since svg can carry script',
+    imageOf(wrap('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')) === '');
+  ok('a non-image data url is refused', imageOf(wrap('data:text/html;base64,PGI+')) === '');
+  ok('whitespace smuggled in front is refused', imageOf(wrap(' data:image/png;base64,iVBOR')) === '');
+  ok('a second url appended is refused',
+    imageOf(wrap('data:image/png;base64,iVBOR" onerror="alert(1)')) === '');
+  ok('png and webp are allowed', imageOf(wrap('data:image/png;base64,iVBORw0KGgo=')) !== ''
+    && imageOf(wrap('data:image/webp;base64,UklGRg==')) !== '');
+
+  ok('a picture that is not a string is ignored', imageOf(wrap(42)) === '' && imageOf(wrap(null)) === '');
+  ok('a payload whose picture is not a string is rejected',
+    !isRecipePayload({ v: 1, k: 'recipe', r: { ...r, image: { v: 42, t: 1, c: 'a' } } }));
+  ok('a recipe with no image field at all reads as none', imageOf({}) === '' && imageOf(null) === '');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
