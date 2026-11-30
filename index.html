@@ -47,8 +47,13 @@
 
   header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
     background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
-  header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em; flex:1; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
+               border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
+  .statusbtn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .statusword { font-size:.78rem; }
   .dot.on { background:var(--good); } .dot.pending { background:var(--warn); } .dot.off { background:var(--bad); }
 
   button { font:inherit; font-size:1rem; border:1px solid var(--edge); background:var(--card); color:var(--ink);
@@ -144,7 +149,7 @@
      only thing on screen. (It said var(--bg) once, which is not a variable
      this app has — so it resolved to nothing and the gate floated over the
      list instead of covering it.) */
-  .h1btn { display:flex; align-items:center; gap:.3rem; background:none; border:0;
+  .h1btn { flex:1; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
            padding:0; cursor:pointer; color:inherit; font:inherit; }
   .h1btn .caret { color:var(--faint); font-size:.8em; }
   .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
@@ -354,7 +359,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.31';</script>
+<script>window.__BUILD = '2026-11-30.32';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2072,10 +2077,12 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount }) {
         <h1>${boxName || 'Recipes'}</h1>
         <span class="caret" aria-hidden="true">\u25be</span>
       </button>
-      <div class="dot ${cls}" title=${label}></div>
-      <span class="pill">${label}</span>
+      <button class="statusbtn" onClick=${actions.showDiag}
+        aria-label=${`Sync status: ${label}. Open sync details`}>
+        <span class="dot ${cls}" aria-hidden="true"></span>
+        ${cls === 'on' ? null : html`<span class="statusword">${label}</span>`}
+      </button>
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
-      ${screen === 'list' ? html`<button class="ghost" onClick=${actions.showDiag}>Sync</button>` : null}
       <${TimerPills} timers=${timers} />
     </header>`;
 }

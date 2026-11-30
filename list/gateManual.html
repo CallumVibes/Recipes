@@ -1,0 +1,366 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>
+  /* System fonts only. Pantry loads Bricolage Grotesque from Google Fonts;
+     the kitchen tablet has no Google services and the wifi is patchy, so the
+     harness drops that network dependency. Revisit when the real UI lands. */
+  :root {
+    --paper:#f4f1ea; --card:#fffdf8; --edge:#e2ded2;
+    --ink:#231f1a; --soft:#6b6459; --faint:#a39b8d; --line:#e6e2d6;
+    --accent:#8a4f2d; --good:#3f6b45; --bad:#9c3328; --warn:#8a6d1f;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
+  body { font-size:1.0625rem; line-height:1.5; padding-bottom:5rem; }
+
+  /* The kitchen tablet is a 1280x800 panel, but Android lays the page out in
+     CSS pixels — the panel divided by the device pixel ratio — so the real
+     viewport is more like 853x533 and everything sized in rem came out a
+     third too big. Height is the honest signal here: a landscape screen with
+     little of it is a tablet short of room, where a phone held upright has
+     plenty of height and wants the larger text. Scaling the root scales the
+     whole layout with it, since everything else is in rem. */
+  @media (orientation:landscape) and (max-height:640px) { html { font-size:13.5px; } }
+  @media (orientation:landscape) and (max-height:540px) { html { font-size:12.5px; } }
+  #app { max-width:62rem; margin:0 auto; padding:0 1rem; }
+  /* Columns appear whenever there is room, with no pixel breakpoint. A
+     tablet's CSS viewport width depends on its pixel density, so keying off
+     a px width guesses wrong on exactly the device this app is for. */
+  .auto-cols { display:grid; gap:.7rem; align-items:start;
+    grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); }
+  .narrow { max-width:40rem; margin:0 auto; }
+  .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
+    letter-spacing:.08em; text-transform:uppercase; font-weight:600; padding:.8rem 0 .1rem; }
+  .steps li.stephead::before { content:''; min-width:1.3rem; }
+
+  header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
+    background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
+               border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
+  .statusbtn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .statusword { font-size:.78rem; }
+  .dot.on { background:var(--good); } .dot.pending { background:var(--warn); } .dot.off { background:var(--bad); }
+
+  button { font:inherit; font-size:1rem; border:1px solid var(--edge); background:var(--card); color:var(--ink);
+    border-radius:.6rem; padding:.7rem 1rem; cursor:pointer; min-height:2.9rem; }
+  button:active { transform:translateY(1px); }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); font-weight:500; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--soft); padding:.5rem .6rem; }
+  button.danger { color:var(--bad); border-color:#e6cdc8; }
+  .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+
+  input,textarea { font:inherit; font-size:1rem; width:100%; background:var(--card); color:var(--ink);
+    border:1px solid var(--edge); border-radius:.6rem; padding:.7rem .8rem; }
+  textarea { resize:vertical; line-height:1.55; }
+  label { display:block; font-size:.82rem; color:var(--soft); margin:.9rem 0 .3rem; font-weight:500; }
+  .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
+
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.75rem .9rem; margin:.5rem 0; }
+  .searchbar { position:relative; margin:0 0 .7rem; }
+  .searchbar input { width:100%; padding-right:2.6rem; }
+  .clearq { position:absolute; right:.35rem; top:50%; transform:translateY(-50%);
+            border:0; background:transparent; font-size:1.4rem; line-height:1;
+            min-width:2.2rem; min-height:2.2rem; color:var(--faint); cursor:pointer; }
+  .star { border:0; background:transparent; cursor:pointer; padding:.2rem .35rem;
+          min-width:2.6rem; min-height:2.6rem; font-size:1.3rem; line-height:1;
+          color:var(--faint); }
+  .star.on { color:#d4a01a; }
+  .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
+  .titlerow h2 { flex:1; }
+  /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
+     and a ragged row of cards is harder to read than a cropped one. */
+  .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
+           object-fit:cover; background:var(--line); }
+  /* Pictures are shown at about the size they are stored at.
+     A single Nostr event holds roughly 30 KB of image, which is a 480px
+     photograph of food — enough texture in one to use the whole budget. A
+     card the width of a phone is around 1000 device pixels, so filling it
+     meant upscaling that picture twofold and it looked like it. Displayed
+     small it is sharp, and the grid still reads as a board of photographs.
+     Cards without a picture keep the same shape so it does not go ragged. */
+  /* Cards fill their row rather than leaving a hole under a short one.
+     A grid row is as tall as its tallest card, and one recipe carrying
+     eight tags made every card beside it sit above a gap. */
+  .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; height:100%; }
+  /* And the tall card is cut down to size: three lines of tags is plenty to
+     recognise a recipe by, and the rest was making the row tall for nobody. */
+  .rcard .meta { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+                 overflow:hidden; }
+  .rcard h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+              overflow:hidden; }
+  .rcard.pic .shot, .rcard.pic .noshot {
+      width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
+  .rcard.pic .shot { object-fit:cover; background:var(--line); }
+  /* Not a photograph and not pretending to be one: a coloured tile with the
+     recipe's initial, the colour fixed by the title so it never changes. */
+  .noshot { display:grid; place-items:center; font-weight:600; line-height:1;
+            color:hsl(var(--h), 32%, 38%);
+            background:linear-gradient(135deg, hsl(var(--h), 34%, 88%), hsl(var(--h), 28%, 79%)); }
+  .rcard.pic .noshot { font-size:2.1rem; display:grid; place-items:center; }
+  .hero.noshot { display:grid; place-items:center; }
+  /* Beside the title rather than above it, for the same reason as the
+     cards: at 10rem the stored picture is shown at or below its own
+     resolution on a dense screen, so it stays sharp. */
+  .headrow { display:flex; gap:.9rem; align-items:flex-start; }
+  .hero { width:10rem; height:7.5rem; flex:none; object-fit:cover; border-radius:.7rem;
+          display:block; background:var(--line); }
+  @media (max-width:26rem) { .hero { width:7.5rem; height:5.6rem; } }
+  .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
+  .editor label .hint { font-weight:400; }
+  .startrow { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; flex-wrap:wrap; }
+  /* Save follows the page rather than sitting under the fold: the two long
+     boxes used to push it past the bottom of a phone, and nothing on this
+     form is saved until it is pressed. */
+  .editbar { position:sticky; bottom:0; z-index:5; display:flex; gap:.5rem;
+             margin:1.1rem -1rem 0; padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));
+             background:var(--card); border-top:1px solid var(--line); }
+  /* On a short landscape screen a permanent bar costs more height than the
+     scroll it saves, and the two boxes sit side by side there anyway, so
+     Save is never far. */
+  @media (max-height:520px) { .editbar { position:static; } }
+  .dangerzone { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
+                margin-top:1.6rem; padding-top:.9rem; border-top:1px solid var(--line); }
+  button.ghost.danger { color:var(--bad); }
+  .picrow .thumb { width:3.4rem; height:3.4rem; }
+  .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
+  .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
+  .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
+  .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
+
+  /* A dimmed backdrop rather than a flat fill: the card has to read as the
+     only thing on screen. (It said var(--bg) once, which is not a variable
+     this app has — so it resolved to nothing and the gate floated over the
+     list instead of covering it.) */
+  .h1btn { flex:1; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
+           padding:0; cursor:pointer; color:inherit; font:inherit; }
+  .h1btn .caret { color:var(--faint); font-size:.8em; }
+  .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
+
+  .sheet-overlay { position:fixed; inset:0; z-index:70; background:#231f1a8c;
+                   display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { width:100%; max-width:34rem; background:var(--paper); border-radius:1rem 1rem 0 0;
+           padding:1.1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
+           max-height:88vh; overflow:auto; box-shadow:0 -.5rem 2rem #0003; }
+  .sheet h2 { margin:.1rem 0 .8rem; font-size:1.1rem; }
+  .boxrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
+            border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .boxrow .tick { width:1.2rem; color:var(--good); }
+  .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
+             color:inherit; cursor:pointer; }
+  .boxrow.active .boxname { font-weight:600; }
+  .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
+  .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
+          padding:1.2rem; background:#231f1af2; overflow:auto;
+          animation:gatein .22s ease-out both; }
+  .gatecard { text-align:center; display:flex; flex-direction:column; align-items:center;
+              gap:.45rem; padding:2rem 1.4rem 1.5rem; max-width:24rem;
+              box-shadow:0 1.5rem 3rem #0005; border:0;
+              animation:cardin .26s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes gatein { from { opacity:0 } to { opacity:1 } }
+  @keyframes cardin { from { opacity:0; transform:translateY(1.2rem) scale(.97) } }
+  @media (prefers-reduced-motion:reduce) {
+    .gate, .gatecard { animation:none; }
+  }
+  .gatecard .mark { width:5.5rem; height:5.5rem; border-radius:1.4rem;
+                    box-shadow:0 .4rem 1.2rem #8a4f2d26; }
+  .gatecard h2 { margin:.7rem 0 0; font-size:1.6rem; letter-spacing:-.01em; }
+  .gatecard .lead { color:var(--soft); margin:.1rem 0 .3rem; line-height:1.45; }
+  .gatecard ul { list-style:none; margin:.2rem 0 .3rem; padding:0; text-align:left;
+                 display:grid; gap:.35rem; width:100%; }
+  .gatecard li { display:flex; gap:.55rem; align-items:flex-start; color:var(--ink);
+                 font-size:.95rem; line-height:1.35; }
+  .gatecard li span { color:var(--accent); font-weight:700; }
+  .gatecard .steps { font-family:var(--mono); font-size:.85rem; margin:.3rem 0 0;
+                     color:var(--soft); }
+  .gatecard .hint { margin:.1rem 0 0; }
+  button.primary.big { width:100%; padding:1rem; font-size:1.05rem; margin-top:.7rem;
+         background:var(--accent); border-color:var(--accent); color:#fff;
+         box-shadow:0 .4rem 1rem #8a4f2d40; }
+  .skip { margin-top:.5rem; color:var(--soft); text-decoration:underline; }
+  .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
+    border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
+
+  /* diagnostics — the reason this build exists */
+  .diag { font-family:var(--mono); font-size:.78rem; line-height:1.6; }
+  .diag table { width:100%; border-collapse:collapse; }
+  .diag td { padding:.22rem .4rem .22rem 0; vertical-align:top; border-bottom:1px solid var(--line); }
+  .diag td:first-child { color:var(--soft); white-space:nowrap; width:11rem; }
+  .diag .k { overflow-wrap:anywhere; }
+  .diag h4 { font-family:var(--sans); font-size:.9rem; margin:0 0 .4rem; }
+  .diag .sub { color:var(--faint); }
+  /* A narrow screen has no room for a label column and a 64-character hex
+     value beside it — that is what broke npubs and event ids into four
+     ragged lines. Rows marked wide put the value under its label instead.
+     Only those rows: stacking the short ones too would double the length of
+     a page that is already mostly scrolling. */
+  @media (max-width: 34rem) {
+    .diag tr.wide { display:block; border-bottom:1px solid var(--line); padding:.3rem 0; }
+    .diag tr.wide td { display:block; border:0; padding:0; }
+    .diag tr.wide td:first-child { width:auto; font-size:.72rem; }
+    .diag td:first-child { width:8.5rem; }
+  }
+  .log { font-family:var(--mono); font-size:.72rem; background:#fffdf8; border:1px solid var(--edge);
+    border-radius:.6rem; padding:.6rem; max-height:16rem; overflow:auto; white-space:pre-wrap; }
+  .log .t { color:var(--faint); }
+  .pill { font-family:var(--mono); font-size:.7rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.1rem .5rem; color:var(--soft); }
+  .toastbtn { margin-left:.7rem; border:1px solid currentColor; background:transparent;
+              color:inherit; border-radius:.5rem; padding:.25rem .7rem; font:inherit;
+              font-weight:600; cursor:pointer; min-height:2.2rem; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:5.2rem; z-index:40;
+    background:var(--ink); color:var(--paper); padding:.7rem 1.1rem; border-radius:2rem;
+    font-size:.92rem; box-shadow:0 .3rem 1rem #0003; max-width:min(90vw,30rem); text-align:center; }
+  /* One grid for the whole list rather than a flex row per ingredient: the
+     quantity column then sizes itself to the longest quantity and every name
+     starts on the same edge, and in a narrow column the name wraps on its own
+     instead of the row breaking apart. */
+  .inglist { display:grid; grid-template-columns:auto minmax(0,1fr) auto; column-gap:0; }
+  .inglist > * { border-bottom:1px solid var(--line); }
+  .inglist > :nth-last-child(-n+3) { border-bottom:0; }
+  .inglist .q { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap;
+    padding:.55rem .55rem .55rem 0; }
+  .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
+  .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
+    font-size:.82rem; white-space:nowrap; }
+  /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
+     and landed on top of the first button in a narrow column; this is a grid
+     row that wraps as a unit. */
+  .servings { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
+  .servings .slabel { font-size:.82rem; color:var(--soft); }
+  .servings .step { min-width:2.9rem; min-height:2.9rem; padding:.4rem .7rem; font-size:1.2rem;
+    line-height:1; font-weight:500; }
+  .servings .scount { font-size:1.25rem; font-weight:600; min-width:1.8rem; text-align:center; }
+  .servings .reset { font-size:.78rem; padding:.3rem .5rem; min-height:0; text-decoration:underline; }
+  .scaler { display:flex; gap:.35rem; flex-wrap:wrap; }
+  .scaler button { padding:.45rem .7rem; min-height:2.4rem; font-size:.9rem; }
+  .scaler button[aria-pressed="true"] { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .steps { counter-reset:step; padding:0; margin:.3rem 0 0; list-style:none; }
+  .steps li { counter-increment:step; display:flex; gap:.75rem; padding:.5rem 0; }
+  .steps li::before { content:counter(step); font-family:var(--mono); font-size:.8rem; color:var(--faint);
+    min-width:1.3rem; flex:none; padding-top:.15rem; }
+  /* Cooking mode. Sized for a 10" tablet propped on a counter and read from
+     arm's length, tapped with a knuckle. Everything here is deliberately
+     bigger than the rest of the app. */
+  .cook { position:fixed; inset:0; z-index:50; background:var(--paper); display:flex; flex-direction:column; }
+  .cook-top { display:flex; align-items:center; gap:.7rem; padding:.7rem 1rem .5rem; }
+  .cook-top .count { font-family:var(--mono); font-size:.85rem; color:var(--soft); }
+  .cook-top button { padding:.5rem .8rem; min-height:2.6rem; }
+  .progress { height:.3rem; background:var(--line); margin:0 1rem; border-radius:1rem; overflow:hidden; }
+  .progress i { display:block; height:100%; background:var(--accent); transition:width .18s ease; }
+  .cook-main { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .cook-body { flex:1; min-height:0; overflow-y:auto; padding:1.4rem 1.3rem 1rem; display:flex;
+    flex-direction:column; justify-content:center; touch-action:pan-y; }
+  /* A line of text wider than about 30 words is hard to track back from on a
+     1280px screen, so the step is capped and centred rather than stretched. */
+  .cook-step, .cook-label { max-width:26em; margin-left:auto; margin-right:auto; width:100%; }
+  .cook-side { display:none; background:var(--card); }
+  .cook-side.open { display:block; max-height:42vh; overflow-y:auto; border-top:1px solid var(--line);
+    padding:.1rem 1rem .3rem; }
+  .side-head { display:none; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--soft); padding:.7rem 0 .1rem; position:sticky; top:0; background:var(--card); }
+  .cook-label { font-size:.85rem; color:var(--accent); letter-spacing:.09em; text-transform:uppercase;
+    margin-bottom:.7rem; font-weight:600; }
+  .cook-step { font-size:clamp(1.1rem, min(4vw, 4.4vh), 2.3rem); line-height:1.36; margin:0; }
+  .cook-done { font-size:clamp(1.4rem,3.6vw,2rem); text-align:center; color:var(--soft); }
+  .cook-nav { display:flex; gap:.6rem; padding:.9rem 1rem calc(.9rem + env(safe-area-inset-bottom)); }
+  .cook-nav button { min-height:4.3rem; font-size:1.15rem; font-weight:500; }
+  .cook-nav .next { flex:3; }
+  .cook-nav .back { flex:1; }
+  .cook-tools { display:flex; gap:.6rem; padding:0 1rem; }
+  .cook-tools button { flex:1; min-height:3.1rem; font-size:1rem; }
+  .timersub { display:block; font-family:var(--sans,inherit); font-size:.72rem;
+              color:var(--faint); letter-spacing:.02em; margin-top:.1rem; }
+  .timer.ringing .timersub { color:inherit; opacity:.85; }
+  .timer { font-family:var(--mono); font-size:clamp(2rem,7vw,3.4rem); text-align:center; padding:.3rem 0 .1rem;
+    letter-spacing:.02em; }
+  .timer.ringing { color:var(--bad); }
+  .cook-side .inglist .n { font-size:1.02rem; padding:.6rem .55rem .6rem 0; }
+  .cook-side .inglist .q { font-size:.88rem; padding:.6rem .55rem .6rem 0; }
+  .cook-side .inglist .addbtn { min-height:2.6rem; padding:.45rem .8rem; font-size:.9rem; }
+
+  /* --- landscape on a tablet (the kitchen device is 1280x800) --------------
+     Wide and short: the portrait stack wastes the width and squeezes the
+     height until the ingredients drawer shows one row. Side by side instead,
+     with the ingredients always open so they need no tap at all. */
+  /* Aspect ratio, not width: 1280x800 and 800x500 are the same shape and want
+     the same layout, whatever the density reports. */
+  @media (min-width:56rem) and (min-aspect-ratio:5/4) {
+    .cook-main { flex-direction:row; }
+    .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
+    .cook-step { font-size:clamp(1.1rem, min(2.6vw, 4.6vh), 2.1rem); }
+    .cook-side { display:block; flex:1 1 38%; max-height:none; overflow-y:auto;
+      border-top:0; border-left:1px solid var(--line); padding:0 1rem .4rem; }
+    .side-head { display:block; }
+    .toggle-ings { display:none; }          /* always visible, nothing to toggle */
+    .cook-nav button { min-height:3.6rem; }
+    .cook-nav { padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); }
+    .cook-timerbtn { padding-bottom:.5rem; }
+    .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
+  }
+  .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .seg { display:flex; gap:.3rem; background:var(--line); padding:.25rem; border-radius:.7rem;
+    margin:.6rem 0 .5rem; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:.5rem; min-height:2.9rem;
+    font-size:1rem; color:var(--soft); }
+  .seg button[aria-pressed="true"] { background:var(--card); color:var(--ink); font-weight:600;
+    box-shadow:0 1px 2px #0001; }
+  .filebtn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+    border:1px solid var(--edge); background:var(--card); border-radius:.6rem; padding:.7rem 1rem;
+    min-height:2.9rem; font-size:1rem; cursor:pointer; text-align:center; }
+  .filebtn input { display:none; }
+  .updatepill { background:var(--accent); color:#fff; border-color:var(--accent); font-size:.78rem;
+    padding:.3rem .7rem; min-height:0; border-radius:1rem; font-family:var(--sans); }
+  .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.25rem .6rem; background:var(--card); cursor:pointer; }
+  .timerpill.ringing { background:var(--bad); color:#fff; border-color:var(--bad); }
+  /* A 10" tablet in landscape has about 400 css pixels of height. Give the
+     step the room by trimming everything around it. */
+  @media (max-height:34rem) {
+    .cook-top { padding:.35rem .8rem .25rem; }
+    .cook-top button { min-height:2.2rem; padding:.3rem .6rem; }
+    .cook-body { padding:.7rem 1rem .4rem; }
+    .cook-nav { padding:.45rem .8rem calc(.45rem + env(safe-area-inset-bottom)); gap:.45rem; }
+    .cook-nav button { min-height:3rem; font-size:1.02rem; }
+    .cook-tools { padding:0 .8rem .35rem; }
+    .cook-tools button { min-height:2.6rem; font-size:.92rem; }
+    .cook-side.open { max-height:38vh; }
+    .timer { font-size:clamp(1.3rem,5vh,2rem); padding:0; }
+  }
+  .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
+    font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
+</style>
+<style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
+<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><button class="statusbtn"><span class="dot on"></span></button></header><div class="auto-cols">
+    <div class="card rcard pic">
+  <img class="shot" src="data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAsICAoIBwsKCQoNDAsNERwSEQ8PESIZGhQcKSQrKigkJyctMkA3LTA9MCcnOEw5PUNFSElIKzZPVU5GVEBHSEX/2wBDAQwNDREPESESEiFFLicuRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUVFRUX/wAARCAEWAUADASIAAhEBAxEB/8QAGwAAAgMBAQEAAAAAAAAAAAAAAAECAwQFBgf/xABEEAABBAECAwQFCQYDCQEBAAABAAIDEQQSIQUxQRMUIlEyYXGBkQYVM0JSkqGx0SMkNILB4UNVciU1U2Jjg5Pw8URF/8QAGQEBAQEBAQEAAAAAAAAAAAAAAAECAwQF/8QAJBEBAQABAwQCAwEBAAAAAAAAAAERAjGRAxIhURNhIjJBUqH/2gAMAwEAAhEDEQA/ALhjwE7CI+0BI4kRPoR+4rV3KA/4YR3KHo1Ms4jN3RgGzPg4/qjuo6doPUJD+q1d0jQcNnQlMmIyd2O1GYf9xyfdJP8AjT+6U/otXcxWzyPel3Ij/Fd8U8GGYYsgH8TkD/uf2SME3TLyB/MP0Wrub+kz/in3WXpM74qePRhjEEx//bP95v6KXYSgfx83xatIxZ+s7vimMaYCu2KYnqcLhi7HIJ2z5a9jVHssrn84SfBq3d1l/wCKfwR3WavpPy/RPx9ThO37/wCsPZZf+YS7/wDK1HZZv+YS/cb+i3d1mr6T8B+iO7T16bfgP0T8fU4h2/d5rB2GceXEJPuNT7DPH/8ARf8AcatvdZ/tt+6E+6zfaZ90J49TiHb93mucYs+6+cZP/EEdjxD/ADF//iC6IxZx9Zn3Al3Sbf6Lfn4An4/5nETt+7zWAwcR6cSef+0EHG4ldfObv/EF0O6S/wDS+4EHDl/6X3E/H/M4h2fd5rn904mbvibx/wBsJDD4pf8AvJw9rF0e5zb/AEX3ExizdTH7mq5nqcROz7vNc3uXEyd+KOr1MR3LiP8Amj/uLp92lHLR91Pu83mz7qZnqcQ+Oe7zXMbg8SI34o8fyKDsDil7cTefcur3eb/kPuR3ebyj+6r3T1OIfHPd5rk9y4sDtxF5Hmn3bjFf7xcV1e7znrH9xHd8gdYh/Ir3T1OIz8U93muc3B4kefFJB7lP5r4id/nZ59xW7u8/nH9z+6kIsgcjH93+6vf9TiJ8M93mua7hPEzy4o8/eCQ4TxQ7HijgB63Lqacn/pH+X+6mG5B5iL4H9Vfk+pxE+GffNcj5n4n/AJm74uUHcK4sz0eIPd7CV3hDP9mL4H9VIQzc6Z8D+qvyfU4T4NPu8vNT8G4pOzTLlGRt3TiVlf8AJnM0GjE43fkV6/sJPss/H9U+xk+w34lTV1O6YxGtPTmi5lvL53kYk+HL2UzCxwVQbv4ja+iZHD2ZTNE8DHjp4jsvJ8c4G/hzO3a64XOqjzb6l5rpezTry4rx5JEbbm0CiOXNRDeYBpZbfR00IXZ5jQgJoBNJNAIQmopITQgEITQJCaEAhFJoCkUmhAIQhAIQhAUkmhAIQhAkJoQKkJoQJMIQgm11K0OtZ1IGkGhCra/zVl2qyFxvlSzVwV5+y9p/Fdlc35QM18Dyh5NB+BClWbvnh9KvJQNk1+SbhuSenRIct9lzeh9HTSTXV5zCEIQNCEKKoZI52bIwSW1oFs08veqsnOaImmB41OdpBI6+pOEA8RyDW7QN1mZpbgx0W6nSkNJaDRJQdEStDgxx/aabLVXiyufA5z3tkIJ3a0j8FTKZBxIAt1N7IhtedbqzEa6PA8QIfTjyooLceR0jXFxvfbb1KEcznZ00Tj4WgFopSxHOdCS4km+ZNqEe+fOC1oIaKcOe6AZkl2PLNqsNNDw/3UJ8qSLHic3d0h5ltfgljx6+GvZj3ZJDdYpGTCAcRri7w+HQ2iDy530QaDN++Nh1VYutPP32qYMqSQ5AOn9lyJFb2easoDiVkt3joCjZVAYI4MwyF0YOwcQdh/8ASgvdO5uKyTtGW4+kQa9wU3yluRFFq3cLI08/xWSbs+5YjTKALGk0adS0PDBxOM+LWWHptW6CcmQ3s5DG9upmx1A0FTk5Esbcfs3tJfzNc/YFXLCXNzNdsDninfaCnO1ofhu0tc6w0PIO3LkgvM/752OrkLI0/wBVTFlOdiSzCRkgaNiGkb/+0psY8cSkea0lgA39iohaZcPLa53Z/tDZAAoCkFgyJXYsT9TGveSDqGyvMp702LVXh1EaefvWWRre44zmuIAc1w3on2q94PznH5aCgunc5kEjm+kGkja1VhzSTB/aiiDsNNV+qumoQSEkUGnn7Fj4W0NEoAo2LG9dfP3oN6EIQJCaECTQhAlgOdKZHxMY0zGQtYyjTWj6zj5ddvYugsOZG+w6LJkB1gujEob4fIXyQX4c75onOfWzy0OAIDgOoBWtrlgwO00ymRxIL/AHSB5AocyPXa1gojSDYWXijO04Xlt84nfkrWuTmb2mPI37TCPwVR8td5qADepqlJwIJHkqxYN/muT0vpSYSTXRwNNJNAJpJoMsLh33Ibpa12245uVcuK2KKCNslESagXefuU8Yk5uV5AgWpZhAfj70e02HmgJYnHJL9JLTGWu5f/UsMu+bwTd0fatT6EbiboA8lRg/wjKBANkWb6oDDbpgrSWnUb2pQiI+cJqBFDc2d/ctdLNDG5udkO0U11eK+aA4cQcSwdtRr1BSysd08kBaQBG/Ub5+5XRRNiZpYKHNTUVlAHzkXB4vs929aVGLKX4mW4t+u4gEK1pPzu4A/wCEL+Kqxfoczm23E3X4qhygDh2OPDuQL6BXTH/aUAonwuOw5KqRg+bom6wACKOk78+anKL4jA6xrDSKIO92gqex2rPDGEl1Ebc0Samw4QLKp4tvVOe2jOLGafCDqs7lMjs4cJoAAJGz96680RYB/tXZ1Hs7I81GJ7ZMfLsUAXAkN35K49oM4HRcZZWoDl71RAXVm6ujjzHqQRc0ScOgDX6W2KJFGvcuiKO469Vy3jXwiK+QcKPvK6gFdb9ZQJ7Q5jmkkAgixzWXA0kPcBOCavtRXnyWxJA0IQgSEIQCE0IEudNGZ857C2GPYFpdBrL9tzfLbkuiqMiPJffYZDYhW1x6t/igpwHeKaMNYWsIHaMj0Bx6ivUtqy4kUsbn9tqc8gftDJqB9g6fBakDCsab2KrTBRHzTKZoypWfZe4fiqT5UFs4s3RxbKHQSu/NYy7T61zeibPpCaSa6OATSTQNCAmgyYh1ZWWdtnhvwRmkCfFFWTJt5p4u8+QSGinVsOavfEyRzHOG7DbT5ICb6CT/AEn8lVw8Vgw7V4f6rQQHAgiwdiEMjbG3SxoaPIKKax4n8dl7ACwtqzY8T48vJc4U15BaQg0oQhBHs29p2mka6q/UsUAjEOYbcfE7VYo+5b1z4HVDm16Qc7p6kEZD/suFwO4ILfxV0wd85Y7/AKukj81LDY2bAiD220i6JUpoHSZsMlAsYDZJ6qjO5rp8jNhvctAbfIBW5MMnZY0cVnS9ocQByHVXsgbHPJKCS6SrB5BWqAWTFH7xlA7+MfDda1lxXOORktc4kNdtfvQSzQxuL4tQaCPQ5hXQvEkTHi6cAd1m4mT3QgML7cBQNLRjCseMAg00bhBYhNCISaEKgpCaSASTQgSzS96fkhsLmsiDLLizVbr5c/JalhzIoDkRyZJtoY5obTjvYN7IL4o52uJmma8VsBHp/qrlycEYbMqCKCcGeNjg9tOt+3M2usgEIQiPAfKBujjmV63A/EBc80RdLtfKiPTxl5+0xp/BcY7DmsXd307PoyYSTC24mhCEDTSTUVkwmOY6fU0jVIXCxVhbEk0AmEk0AhCEDSTSQCKFVQpNCCLWNY0NaKA5AKSEIGhCECVMWMIp5ZdVmQ8q5K9CAItAQmgEITRAhNCBITQqIoTQgFj4jHHJE0TTzQsv/CJGr20FsVGZOYImuEzYi5waC5hdfqoKDDjPxseaGOCaZwkfp06NI5Hc+EeS6lLBHkulmiEmQyQBwIHdnjf1E8l0VQqQmhEeO+V7dOdC/wA4/wAivP6hVlen+WTKOI//AFN/JeXIBWLu76Nn0dNIJrbiaEIUUmyMcwuB8I6pdvGIu0LqZ5lZm0cKQg879yWVYx8UX9dvqtUbmuDmhw5EWFATsMRkvwjrSsdsDSy7uw30SXHY2bUF5la0NJunctkPnjjmZE409/o7c1VICRANJqxddFGRrvnONwNDRWxFnmg0ySNjYXu5BBka3Tz8XJQyPoXb161VI7w4xFGyOSDR2re17PfVVphwJNDkqiCctpvk3koRtPa5BI3N0TaC3HyI8mPXHdXW4pTLgHBtGz6lm4cC3F0lwdTiNiCFYf4wctmILGytdrq/Bz2SE7DD2u+lVxG5MjoQaulEWcJ1Hqd+vNBbNkMhaxzgaeQBXrVxOlpJ6C1hymOd3NzWFwY8E10C2u9E9dkFZnAgdLpdpF2OqnFIJYmvbdOFi1ke4ScNJcaHmBfVaoXB8MbgbtoN+aAZIHh1A+E1SUGQ3IjL2BwANUVTHqEeSG05wJoD8lPBa5uFGHinUb2rqUFskoiaHOB38kdu3tGs3twBUZ7EQrmTW5pVEATY5o1pHWv/AKtyTDFvlsQhCw2jrGjVvSNY06uii0fs3ABBFw0dkRJzg0WU1XI3UxpuiFaigBQmEQa2SZwa2J2sOc6gDy/qrAFnz2xnFc6V4Y1hDw4t1UQdtuu/RVFrp4mOa10rWuf6ILt3exSXHc2NzHundOHyuaZJn45HhHJo+yP7rs80CQmhEec+WMerCx3/AGZa+I/svIL2/wAqmauD39mRp/NeJ025Z1bu3T2fRU0k1XM0HkfYhJ/oO9hQZ4i0YVn0b6j1oyX/ALPHAa0Oc8BocOqXhGAbvTe2+/NTyCWyYjQGkF3Vt+XJUaX7g1zpZmt0YZ7RpBveud2tLqLTfKllJAwiRqBPPVsoLHHQ2FvO9lFzNXE2k6abHY33v2JyAmSADTp2O/M+xRquKXQNx8/JBblGoHc99tlCYU2EmwWkdL8lZklwhOkkH1KEht0ANaib5+xBKj3wGjWnn0Siae0ncRQ5CzseaZaTktJ9EDz6qMLfHkes/qgXDmacRtlpcSSS02Dureyd3ntL8Omqvqq+HgtxGhxtwc4E1V7rUgzQinzkHYmz5jmosJ7gSHG99+vNShaWyZAJ3Jv81GMgYPhrc1dc90EcppnixtLXEOeLI+qPNbH+g72FY8wExY2ggHWKNbLafRPsQYSA/hThqLb2sDfmtsddkyuWkVtXRYnkP4ZKXk6T5CiN1rxzqx4yPsjp6kFUDSO33sOJ2BtS4e1ww26w4FxJId03UIi2J2SQ3SG7mvepcLeZMFjnc7P5oLMnSMfxMDxtbSVW8Oc+Ata+qFgHYe1W5BrH1XWmjdWq3S6Gwk0XO8zR/DZb07MXdqQhCw2rZ6LrPwSI/YnTW/Wtk4xWsXaQ+hNboB19kKVoVbhcP6qxvIIGqc3sxiSumDjG0ajp57cq9dq9Qlbrie3SH2CNLuR9SqOY+GeVhZLFnvjds5hljFjyNbrqDkNq9XkuK+Nscr45MTHYWMD7dlOAI35fBdbGeJcWKQN0h7A4DysILUk0IjlfKJmrgmR/y6XfivCM3cvoPG26+DZY/wCmSvAxt5rOp36T6AmophVyNKU1E8jnRTCjKSIXkGjSClp/cm+Kj5891Kejk4p7UNNmmkelyUXWcNhdR3G6nkBxycZwbqDSSSKtBfIaY4+orK41gAnr7+q0TfQv9hVBaZMNgsWd9ygskJY6BrQKuuVqAa0cTLtY1GOtN7qcxHaRc+e1GrUNQHEq0Gyz0r26dEFuVXYO1AEes0oSsa6SBzjof0/RSzCBAbaDuNilN6UPo7H2XyQNzLy2uvlvV/8Au6UdasimEOs9efsQWA5jTq3AuqRHQdkbmt7Pr3QLh7XNxGh7S02TRFGrWtY+GV3JoBuiRubPPqtaCiJmmSZx0249OaXZ6cN7ed+qgnEalmHUG7+Khjj91eGgXfnzQV5T4xj4z3NDwHAgknb1reT4bHkseS8jGiJf2RsX/wCi1sPI0isJPa8Lk7Szd/mtWN/CxcvQHL2LPo7PAkEtAHpV1fsWjG2xYvFq8A380EIj+8TAAV1I81HhBBw6B2Djt5KcLgciYACxz2UOEb4rjY9M8kRon/hjVbUd+SocD2ETgdgN6F3utmkOZpcLB5hUzRhpj0GNlWBqF/Bb03+MWf1chCFhtWwHW+0MIMZrbmmweN297qMYBa6r95QSFiKxd+tTZ6Is2aUG/QkEWRzVjfRHsQNCEIISQxy12kbH1y1NBpSTQiEhCFRm4i3Xw7Jb5xO/JfPAPI0vpGQNWNKPNjh+C+cdVnU7dJ71MJJquRqvJvu7y1xaa5hWKMrTJE5rSASNrQV+HukWsEjyb1SyBfEsTbkHdETMLIIWk7ggc+qc7f8AaGM6roH3INJF7FU5RLYfDY3Ho81cqMs1D03NCxaKUtdtj2TY81Fmn5zl8LtXZgE6tq9iska3tYS5wBbyHmk2EDPfNYss01e/RA8w/u55cxzSnIEsBJrxeankuLItTQCQRzRIwPfG7e2m+SIQ/jOfJvK+aIq1Tluq7rfle/JAY7vZfXhDav1qEF9pk8+fL4op8OLnYgdIbeSb+K1LJw2N8eLT2lpLidJFELWgpia0SSkHxHmAFU0Okw5PSJcdg7mpxH9vMAb3UG74cmom7IO+/REQy2l2HA1xYwam6g/ax5Lf0XPy6dhQb/WG4PqXQRWEf7vyDVXdj4LRhu14kRAPojmq2HtMSUBo3JFEXft81djX3aPUADXJtUECjN5cgo2ArMZ+ovAAppoEGwVWwsblOFeN3PYqWGKY4BwcNR3CI0t5BZs3cR7A0STYugFobyVGY9zGM0hp8XUA/C1rTuzq2aKSUkLLSlo/bOTj31+oqTQe0dY26JRj0rNoBrQIiDyTj9AKLK7Fymz0AgaEIQCEIRAhCFRF4tjh5gr5uW0T6l9JPIr5zKKkdXmVjU7dL+vbppBNacjCm0KAVgRVWUAWMBNeIVte6hKSc2JvaAACywOq+fTqp5TXPjAaaIKpyPDxDGcXNDaLaJG53pEalTlO0xD/AFDpauVOSGmMa7IBuhzKKJWudNCWl1DmQhoIzXGti3nR9SUoL54aa6rsnyTAJzSacAG8+hQSyiBCdXn5qrIaXOx2mue97qzLBMBAaXGxsAlMAJIBX1uZ6IH4u+jnRaiKTU+ZpAAb1HlukH6s7Tv4W+WycTgZJgGgEcze5O6B4ZHYAA3RPVXqjFc50PjJJs7lXoM8JHeJwB13oKMOpmG6zyO1e5WRlpmmAaQepvmox+LEcHuN8iTeyIryy04sPaB5BcN2mjfRbgK2WHLazucY7WhYp+nV0W5FZGgnDmpusm9vPZWYTDHhxNIIOmyD0VTCG4uQAwgCzubvZW4X8HDvfh5oCIjv0m24AVuKNIeCADqvalUw/vrwA30d65+pTwyD2pqjr96DU3ks+ZfZgggEXuT06q9p2VOYHGNujVYd9Xmtad2dWzQ30R7EIb6IQsqgAe1clGKL/amAe0ceiTD4nb3ugbDcZNC99qQw2wf0UWfRu5Dn7k4tmDe0E00kIBCEIBCFJrbKqBrC47L5zOwdu+/tH819Sji0MJPkvl0pt7r6uKzrdej/AF7JSCimFWFjVJRapIM2Y8NMVj63peSjkV844+p21EAXzO/6KzKNMaSfCHbi6tQnaTnwGiWgG66INKoy/ohuBR5k0r1RlO0w2Od/ZtAPszw1fKzum0VmP22Ivmk8M7zCTeroU7Y3N3FOc2gb5oHl2cd1NJPkFCdrrgYBe+9jyU8sgY7tyPWEpC9nY6L07A17kAJNWcWA7Nb6+aIC50kri1zfLUluM7bkW+ScIPeJnEOHQX1QTxi4sJeXElx9LorlTA7W0kl3OtyrkFLBpnkOq9XqO3vUIonjFe19guJO+6cNnImuxWw3VbHOdiyiMB5ug0j80EMrUOHxFo1U9pN359V0CseRrhwo/wBoYS0jUQL28lsQY4zpwpjG2iLNHff4K3BP7lCd923vXn6lCB2iCRwcCGm7H91bA/XEHaSPUUEYyTmSDSAKG9blWYrmuDw0EU7e9/xVUYPfnmjVVfwVmLs14tpOr6qDS07KExosAG5P29Kk3ks+bvE0UDvdHkrp81m+I1jkmkOQTUUKthtz/L2KarYfSoEb9UUChE7fYee1JxfRtUG/QHUPips9AIiaEkIBCKVjIy47BEJrS4rbBAGiynDAGiyr6pbkZtVZDuzxpXfZY4/gvlDiHe9fUeLSdlwnLf5RO/JfKyDey59R36G1e2U2hQCsaqwmE0kIKcpzmsYWuo6gPaq8l5ZxDGGp2kggtHInoVZlV2YsXv6/L1KvI0HNxmOYXHcg2KFfiUGpUZR0wk0DR6mlcqMuux3bq3G10oCbVrhNhu9kE0nqJzdAcaDbIPJEzgJIRQOo+QKZJ74BqNabpUXOa14pwBHkVRk6Q6Jzgdj09yvVGRWuEkkU/ahzQSLQcmy66GzfL1qEJvInJrY0KQ8kZrNtiKJ3ThLDNMQ2nXRO+6B4Zb2Phrmdh09S0LPibQkAEDVtZtX2goicXZUwskN25nZRxyXwymNrQCfDp5lSi/iJSHfy6a/FVY2nujyTW5shBXnXHw6MElvjF6vxXRDgQCDYO9rm5OkcPa5tloeC4Hr5ro7DYcggywtHdp6rcndX4193ZYI26qiJ5GLISA3ST6CuxiewYSSSRdlBeOarxRTXk6SS7m1StU4bj2brFAu87Qa2nZUZTGvDNUgZRvdWtPhCoyyKbyvcixdfirp3Z1bNg5JqAKdqNHaqiotcW9fUrLVmJA6SNxIPvRFQBdFuD7CpsYdI2rZa24ZEVbArRHjNY0Chy6K4TLn9mfJSbA49F0eyb5J6QOiYMsceLvutLIgxWIWsM2hCVpEqsuZ8o5NHA8mubgG/Er5w6vevc/K/Jng4ZGMZodI+QbHyAXgjnubITlYrgfVtv71y6ktr1dHVJPL27QrAoNCsaLNI5rI4y/kEOjcOi6uHjBsIJG5VrsZruiuEy85l32Po3uL9XrVeTAZcrHeHtaY99+Z9i6vFcPRhve0ejvyXKnJ7fH677nzRWhVZTXOhpoB3FgqzqqcujjOu+nI0oFP6cDiPFq2F9dlMFnfKIPaFux6Uq5NLxjkPbzBGx3UnH98Z4m8vRJNqjSVlzLuIhurx8lpKz5XoNOlriHbAmt0A8k5kYtw2JPkpxh3bykimnltzVchd3yIF1Ag+G+qWO68qcFmk3zu7QWYrtUV+s+SvWXDcXMeTXpdFotBnhJOTkURZTikecR5kA1NseEbJxtIyZXEgh1bA8lUx1YMhvle4N+XJBHLmezAiLSdbnNGoAGr60txOlpqyQPeVhmg71hwtB0EU4UC79FtJ2JQZoCO6PJDmjewd6/BaIQBCwA2ABuszGk4kgIcHEmwQf6rXhsc9kbHburfe0DPJVYxZpIYRzs/+0tM8Ziv2LJh/QAm9RJLr5oNTPRHsVOQC6SOmuO/MfV35q5voj2KiZxM8TWlw33o81Zuzq2awU7VYKm2yVGljGF5oLpQRhmLXMn1qvGg0RlxG5CvcahFqxmm4HsmgCyrKoUqZbtjRy81baqC0JWlaqHaVpWlaIdpEpEqJKo8j8s8i8nGgB9Fhefef7LzbZn1RdY8jut3yiyO9cZyHA21h0D3LmLza7mvd09ONMj2wWvCh7WYeQWUc12+Gw6YtRG5XWPLWxrdLQE0yktIx8ULmcPlLDRrmvOStJdA5o1aSLNdF6XiP8BNX2V5bIcQIXaiDYPl8VKsalXOXdi7Qad0U73VWQQIHkixXJZVGQl0MDqJFgkgXSlIB3qJxeAeVdTzVEr3DEhLHVy39ytlcRkRDzO/hCo02qMv6MGwKPMmlbaozN4ebQNQsuNIHKNWXGdQFC6vcpRu/fpQAOQtN7C6eJ7QNLb3vdJjnd7eDyoEbBA8Q/s3HWHkuO4Wi1lxbDX2B6V7EUtFoKYtsqY0Rft3UGFpw3kAkHyJ9SkwPGRKSDpI2VUTwcJ5NMaSdwglkEDGhA3bY+tXTzWsnw+5ZHlzYYWNc6yQLH9VfI6o3ewoKGtc3Bd4fE43pcupwyOpY2jk0LjEkcNZ0JortcNNZAryRG3PhBge7lTTuFyIARjts2aO5K9ERYorBlY2xLQrYkrEoFmqQOLfRNg6j+SsLSCm2MuNAKKQFroYmNyc4JY+JVOetw2FK4LRIQ2PfkoyfUaEpDqc1vrU9rVZRcQZh5gfBTtVgU8uPMqVoJWokpWlaqJWlajaRKoZKz5uU3Ew5p3HaNpPv6K0uXmPldxANhjw2HxPOt9eXRS3EXTp7rh5V7i97nHck2fal0SHopgFeWvoPcwN1yAetejibojA9S4/C4tUmo8gu0DS9EeGmop2okqoqyye6yFtWGki15LJkuFrwQfdzK9fIA+NzTyIpeUngYLiNloPmpViYNgKL3UxxG9BJtNAA5DZO1lWZ7rwmk0d9tIqlbK6pYaAJJoWVIgOFOAI8iEFrSWktHh5epUW2qMvU6EaASQ4clZaLQSs1vzVDHfvsg32aPerbS9aCvFcdDrBBDuqvtRtK0RBrC2WR5A3GxVcYMmIQPSJPP2q87ggoFAUNginGHNja1xsgAEhDxrYW3VirRadoKzjtMTYyTTTftXQwJGxTW40KWQKQVR6JkjXi2mwm4A0FysB7hJV7dV09asZqDsdjjZCkyJrOQUtQS1IJotVl4HMqDsiNvN7R7SqL7RayHOx285ox/MFA8UxR/jNPs3TA22la554tj9C8+xhUDxeP6sUp/lTCOnaiSuWeKvPo4z/eQoHiWQfRgaPa5XA6xcol65Jzcs8mRj4lUTz8QdGezfG13TwpgdHO4hFg4zppnbDkOrj5BfPMzLkzcuSeU+J5v2epTzsjKnyHd8e5z2GqPIewLKLvdcdWrL19PR2+Vjd1MD1qu+ala5V2fUMBnZwA9StZeALKysla1gAI2VeRO0wuAcASF6cPAryOK6XFsYuuqhj8TL3hslUeq8/PxHHieQ+VoI6ErMeOYjT9MPcp5V7nXYXns4acl49azYXyoxnVG5z3eRDCVXxbisYIkjjkfexAaVcJFlotcQ8ZnPoYUp9tBL5yz3ejhV/qephp3NSNS4fe+KO5Qwt9riUtfFnfXhb7GkphHd1BGoLg9lxR3PLDfYwI7lnO9POl9wA/omB3tY80doPNcH5rmd6eXO7+chSHBIz6b5He15Qdkzxt5vaPaVW7iGKz0siIe14XMbwLF6xg+3dWs4Nit5Qs+CDQ7jOA3nlR+42qzx7BHKRzv9LCf6KTeGwt5Rj4KYwoxyYEFB4/j/Vjnd7IykeOk+hhzn20P6rV3Vo5NCmMdv2Qgw/PGU70ME/zSf2QOJcRd6ONE32uJXREA8lY2IeSAwMjiBjt3ZNJ8mlbg/OdznA9jQrcaICIbLQGepalZrII8p3pZMnuoJHEkd6U8p9ryt4anoVymHO7g0+kXH2kpjh8X2B8F0dKNKZXDEMOMfUHwUxjNH1QtWhPQfJMjL2DR0R2Tb5LVoPkjsz5IM/ZDyS7MLRpUSEFBjHkomNaCEtKI8x8ouG3GMuMbt2fXl5rzVWF9JlhbLE6N4trxRXgcvHdiZMkLh4mOIXHqTHl6ujqzMMwFdU7PTkmW7qNLk7vZtxzXikefa4ofisDCSL9qEL1vnuY/Agc8kxts9aQ3DibyaPghCy01Y8DA8UAp5Ube0quSEIKRA3yUhE1CFFPswn2YQhEBjCNAQhFMMCekIQgKUgEIRD0p6QhCADd1MRexCEExD6wpCGuqEKDp48QELd1YWt9aELUQtTG9Co94Zv4ChCCIy2kmo+XrQcvyahCCDs13QUqX5kgaTrcPZSELUQu9PAoucfepNynA3bj7ShCWIvjzC7YttWhzZDyIKEKKHNpRpCFYh0vKfKrGazJjnbsZG0faEIWep+rp0f3eeIJ3tSAF7oQvM9r/9k=" alt="" />
+  <div class="grow"><h3>Tomato and red lentil soup</h3><div class="meta">10 ingredients &middot; 5 steps &middot; serves 4</div></div>
+  <button class="star on">&#9733;</button></div>
+    <div class="card rcard pic">
+  <img class="shot" src="data:image/jpeg;base64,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" alt="" />
+  <div class="grow"><h3>Dal with spinach</h3><div class="meta">9 ingredients &middot; 6 steps &middot; serves 4</div></div>
+  <button class="star ">&#9734;</button></div>
+    <div class="card rcard pic">
+  <span class="noshot" style="--h:94">R</span>
+  <div class="grow"><h3>Pancakes</h3><div class="meta">6 ingredients &middot; 4 steps &middot; serves 2</div></div>
+  <button class="star ">&#9734;</button></div>
+  </div><div class="gate"><div class="card gatecard">
+    <img class="mark" src="icon.svg" alt="" width="88" height="88" />
+    <h2>You&rsquo;re in</h2>
+    <p class="lead">Install it before you start.</p>
+    <ul>
+      <li><span>&#10003;</span> Opens in one tap, no browser in the way</li>
+      <li><span>&#10003;</span> Works with the wifi down</li>
+      <li><span>&#10003;</span> Keeps the screen awake while you cook</li>
+    </ul>
+    <p class="steps">Open in browser &rarr; menu &rarr; Add to Home screen</p>
+    <button class="primary big">Copy the link first</button>
+    <p class="hint">The link carries the key, so the installed app opens the same box.</p>
+    <button class="ghost skip">Continue in the browser</button>
+  </div></div></div></body></html>

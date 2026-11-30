@@ -36,9 +36,14 @@ const STEPS = [
 const rows = '<div class="inglist">' + INGS.map(([q, n]) =>
   `<span class="q">${q}</span><span class="n">${n}</span><button class="addbtn">+ list</button>`).join('\n')
   + '</div>';
-const header = (back) => `<header>${back ? '<button class="ghost">&lsaquo; Back</button>' : ''}` +
-  `<h1>Recipes</h1><div class="dot on"></div><span class="pill">synced</span>` +
-  `${back ? '' : '<button class="ghost">Sync</button>'}</header>`;
+/* Mirrors Header() in index.html. The fixture is hand-written, so it can drift
+ * from the real markup and show a header the app no longer has — it did once.
+ * Change this whenever Header() changes; check-app pins the real one. */
+const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">&lsaquo; Back</button>' : ''}` +
+  `<button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button>` +
+  `<button class="statusbtn"><span class="dot ${state}"></span>` +
+  `${state === 'on' ? '' : `<span class="statusword">${state === 'pending' ? 'syncing' : 'offline'}</span>`}` +
+  `</button></header>`;
 const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>

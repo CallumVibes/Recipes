@@ -277,5 +277,37 @@ section('the service worker cannot cache a stale shell');
     /cache\.put\(url, res\)/.test(sw));
 }
 
+section('the header lays out the way it reads');
+{
+  /* The title was a bare <h1> carrying flex:1, which is what pushed the sync
+   * status to the far end of the row. Wrapping it in a button for the box
+   * switcher left the flex on the inner element, where it does nothing: the
+   * whole row bunched up to the left. It looked fine at desktop widths, which
+   * is why only a phone screenshot caught it. Pin the grow on whatever lays
+   * out in the header row, not on the text inside it. */
+  /* Comments stripped: the note above names the properties this forbids
+   * leaving off, and a rule that reads prose fires on its own documentation. */
+  const code = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const btn = /\.h1btn \{[^}]*\}/.exec(code);
+  ok('the title control grows to fill the header row', !!btn && /flex:\s*1/.test(btn[0]));
+  ok('and may shrink below its text, so a long box name truncates',
+    !!btn && /min-width:\s*0/.test(btn[0]));
+
+  /* A dot coloured green beside the word "synced" beside a button reading
+   * "Sync" said one thing three times, and the button opened diagnostics
+   * without syncing anything. One control, and no verb it does not perform. */
+  const hdr = /function Header\([\s\S]*?\n\}/.exec(code);
+  ok('there is a header', !!hdr);
+  ok('the status is one control, not a dot plus a label',
+    !!hdr && !/<span class="pill">\$\{label\}<\/span>/.test(hdr[0]));
+  ok('nothing in the header is labelled with a verb it does not do',
+    !!hdr && !/>Sync</.test(hdr[0]),
+    'the old Sync button called showDiag');
+  ok('the healthy state is the dot alone, with no word to read',
+    !!hdr && /cls === 'on' \? null :/.test(hdr[0]));
+  ok('and the status control is reachable without sight of the colour',
+    !!hdr && /aria-label=\$\{`Sync status/.test(hdr[0]));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

@@ -1,0 +1,349 @@
+<!doctype html><html><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>
+  /* System fonts only. Pantry loads Bricolage Grotesque from Google Fonts;
+     the kitchen tablet has no Google services and the wifi is patchy, so the
+     harness drops that network dependency. Revisit when the real UI lands. */
+  :root {
+    --paper:#f4f1ea; --card:#fffdf8; --edge:#e2ded2;
+    --ink:#231f1a; --soft:#6b6459; --faint:#a39b8d; --line:#e6e2d6;
+    --accent:#8a4f2d; --good:#3f6b45; --bad:#9c3328; --warn:#8a6d1f;
+    --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
+  body { font-size:1.0625rem; line-height:1.5; padding-bottom:5rem; }
+
+  /* The kitchen tablet is a 1280x800 panel, but Android lays the page out in
+     CSS pixels — the panel divided by the device pixel ratio — so the real
+     viewport is more like 853x533 and everything sized in rem came out a
+     third too big. Height is the honest signal here: a landscape screen with
+     little of it is a tablet short of room, where a phone held upright has
+     plenty of height and wants the larger text. Scaling the root scales the
+     whole layout with it, since everything else is in rem. */
+  @media (orientation:landscape) and (max-height:640px) { html { font-size:13.5px; } }
+  @media (orientation:landscape) and (max-height:540px) { html { font-size:12.5px; } }
+  #app { max-width:62rem; margin:0 auto; padding:0 1rem; }
+  /* Columns appear whenever there is room, with no pixel breakpoint. A
+     tablet's CSS viewport width depends on its pixel density, so keying off
+     a px width guesses wrong on exactly the device this app is for. */
+  .auto-cols { display:grid; gap:.7rem; align-items:start;
+    grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); }
+  .narrow { max-width:40rem; margin:0 auto; }
+  .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
+    letter-spacing:.08em; text-transform:uppercase; font-weight:600; padding:.8rem 0 .1rem; }
+  .steps li.stephead::before { content:''; min-width:1.3rem; }
+
+  header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
+    background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
+  header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
+               overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
+               border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
+  .statusbtn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .statusword { font-size:.78rem; }
+  .dot.on { background:var(--good); } .dot.pending { background:var(--warn); } .dot.off { background:var(--bad); }
+
+  button { font:inherit; font-size:1rem; border:1px solid var(--edge); background:var(--card); color:var(--ink);
+    border-radius:.6rem; padding:.7rem 1rem; cursor:pointer; min-height:2.9rem; }
+  button:active { transform:translateY(1px); }
+  button.primary { background:var(--ink); color:var(--paper); border-color:var(--ink); font-weight:500; }
+  button.ghost { background:transparent; border-color:transparent; color:var(--soft); padding:.5rem .6rem; }
+  button.danger { color:var(--bad); border-color:#e6cdc8; }
+  .row { display:flex; gap:.5rem; align-items:center; flex-wrap:wrap; }
+  .grow { flex:1; }
+
+  input,textarea { font:inherit; font-size:1rem; width:100%; background:var(--card); color:var(--ink);
+    border:1px solid var(--edge); border-radius:.6rem; padding:.7rem .8rem; }
+  textarea { resize:vertical; line-height:1.55; }
+  label { display:block; font-size:.82rem; color:var(--soft); margin:.9rem 0 .3rem; font-weight:500; }
+  .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
+
+  .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.75rem .9rem; margin:.5rem 0; }
+  .searchbar { position:relative; margin:0 0 .7rem; }
+  .searchbar input { width:100%; padding-right:2.6rem; }
+  .clearq { position:absolute; right:.35rem; top:50%; transform:translateY(-50%);
+            border:0; background:transparent; font-size:1.4rem; line-height:1;
+            min-width:2.2rem; min-height:2.2rem; color:var(--faint); cursor:pointer; }
+  .star { border:0; background:transparent; cursor:pointer; padding:.2rem .35rem;
+          min-width:2.6rem; min-height:2.6rem; font-size:1.3rem; line-height:1;
+          color:var(--faint); }
+  .star.on { color:#d4a01a; }
+  .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
+  .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
+  .titlerow h2 { flex:1; }
+  /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
+     and a ragged row of cards is harder to read than a cropped one. */
+  .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
+           object-fit:cover; background:var(--line); }
+  /* Pictures are shown at about the size they are stored at.
+     A single Nostr event holds roughly 30 KB of image, which is a 480px
+     photograph of food — enough texture in one to use the whole budget. A
+     card the width of a phone is around 1000 device pixels, so filling it
+     meant upscaling that picture twofold and it looked like it. Displayed
+     small it is sharp, and the grid still reads as a board of photographs.
+     Cards without a picture keep the same shape so it does not go ragged. */
+  /* Cards fill their row rather than leaving a hole under a short one.
+     A grid row is as tall as its tallest card, and one recipe carrying
+     eight tags made every card beside it sit above a gap. */
+  .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; height:100%; }
+  /* And the tall card is cut down to size: three lines of tags is plenty to
+     recognise a recipe by, and the rest was making the row tall for nobody. */
+  .rcard .meta { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+                 overflow:hidden; }
+  .rcard h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+              overflow:hidden; }
+  .rcard.pic .shot, .rcard.pic .noshot {
+      width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
+  .rcard.pic .shot { object-fit:cover; background:var(--line); }
+  /* Not a photograph and not pretending to be one: a coloured tile with the
+     recipe's initial, the colour fixed by the title so it never changes. */
+  .noshot { display:grid; place-items:center; font-weight:600; line-height:1;
+            color:hsl(var(--h), 32%, 38%);
+            background:linear-gradient(135deg, hsl(var(--h), 34%, 88%), hsl(var(--h), 28%, 79%)); }
+  .rcard.pic .noshot { font-size:2.1rem; display:grid; place-items:center; }
+  .hero.noshot { display:grid; place-items:center; }
+  /* Beside the title rather than above it, for the same reason as the
+     cards: at 10rem the stored picture is shown at or below its own
+     resolution on a dense screen, so it stays sharp. */
+  .headrow { display:flex; gap:.9rem; align-items:flex-start; }
+  .hero { width:10rem; height:7.5rem; flex:none; object-fit:cover; border-radius:.7rem;
+          display:block; background:var(--line); }
+  @media (max-width:26rem) { .hero { width:7.5rem; height:5.6rem; } }
+  .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
+  .editor label .hint { font-weight:400; }
+  .startrow { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; flex-wrap:wrap; }
+  /* Save follows the page rather than sitting under the fold: the two long
+     boxes used to push it past the bottom of a phone, and nothing on this
+     form is saved until it is pressed. */
+  .editbar { position:sticky; bottom:0; z-index:5; display:flex; gap:.5rem;
+             margin:1.1rem -1rem 0; padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));
+             background:var(--card); border-top:1px solid var(--line); }
+  /* On a short landscape screen a permanent bar costs more height than the
+     scroll it saves, and the two boxes sit side by side there anyway, so
+     Save is never far. */
+  @media (max-height:520px) { .editbar { position:static; } }
+  .dangerzone { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
+                margin-top:1.6rem; padding-top:.9rem; border-top:1px solid var(--line); }
+  button.ghost.danger { color:var(--bad); }
+  .picrow .thumb { width:3.4rem; height:3.4rem; }
+  .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
+  .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  .rcard h3 { margin:0; font-size:1.05rem; font-weight:600; }
+  .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
+  .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
+
+  /* A dimmed backdrop rather than a flat fill: the card has to read as the
+     only thing on screen. (It said var(--bg) once, which is not a variable
+     this app has — so it resolved to nothing and the gate floated over the
+     list instead of covering it.) */
+  .h1btn { flex:1; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
+           padding:0; cursor:pointer; color:inherit; font:inherit; }
+  .h1btn .caret { color:var(--faint); font-size:.8em; }
+  .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
+
+  .sheet-overlay { position:fixed; inset:0; z-index:70; background:#231f1a8c;
+                   display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { width:100%; max-width:34rem; background:var(--paper); border-radius:1rem 1rem 0 0;
+           padding:1.1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
+           max-height:88vh; overflow:auto; box-shadow:0 -.5rem 2rem #0003; }
+  .sheet h2 { margin:.1rem 0 .8rem; font-size:1.1rem; }
+  .boxrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
+            border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .boxrow .tick { width:1.2rem; color:var(--good); }
+  .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
+             color:inherit; cursor:pointer; }
+  .boxrow.active .boxname { font-weight:600; }
+  .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
+  .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
+          padding:1.2rem; background:#231f1af2; overflow:auto;
+          animation:gatein .22s ease-out both; }
+  .gatecard { text-align:center; display:flex; flex-direction:column; align-items:center;
+              gap:.45rem; padding:2rem 1.4rem 1.5rem; max-width:24rem;
+              box-shadow:0 1.5rem 3rem #0005; border:0;
+              animation:cardin .26s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes gatein { from { opacity:0 } to { opacity:1 } }
+  @keyframes cardin { from { opacity:0; transform:translateY(1.2rem) scale(.97) } }
+  @media (prefers-reduced-motion:reduce) {
+    .gate, .gatecard { animation:none; }
+  }
+  .gatecard .mark { width:5.5rem; height:5.5rem; border-radius:1.4rem;
+                    box-shadow:0 .4rem 1.2rem #8a4f2d26; }
+  .gatecard h2 { margin:.7rem 0 0; font-size:1.6rem; letter-spacing:-.01em; }
+  .gatecard .lead { color:var(--soft); margin:.1rem 0 .3rem; line-height:1.45; }
+  .gatecard ul { list-style:none; margin:.2rem 0 .3rem; padding:0; text-align:left;
+                 display:grid; gap:.35rem; width:100%; }
+  .gatecard li { display:flex; gap:.55rem; align-items:flex-start; color:var(--ink);
+                 font-size:.95rem; line-height:1.35; }
+  .gatecard li span { color:var(--accent); font-weight:700; }
+  .gatecard .steps { font-family:var(--mono); font-size:.85rem; margin:.3rem 0 0;
+                     color:var(--soft); }
+  .gatecard .hint { margin:.1rem 0 0; }
+  button.primary.big { width:100%; padding:1rem; font-size:1.05rem; margin-top:.7rem;
+         background:var(--accent); border-color:var(--accent); color:#fff;
+         box-shadow:0 .4rem 1rem #8a4f2d40; }
+  .skip { margin-top:.5rem; color:var(--soft); text-decoration:underline; }
+  .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
+    border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
+
+  /* diagnostics — the reason this build exists */
+  .diag { font-family:var(--mono); font-size:.78rem; line-height:1.6; }
+  .diag table { width:100%; border-collapse:collapse; }
+  .diag td { padding:.22rem .4rem .22rem 0; vertical-align:top; border-bottom:1px solid var(--line); }
+  .diag td:first-child { color:var(--soft); white-space:nowrap; width:11rem; }
+  .diag .k { overflow-wrap:anywhere; }
+  .diag h4 { font-family:var(--sans); font-size:.9rem; margin:0 0 .4rem; }
+  .diag .sub { color:var(--faint); }
+  /* A narrow screen has no room for a label column and a 64-character hex
+     value beside it — that is what broke npubs and event ids into four
+     ragged lines. Rows marked wide put the value under its label instead.
+     Only those rows: stacking the short ones too would double the length of
+     a page that is already mostly scrolling. */
+  @media (max-width: 34rem) {
+    .diag tr.wide { display:block; border-bottom:1px solid var(--line); padding:.3rem 0; }
+    .diag tr.wide td { display:block; border:0; padding:0; }
+    .diag tr.wide td:first-child { width:auto; font-size:.72rem; }
+    .diag td:first-child { width:8.5rem; }
+  }
+  .log { font-family:var(--mono); font-size:.72rem; background:#fffdf8; border:1px solid var(--edge);
+    border-radius:.6rem; padding:.6rem; max-height:16rem; overflow:auto; white-space:pre-wrap; }
+  .log .t { color:var(--faint); }
+  .pill { font-family:var(--mono); font-size:.7rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.1rem .5rem; color:var(--soft); }
+  .toastbtn { margin-left:.7rem; border:1px solid currentColor; background:transparent;
+              color:inherit; border-radius:.5rem; padding:.25rem .7rem; font:inherit;
+              font-weight:600; cursor:pointer; min-height:2.2rem; }
+  .toast { position:fixed; left:50%; transform:translateX(-50%); bottom:5.2rem; z-index:40;
+    background:var(--ink); color:var(--paper); padding:.7rem 1.1rem; border-radius:2rem;
+    font-size:.92rem; box-shadow:0 .3rem 1rem #0003; max-width:min(90vw,30rem); text-align:center; }
+  /* One grid for the whole list rather than a flex row per ingredient: the
+     quantity column then sizes itself to the longest quantity and every name
+     starts on the same edge, and in a narrow column the name wraps on its own
+     instead of the row breaking apart. */
+  .inglist { display:grid; grid-template-columns:auto minmax(0,1fr) auto; column-gap:0; }
+  .inglist > * { border-bottom:1px solid var(--line); }
+  .inglist > :nth-last-child(-n+3) { border-bottom:0; }
+  .inglist .q { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap;
+    padding:.55rem .55rem .55rem 0; }
+  .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
+  .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
+    font-size:.82rem; white-space:nowrap; }
+  /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
+     and landed on top of the first button in a narrow column; this is a grid
+     row that wraps as a unit. */
+  .servings { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
+  .servings .slabel { font-size:.82rem; color:var(--soft); }
+  .servings .step { min-width:2.9rem; min-height:2.9rem; padding:.4rem .7rem; font-size:1.2rem;
+    line-height:1; font-weight:500; }
+  .servings .scount { font-size:1.25rem; font-weight:600; min-width:1.8rem; text-align:center; }
+  .servings .reset { font-size:.78rem; padding:.3rem .5rem; min-height:0; text-decoration:underline; }
+  .scaler { display:flex; gap:.35rem; flex-wrap:wrap; }
+  .scaler button { padding:.45rem .7rem; min-height:2.4rem; font-size:.9rem; }
+  .scaler button[aria-pressed="true"] { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .steps { counter-reset:step; padding:0; margin:.3rem 0 0; list-style:none; }
+  .steps li { counter-increment:step; display:flex; gap:.75rem; padding:.5rem 0; }
+  .steps li::before { content:counter(step); font-family:var(--mono); font-size:.8rem; color:var(--faint);
+    min-width:1.3rem; flex:none; padding-top:.15rem; }
+  /* Cooking mode. Sized for a 10" tablet propped on a counter and read from
+     arm's length, tapped with a knuckle. Everything here is deliberately
+     bigger than the rest of the app. */
+  .cook { position:fixed; inset:0; z-index:50; background:var(--paper); display:flex; flex-direction:column; }
+  .cook-top { display:flex; align-items:center; gap:.7rem; padding:.7rem 1rem .5rem; }
+  .cook-top .count { font-family:var(--mono); font-size:.85rem; color:var(--soft); }
+  .cook-top button { padding:.5rem .8rem; min-height:2.6rem; }
+  .progress { height:.3rem; background:var(--line); margin:0 1rem; border-radius:1rem; overflow:hidden; }
+  .progress i { display:block; height:100%; background:var(--accent); transition:width .18s ease; }
+  .cook-main { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .cook-body { flex:1; min-height:0; overflow-y:auto; padding:1.4rem 1.3rem 1rem; display:flex;
+    flex-direction:column; justify-content:center; touch-action:pan-y; }
+  /* A line of text wider than about 30 words is hard to track back from on a
+     1280px screen, so the step is capped and centred rather than stretched. */
+  .cook-step, .cook-label { max-width:26em; margin-left:auto; margin-right:auto; width:100%; }
+  .cook-side { display:none; background:var(--card); }
+  .cook-side.open { display:block; max-height:42vh; overflow-y:auto; border-top:1px solid var(--line);
+    padding:.1rem 1rem .3rem; }
+  .side-head { display:none; font-size:.8rem; letter-spacing:.08em; text-transform:uppercase;
+    color:var(--soft); padding:.7rem 0 .1rem; position:sticky; top:0; background:var(--card); }
+  .cook-label { font-size:.85rem; color:var(--accent); letter-spacing:.09em; text-transform:uppercase;
+    margin-bottom:.7rem; font-weight:600; }
+  .cook-step { font-size:clamp(1.1rem, min(4vw, 4.4vh), 2.3rem); line-height:1.36; margin:0; }
+  .cook-done { font-size:clamp(1.4rem,3.6vw,2rem); text-align:center; color:var(--soft); }
+  .cook-nav { display:flex; gap:.6rem; padding:.9rem 1rem calc(.9rem + env(safe-area-inset-bottom)); }
+  .cook-nav button { min-height:4.3rem; font-size:1.15rem; font-weight:500; }
+  .cook-nav .next { flex:3; }
+  .cook-nav .back { flex:1; }
+  .cook-tools { display:flex; gap:.6rem; padding:0 1rem; }
+  .cook-tools button { flex:1; min-height:3.1rem; font-size:1rem; }
+  .timersub { display:block; font-family:var(--sans,inherit); font-size:.72rem;
+              color:var(--faint); letter-spacing:.02em; margin-top:.1rem; }
+  .timer.ringing .timersub { color:inherit; opacity:.85; }
+  .timer { font-family:var(--mono); font-size:clamp(2rem,7vw,3.4rem); text-align:center; padding:.3rem 0 .1rem;
+    letter-spacing:.02em; }
+  .timer.ringing { color:var(--bad); }
+  .cook-side .inglist .n { font-size:1.02rem; padding:.6rem .55rem .6rem 0; }
+  .cook-side .inglist .q { font-size:.88rem; padding:.6rem .55rem .6rem 0; }
+  .cook-side .inglist .addbtn { min-height:2.6rem; padding:.45rem .8rem; font-size:.9rem; }
+
+  /* --- landscape on a tablet (the kitchen device is 1280x800) --------------
+     Wide and short: the portrait stack wastes the width and squeezes the
+     height until the ingredients drawer shows one row. Side by side instead,
+     with the ingredients always open so they need no tap at all. */
+  /* Aspect ratio, not width: 1280x800 and 800x500 are the same shape and want
+     the same layout, whatever the density reports. */
+  @media (min-width:56rem) and (min-aspect-ratio:5/4) {
+    .cook-main { flex-direction:row; }
+    .cook-body { flex:1 1 62%; justify-content:flex-start; padding:1.1rem 1.4rem .6rem; }
+    .cook-step { font-size:clamp(1.1rem, min(2.6vw, 4.6vh), 2.1rem); }
+    .cook-side { display:block; flex:1 1 38%; max-height:none; overflow-y:auto;
+      border-top:0; border-left:1px solid var(--line); padding:0 1rem .4rem; }
+    .side-head { display:block; }
+    .toggle-ings { display:none; }          /* always visible, nothing to toggle */
+    .cook-nav button { min-height:3.6rem; }
+    .cook-nav { padding:.6rem 1rem calc(.6rem + env(safe-area-inset-bottom)); }
+    .cook-timerbtn { padding-bottom:.5rem; }
+    .timer { font-size:clamp(1.6rem,3.4vw,2.4rem); padding:.1rem 0 0; }
+  }
+  .wakewarn { font-size:.8rem; color:var(--warn); padding:0 1rem .3rem; text-align:center; }
+  .seg { display:flex; gap:.3rem; background:var(--line); padding:.25rem; border-radius:.7rem;
+    margin:.6rem 0 .5rem; }
+  .seg button { flex:1; border:0; background:transparent; border-radius:.5rem; min-height:2.9rem;
+    font-size:1rem; color:var(--soft); }
+  .seg button[aria-pressed="true"] { background:var(--card); color:var(--ink); font-weight:600;
+    box-shadow:0 1px 2px #0001; }
+  .filebtn { display:inline-flex; align-items:center; justify-content:center; gap:.4rem;
+    border:1px solid var(--edge); background:var(--card); border-radius:.6rem; padding:.7rem 1rem;
+    min-height:2.9rem; font-size:1rem; cursor:pointer; text-align:center; }
+  .filebtn input { display:none; }
+  .updatepill { background:var(--accent); color:#fff; border-color:var(--accent); font-size:.78rem;
+    padding:.3rem .7rem; min-height:0; border-radius:1rem; font-family:var(--sans); }
+  .timerpill { font-family:var(--mono); font-size:.8rem; border:1px solid var(--edge); border-radius:1rem;
+    padding:.25rem .6rem; background:var(--card); cursor:pointer; }
+  .timerpill.ringing { background:var(--bad); color:#fff; border-color:var(--bad); }
+  /* A 10" tablet in landscape has about 400 css pixels of height. Give the
+     step the room by trimming everything around it. */
+  @media (max-height:34rem) {
+    .cook-top { padding:.35rem .8rem .25rem; }
+    .cook-top button { min-height:2.2rem; padding:.3rem .6rem; }
+    .cook-body { padding:.7rem 1rem .4rem; }
+    .cook-nav { padding:.45rem .8rem calc(.45rem + env(safe-area-inset-bottom)); gap:.45rem; }
+    .cook-nav button { min-height:3rem; font-size:1.02rem; }
+    .cook-tools { padding:0 .8rem .35rem; }
+    .cook-tools button { min-height:2.6rem; font-size:.92rem; }
+    .cook-side.open { max-height:38vh; }
+    .timer { font-size:clamp(1.3rem,5vh,2rem); padding:0; }
+  }
+  .warnbox { background:#fdf6e3; border:1px solid #e8dcb8; border-radius:.6rem; padding:.7rem .9rem;
+    font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
+</style>
+<style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
+<body><div id="app"><header><button class="ghost">&lsaquo; Back</button><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><button class="statusbtn"><span class="dot on"></span></button></header><div class="narrow">
+    <div class="seg">
+      <button aria-pressed="true">Link</button><button>Photo</button>
+    </div>
+    <div class="card">
+      <input placeholder="https://&hellip;" />
+      <button class="primary" style="width:100%;margin-top:.6rem">Import</button>
+    </div>
+    <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
+  </div></div></body></html>
