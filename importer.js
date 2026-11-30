@@ -234,11 +234,36 @@ export function importRecipe(input, sourceUrl) {
     notes: extractNotes(node, sourceUrl),
     ingredients: extractIngredients(node),
     steps: extractSteps(node).map((s) => normaliseFractions(s)),
+    imageUrl: extractImageUrl(node, sourceUrl),
   };
   if (!fields.title && !fields.ingredients.length) {
     return { ok: false, reason: 'found a recipe but it had no title or ingredients' };
   }
   return { ok: true, fields };
+}
+
+/* schema.org lets image be a string, an array of them, or an ImageObject,
+ * and a page often offers several crops of the same photograph. The first
+ * usable one is taken: sites list their preferred crop first, and anything
+ * fancier would be guessing.
+ *
+ * Only http(s) is accepted, and it is resolved against the page it came
+ * from, so a relative path works and a data: or javascript: URL from a
+ * hostile page does not become something the app goes and fetches. */
+export function extractImageUrl(node, sourceUrl) {
+  const seen = [];
+  const walk = (v, depth) => {
+    if (seen.length || depth > 3 || v == null) return;
+    if (typeof v === 'string') { seen.push(v); return; }
+    if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+    if (typeof v === 'object') walk(v.url !== undefined ? v.url : v.contentUrl, depth + 1);
+  };
+  walk(node && node.image, 0);
+  const raw = clean(seen[0] || '').trim();
+  if (!raw) return '';
+  let url;
+  try { url = new URL(raw, sourceUrl || undefined); } catch { return ''; }
+  return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : '';
 }
 
 /* The proxy returns the page's JSON-LD blocks rather than the page, so try

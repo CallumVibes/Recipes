@@ -306,7 +306,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.17';</script>
+<script>window.__BUILD = '2026-11-30.18';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1083,6 +1083,39 @@ const IMAGE_STEPS = [
   [480, 0.35], [480, 0.2], [400, 0.3], [320, 0.4],
 ];
 
+/* A page's own photograph of the dish, pulled in behind the import.
+ *
+ * It has to come through the proxy: a browser can load another site's image
+ * but the canvas is tainted the moment it is drawn, so there is no way to
+ * make a thumbnail of it here. Failure is silent by design — the recipe is
+ * already saved and a missing picture is not worth an error message. */
+async function fetchRecipePicture(imageUrl, recipeId) {
+  const { proxyUrl, authSecret } = store.get();
+  if (!proxyUrl || !imageUrl) return;
+  try {
+    const ts = Math.floor(Date.now() / 1000);
+    const headers = { 'x-ts': String(ts) };
+    if (authSecret) headers['x-sig'] = await signRequest(authSecret, ts, imageUrl);
+    const res = await fetch(`${proxyUrl}/image?url=${encodeURIComponent(imageUrl)}`, { headers });
+    if (!res.ok) { pushLog(`recipe picture: proxy returned ${res.status}`); return; }
+    const blob = await res.blob();
+    const dataUrl = await recipeThumbnail(blob);
+    if (!dataUrl) { pushLog('recipe picture: would not compress small enough'); return; }
+    /* The draft may still be unsaved, so the picture goes onto the draft on
+     * screen; saving carries it through. If it has been saved already, write
+     * to the stored recipe instead. */
+    const st = store.get();
+    if (st.editing && st.editing.id === recipeId) {
+      store.set({ editing: { ...st.editing, image: dataUrl } });
+    } else if (sync.box[recipeId]) {
+      sync.mutate(recipeId, (r, c) => (r ? setFields(r, c, { image: dataUrl }) : r));
+    }
+    pushLog(`recipe picture attached (${Math.round(dataUrl.length / 1024)} KB)`);
+  } catch (e) {
+    pushLog(`recipe picture failed: ${e}`);
+  }
+}
+
 async function recipeThumbnail(file) {
   let last = '';
   for (const [edge, q] of IMAGE_STEPS) {
@@ -1303,6 +1336,8 @@ const actions = {
       ingredients: draft.ingredients.split('\n').map(parseIngredientLine).filter(Boolean),
       steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
     };
+    // A picture fetched during an import rides along on the draft.
+    if (draft.image) patch.image = draft.image;
     sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
@@ -1425,8 +1460,13 @@ const actions = {
         return;
       }
       pushLog(`imported "${out.fields.title}" from ${u}${rough ? ' (page text)' : ''}`);
-      store.set({ importBusy: false, importNote: '', screen: 'edit', isNew: true, editing: draftFromFields(out.fields) });
+      const draft = draftFromFields(out.fields);
+      store.set({ importBusy: false, importNote: '', screen: 'edit', isNew: true, editing: draft });
       if (rough) showToast('Read from the page text — check it over');
+      /* The picture comes after the recipe is on screen, not before: it is
+       * the slow part, it is the part most likely to fail, and nobody should
+       * wait on a photograph to start reading a recipe. */
+      if (out.fields.imageUrl) fetchRecipePicture(out.fields.imageUrl, draft.id);
     } catch (e) {
       store.set({ importBusy: false, importNote: '',
         importError: 'Could not reach the import proxy — offline, or the worker is down. You can still write the recipe out by hand.' });
@@ -1515,6 +1555,7 @@ function draftFromFields(f) {
     notes: f.notes || '',
     ingredients: (f.ingredients || []).map((i) => formatIngredient(i)).join('\n'),
     steps: (f.steps || []).join('\n'),
+    image: '',
   };
 }
 

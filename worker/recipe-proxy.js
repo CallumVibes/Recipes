@@ -55,6 +55,7 @@ const ALLOWED_ORIGINS = [
 
 const MAX_BYTES = 3_000_000;        // stop reading a page after this
 const MAX_TEXT_CHARS = 24_000;      // a long recipe page is well under this
+const MAX_IMAGE_BYTES = 8_000_000;  // a recipe photo well above any reasonable one
 const MAX_VISION_BYTES = 6_000_000; // a downscaled photo is ~100-400 KB
 const VISION_TIMEOUT_MS = 60_000;   // a vision model is slower than a page fetch
 const AUTH_WINDOW_SECONDS = 300;
@@ -118,6 +119,84 @@ async function checkSignature(env, request, rawBody) {
   }
   const expected = await hmacHex(env.AUTH_SECRET, `${ts}.${rawBody}`);
   return sameSecret(expected, sig) ? null : 'this proxy is locked to one household';
+}
+
+/* The picture a recipe page publishes in its structured data.
+ *
+ * A browser can load another site's image but cannot read its pixels — the
+ * canvas is tainted the moment it is drawn, and toDataURL throws — so there
+ * is no way to make a thumbnail of it client-side. It has to come back
+ * through here, where it arrives same-origin and the canvas stays clean.
+ *
+ * Signed like /vision rather than open like the page route: this one moves
+ * real bytes, and an open image proxy is worth more to a stranger than an
+ * open scraper of ld+json. The signature covers the URL, since there is no
+ * body to sign. */
+async function handleImage(request, env, origin) {
+  const target = new URL(request.url).searchParams.get('url');
+  if (!target) return json({ ok: false, reason: 'pass ?url=' }, 400, origin);
+  const bad = checkTarget(target);
+  if (bad) return json({ ok: false, reason: bad }, 400, origin);
+
+  const denied = await checkSignature(env, request, target);
+  if (denied) return json({ ok: false, reason: denied }, 403, origin);
+
+  let res;
+  try {
+    res = await fetch(target, {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      headers: { 'user-agent': UA, accept: 'image/*' },
+    });
+  } catch {
+    return json({ ok: false, reason: 'could not fetch that picture' }, 502, origin);
+  }
+  if (!res.ok) return json({ ok: false, reason: `that picture returned ${res.status}` }, 502, origin);
+
+  const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (!/^image\/(jpeg|png|webp|gif|avif)$/.test(type)) {
+    return json({ ok: false, reason: 'that link is not a picture' }, 415, origin);
+  }
+  const declared = Number(res.headers.get('content-length') || 0);
+  if (declared > MAX_IMAGE_BYTES) {
+    return json({ ok: false, reason: 'that picture is too large' }, 413, origin);
+  }
+
+  /* Read with a cap rather than trusting content-length, which is optional
+   * and can lie. Unlike the page route there is nothing useful in a truncated
+   * image, so an oversized one is refused outright. */
+  const buf = await readCappedBytes(res, MAX_IMAGE_BYTES);
+  if (buf === null) return json({ ok: false, reason: 'that picture is too large' }, 413, origin);
+
+  return new Response(buf, {
+    status: 200,
+    headers: {
+      'content-type': type,
+      'access-control-allow-origin': origin || '*',
+      'cache-control': 'no-store',
+    },
+  });
+}
+
+/* Returns the body as a Uint8Array, or null if it runs past the cap.
+ * Distinct from readCapped, which truncates and keeps what it has: half a
+ * page of HTML is still worth parsing, half a JPEG is not. */
+async function readCappedBytes(res, cap) {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const parts = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > cap) { try { await reader.cancel(); } catch {} return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 async function handleVision(request, env, origin) {
@@ -315,6 +394,10 @@ export default {
       });
     }
     const path = new URL(request.url).pathname.replace(/\/+$/, '');
+    if (path === '/image') {
+      if (request.method !== 'GET') return json({ ok: false, reason: 'GET only' }, 405, origin);
+      return handleImage(request, env, origin);
+    }
     if (path === '/vision') {
       if (request.method !== 'POST') return json({ ok: false, reason: 'POST only' }, 405, origin);
       return handleVision(request, env, origin);

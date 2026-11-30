@@ -365,5 +365,89 @@ section('html to something the parser can read');
   ok('a huge page is capped', long.length <= 24000, String(long.length));
 }
 
+section('fetching a recipe photograph');
+{
+  const PIXEL = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const img = (type = 'image/jpeg', body = PIXEL, status = 200, headers = {}) =>
+    stub(async () => new Response(body, { status, headers: { 'content-type': type, ...headers } }));
+  const get = async (url = 'https://cdn.example.com/soup.jpg', env = {}, extra = {}) => {
+    const res = await handler.fetch(new Request(
+      `https://proxy.example/image?url=${encodeURIComponent(url)}`,
+      { headers: { origin: ORIGIN, ...extra } }), env);
+    const type = res.headers.get('content-type') || '';
+    let body = null;
+    if (type.startsWith('image/')) body = new Uint8Array(await res.arrayBuffer());
+    else { try { body = await res.json(); } catch {} }
+    return { status: res.status, type, body, cors: res.headers.get('access-control-allow-origin') };
+  };
+
+  img();
+  let r = await get();
+  ok('an image comes back as bytes', r.status === 200 && r.body instanceof Uint8Array, JSON.stringify(r.body));
+  ok('with its own content type', r.type === 'image/jpeg', r.type);
+  ok('and CORS, or the canvas is tainted and this was all pointless',
+    r.cors === ORIGIN || r.cors === '*', String(r.cors));
+  ok('the bytes are unchanged', r.body.length === PIXEL.length && r.body[0] === 0xff);
+
+  img('image/webp'); ok('webp is allowed', (await get()).status === 200);
+  img('image/png'); ok('png too', (await get()).status === 200);
+
+  /* The whole point is to hand bytes to a canvas. Anything that is not an
+   * image is either a mistake or someone using this as an open proxy. */
+  img('text/html');
+  r = await get();
+  ok('html is refused', r.status === 415 && /not a picture/.test(r.body.reason), JSON.stringify(r.body));
+  img('application/json');
+  ok('so is json', (await get()).status === 415);
+
+  img('image/jpeg', PIXEL, 404);
+  r = await get();
+  ok('an upstream 404 is reported, not passed off as a picture',
+    r.status === 502 && /404/.test(r.body.reason), JSON.stringify(r.body));
+
+  img('image/jpeg', PIXEL, 200, { 'content-length': '99000000' });
+  r = await get();
+  ok('an oversized picture is refused on content-length',
+    r.status === 413 && /too large/.test(r.body.reason), JSON.stringify(r.body));
+
+  // content-length is optional and can lie, so the read is capped as well.
+  img('image/jpeg', new Uint8Array(9_000_000));
+  ok('and refused again when it lies about its size', (await get()).status === 413);
+
+  // The SSRF guard from the page route has to cover this one too.
+  img();
+  ok('a local address is refused', (await get('http://127.0.0.1/x.jpg')).status === 400);
+  ok('so is a private range', (await get('http://192.168.1.1/x.jpg')).status === 400);
+
+  r = await get('https://cdn.example.com/a.jpg', {});
+  ok('no url at all is a 400', (await (async () => {
+    const res = await handler.fetch(new Request('https://proxy.example/image', { headers: { origin: ORIGIN } }), {});
+    return { status: res.status };
+  })()).status === 400);
+
+  // Signed like /vision: this one moves real bytes.
+  img();
+  r = await get('https://cdn.example.com/soup.jpg', { AUTH_SECRET: 'sek' });
+  ok('an unsigned request is refused when the proxy is locked',
+    r.status === 403 && /one household/.test(r.body.reason), JSON.stringify(r.body));
+
+  const url = 'https://cdn.example.com/soup.jpg';
+  const ts = String(Math.floor(Date.now() / 1000));
+  const { signRequest: sign } = await import('../vision.js');
+  const sig = await sign('sek', ts, url);
+  img();
+  r = await get(url, { AUTH_SECRET: 'sek' }, { 'x-ts': ts, 'x-sig': sig });
+  ok('a correctly signed one gets through', r.status === 200, JSON.stringify(r.body));
+  img();
+  r = await get(url, { AUTH_SECRET: 'sek' }, { 'x-ts': ts, 'x-sig': 'deadbeef' });
+  ok('a wrong signature does not', r.status === 403);
+
+  ok('POST is refused', (await (async () => {
+    const res = await handler.fetch(new Request(`https://proxy.example/image?url=${encodeURIComponent(url)}`,
+      { method: 'POST', headers: { origin: ORIGIN } }), {});
+    return { status: res.status };
+  })()).status === 405);
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

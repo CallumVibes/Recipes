@@ -5,7 +5,7 @@
  */
 import {
   importRecipe, extractJsonLdBlocks, findRecipeNode, extractSteps, extractServings,
-  extractTags, parseDuration, decodeEntities, clean, parseRecipeText, importPastedText, collapseBrackets,
+  extractTags, parseDuration, decodeEntities, clean, parseRecipeText, importPastedText, collapseBrackets, extractImageUrl,
 } from './importer.js';
 
 let pass = 0, fail = 0;
@@ -325,6 +325,53 @@ section('brackets inside brackets');
 
   ok('clean() applies it, so every import route benefits',
     clean('garlic ((crushed))') === 'garlic (crushed)');
+}
+
+section("the page's own photograph");
+{
+  const S = 'https://example.com/recipes/soup';
+  const u = (image) => extractImageUrl({ image }, S);
+
+  ok('a plain url', u('https://cdn.example.com/a.jpg') === 'https://cdn.example.com/a.jpg');
+  ok('the first of several crops, since sites list their preferred one first',
+    u(['https://cdn.example.com/1x1.jpg', 'https://cdn.example.com/4x3.jpg'])
+      === 'https://cdn.example.com/1x1.jpg');
+  ok('an ImageObject', u({ '@type': 'ImageObject', url: 'https://cdn.example.com/o.jpg' })
+    === 'https://cdn.example.com/o.jpg');
+  ok('contentUrl is accepted too', u({ contentUrl: 'https://cdn.example.com/c.jpg' })
+    === 'https://cdn.example.com/c.jpg');
+  ok('an array of ImageObjects', u([{ url: 'https://cdn.example.com/x.jpg' }])
+    === 'https://cdn.example.com/x.jpg');
+
+  ok('a relative path is resolved against the page',
+    u('/img/rel.jpg') === 'https://example.com/img/rel.jpg');
+
+  /* The app goes and fetches whatever comes out of here, through its own
+   * proxy, so a hostile page must not be able to name anything but a web
+   * address. */
+  ok('javascript: is refused', u('javascript:alert(1)') === '');
+  ok('data: is refused', u('data:image/png;base64,AAAA') === '');
+  ok('file: is refused', u('file:///etc/passwd') === '');
+  /* Anything that is not a scheme resolves as a path relative to the page,
+   * which is the behaviour relative paths rely on. The proxy refuses what
+   * does not come back as an image, so rubbish costs one failed fetch and
+   * no picture — the right place for that check, since only the response
+   * can say whether a path is a photograph. */
+  ok('nonsense resolves relative and is left for the proxy to refuse',
+    u('not a url at all') === 'https://example.com/recipes/not%20a%20url%20at%20all',
+    u('not a url at all'));
+
+  ok('no image at all', extractImageUrl({}, S) === '' && extractImageUrl(null, S) === '');
+  ok('an empty string', u('') === '');
+  ok('deeply nested rubbish does not hang', u({ url: { url: { url: { url: 'x' } } } }) === '');
+
+  // It has to reach the caller, or none of the above matters.
+  const withImage = importRecipe(`<script type="application/ld+json">${JSON.stringify({
+    '@type': 'Recipe', name: 'Soup', recipeIngredient: ['1 onion'],
+    recipeInstructions: 'Cook it.', image: 'https://cdn.example.com/soup.jpg',
+  })}<\/script>`, S);
+  ok('importRecipe carries it in fields', withImage.ok
+    && withImage.fields.imageUrl === 'https://cdn.example.com/soup.jpg', JSON.stringify(withImage.fields?.imageUrl));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
