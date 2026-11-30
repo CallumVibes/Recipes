@@ -54,7 +54,7 @@ const card = (title, sub, fav, nopic) => `<div class="card rcard pic">
 
 const SCREENS = {
   list: app(header(false) + `<div class="searchbar">
-    <input type="search" placeholder="Search recipes" value="lentil" />
+    <input type="search" placeholder="Search by name, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div><div class="auto-cols">
     ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
