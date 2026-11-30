@@ -229,8 +229,17 @@ section('the back button cannot escape before the app is ready');
     !/if \(history\.state[\s\S]{0,60}\breturn\b/.test(code),
     'history.state outlives the stack it is supposed to describe');
 
-  ok('popstate re-pushes before handling the press',
-    /addEventListener\('popstate'[\s\S]{0,120}pushState/.test(html));
+  /* The invariant is the order inside the handler, not how close the two
+   * lines happen to sit: the stack must be topped up before anything that
+   * could throw, or a failure there leaves the app one press from exiting. */
+  {
+    const h = /addEventListener\('popstate'[\s\S]*?\n\}\);/.exec(code);
+    ok('there is a popstate handler', !!h);
+    const push = h ? h[0].indexOf('pushState') : -1;
+    const back = h ? h[0].indexOf('actions.back()') : -1;
+    ok('it re-pushes before handling the press', push > -1 && back > -1 && push < back,
+      `pushState at ${push}, actions.back at ${back}`);
+  }
 
   /* A thrown error used to leave a white window and nothing else. */
   ok('there is a last-resort error screen', /addEventListener\('error'/.test(html)
