@@ -306,7 +306,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.22';</script>
+<script>window.__BUILD = '2026-11-30.23';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1109,6 +1109,30 @@ addEventListener('pageshow', (e) => {
   if (e.persisted) armed = false;
   armHistory();
 });
+
+/* And again on the first touch.
+ *
+ * The trail from the tablet showed a back press producing no popstate at
+ * all — just the page going hidden and, later, a fresh load. That is the
+ * documented weak spot of this technique on Android: an entry pushed from
+ * page load rather than from a user gesture does not reliably become one
+ * the hardware back button will consume. The browser matters too — this
+ * tablet runs Fennec, where a standalone window can take Back as "leave"
+ * before the page is consulted at all.
+ *
+ * Pushing a second entry inside a real gesture costs nothing where the
+ * first one already worked. */
+let gestureArmed = false;
+function armOnGesture() {
+  if (gestureArmed) return;
+  gestureArmed = true;
+  try {
+    history.pushState({ app: 'recipes', gesture: true }, '');
+    trail('armed in gesture', `depth ${history.length}`);
+  } catch (e) { trail('gesture arm failed', String(e)); }
+}
+addEventListener('pointerdown', armOnGesture, { capture: true, once: true });
+addEventListener('touchstart', armOnGesture, { capture: true, once: true, passive: true });
 addEventListener('popstate', (e) => {
   const was = store.get().screen;
   trail('popstate', `depth ${history.length} \u00b7 state ${e.state ? 'ours' : 'null'} \u00b7 on ${was}`);
@@ -2177,7 +2201,8 @@ function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, vis
 const backState = () => {
   try {
     const mine = history.state && history.state.app === 'recipes';
-    return `${armed ? 'armed' : 'NOT ARMED'} \u00b7 depth ${history.length} \u00b7 ${mine ? 'our entry' : 'foreign entry'}`;
+    return `${armed ? 'armed' : 'NOT ARMED'}${gestureArmed ? ' + gesture' : ''}`
+      + ` \u00b7 depth ${history.length} \u00b7 ${mine ? 'our entry' : 'foreign entry'}`;
   } catch { return 'history unavailable'; }
 };
 
