@@ -95,9 +95,16 @@
   .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
   .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
 
-  .install { display:flex; align-items:center; gap:.7rem; margin-bottom:.7rem;
-             border-color:var(--ink); }
-  .install strong { font-size:.95rem; }
+  .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
+          padding:1.2rem; background:var(--bg); overflow:auto; }
+  .gatecard { text-align:center; display:flex; flex-direction:column; align-items:center;
+              gap:.5rem; padding:1.6rem 1.3rem; }
+  .gatecard h2 { margin:.4rem 0 0; font-size:1.35rem; }
+  .gatecard .lead { color:var(--soft); margin:0; max-width:26rem; line-height:1.5; }
+  .gatecard .steps { font-family:var(--mono); font-size:.9rem; margin:.4rem 0 0; }
+  .gatecard .hint { margin:0; }
+  .big { width:100%; padding:.85rem 1rem; font-size:1.05rem; margin-top:.5rem; }
+  .skip { margin-top:.3rem; color:var(--soft); text-decoration:underline; }
   .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
     border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
 
@@ -262,7 +269,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.7';</script>
+<script>window.__BUILD = '2026-11-30.8';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -830,7 +837,7 @@ const store = (() => {
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
-    joined: false, canPrompt: false, installDismissed: false,
+    joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
@@ -1055,7 +1062,7 @@ const shareLink = () => `${location.origin}${location.pathname}#k=${identity.nse
 window.addEventListener('beforeinstallprompt', (e) => {
   e.preventDefault();                       // we ask at a moment that makes sense
   installPrompt = e;
-  store.set({ canPrompt: true });
+  store.set({ canPrompt: true, gateReady: true });
 });
 window.addEventListener('appinstalled', () => {
   installPrompt = null;
@@ -1063,11 +1070,18 @@ window.addEventListener('appinstalled', () => {
   pushLog('installed to the home screen');
 });
 
+/* beforeinstallprompt arrives a moment after load, if it arrives at all.
+ * Rendering the gate before then would show the manual steps and replace
+ * them with a one-tap button a second later, so it waits — briefly, and only
+ * once. */
+const GATE_GRACE_MS = 1200;
+
 async function boot() {
+  setTimeout(() => store.set({ gateReady: true }), GATE_GRACE_MS);
   store.set({
     proxyUrl: (await getMeta('proxyUrl')) || '',
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
-    installDismissed: (await getMeta('installDismissed')) === '1',
+    installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
   if (linkKey) {
@@ -1231,8 +1245,11 @@ const actions = {
     try { await navigator.clipboard.writeText(link); showToast('Link copied \u2014 paste it into your browser'); }
     catch { store.set({ setupError: link }); }
   },
-  dismissInstall: async () => {
-    await setMeta('installDismissed', '1');
+  skipInstall: () => {
+    /* Deliberately not persisted. Someone who means to install but is not at
+     * the tablet right now should be asked again next time, and someone who
+     * never installs loses one tap per launch. */
+    try { sessionStorage.setItem('skipInstall', '1'); } catch {}
     store.set({ installDismissed: true });
   },
   toggleFavourite: (id) => {
@@ -1428,31 +1445,40 @@ function TimerPills({ timers }) {
     </span>`);
 }
 
-/* Shown after someone joins from a link, and to anyone in a browser that
- * cannot install. The second case is the one that matters: a link opened
- * inside WhatsApp adopts the key into a webview the real browser cannot see,
- * so without this they install from the home screen later, land on the setup
- * screen, and conclude the link did not work. */
-function InstallBanner({ joined, canPrompt, dismissed }) {
+/* Installing is strongly pushed rather than enforced.
+ *
+ * A hard block would lock out the people who most need a way through. iOS
+ * never fires beforeinstallprompt, an in-app webview usually cannot install
+ * at all, and even Chrome withholds the event until it decides the site has
+ * been engaged with. A gate with no exit would leave all of them staring at
+ * a dead app, so there is always one quiet way past — and it only lasts the
+ * session, so the next launch asks again until it is actually installed. */
+function InstallGate({ joined, canPrompt, skipped, ready }) {
+  if (!ready) return null;
+  const ua = navigator.userAgent;
   const advice = installAdvice({
     standalone: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
-    canPrompt, joined, dismissed, ua: navigator.userAgent,
+    canPrompt, joined: true, dismissed: skipped, ua,
   });
   if (advice === 'none') return null;
   return html`
-    <div class="card install">
-      <div class="grow">
-        <strong>${joined ? 'You\u2019re in \u2014 add it to your home screen' : 'Add Recipes to your home screen'}</strong>
-        <p class="hint" style="margin:.2rem 0 0">
-          ${advice === 'prompt'
-            ? 'It works offline once installed, and stays signed in to this box.'
-            : `${manualSteps(navigator.userAgent)}. Copy the link first \u2014 it carries the key.`}
+    <div class="gate">
+      <div class="card narrow gatecard">
+        <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+        <h2>${joined ? 'You\u2019re in' : 'Recipes'}</h2>
+        <p class="lead">
+          Install it before you start. On the kitchen tablet it opens in one tap,
+          works with the wifi down, and keeps the screen awake while you cook.
         </p>
+        ${advice === 'prompt'
+          ? html`
+            <button class="primary big" onClick=${actions.install}>Add to home screen</button>`
+          : html`
+            <p class="steps">${manualSteps(ua)}</p>
+            <button class="primary big" onClick=${actions.copyJoinLink}>Copy the link first</button>
+            <p class="hint">The link carries the key, so the installed app opens the same box.</p>`}
+        <button class="ghost skip" onClick=${actions.skipInstall}>Continue in the browser</button>
       </div>
-      ${advice === 'prompt'
-        ? html`<button class="primary" onClick=${actions.install}>Install</button>`
-        : html`<button class="primary" onClick=${actions.copyJoinLink}>Copy link</button>`}
-      <button class="ghost" aria-label="Dismiss" onClick=${actions.dismissInstall}>\u2715</button>
     </div>`;
 }
 
@@ -1504,7 +1530,7 @@ const SEARCH_FROM = 8;
  * real box that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, joined, canPrompt, dismissed }) {
+function List({ recipes, status }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -1528,7 +1554,6 @@ function List({ recipes, status, joined, canPrompt, dismissed }) {
   return html`
     <div>
       ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
-      <${InstallBanner} joined=${joined} canPrompt=${canPrompt} dismissed=${dismissed} />
       ${searchable ? html`
         <div class="searchbar">
           <input type="search" value=${q} placeholder="Search recipes" aria-label="Search recipes"
@@ -1991,8 +2016,11 @@ function App() {
       updateReady=${s.updateReady} />
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status}
-      joined=${s.joined} canPrompt=${s.canPrompt} dismissed=${s.installDismissed} />` : null}
+    ${s.screen !== 'setup'
+      ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
+          skipped=${s.installDismissed} ready=${s.gateReady} />`
+      : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}

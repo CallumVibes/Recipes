@@ -52,11 +52,7 @@ const card = (title, sub, fav, nopic) => `<div class="card rcard pic">
   <button class="star ${fav ? 'on' : ''}">${fav ? '&#9733;' : '&#9734;'}</button></div>`;
 
 const SCREENS = {
-  list: app(header(false) + `<div class="card install">
-    <div class="grow"><strong>You&rsquo;re in &mdash; add it to your home screen</strong>
-      <p class="hint" style="margin:.2rem 0 0">It works offline once installed, and stays signed in to this box.</p></div>
-    <button class="primary">Install</button><button class="ghost">&#10005;</button>
-  </div><div class="searchbar">
+  list: app(header(false) + `<div class="searchbar">
     <input type="search" placeholder="Search recipes" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div><div class="auto-cols">
@@ -133,6 +129,26 @@ const SCREENS = {
     </div>
     <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
+
+  gate: page(`<div class="gate"><div class="card narrow gatecard">
+    <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+    <h2>You&rsquo;re in</h2>
+    <p class="lead">Install it before you start. On the kitchen tablet it opens in one tap,
+      works with the wifi down, and keeps the screen awake while you cook.</p>
+    <button class="primary big">Add to home screen</button>
+    <button class="ghost skip">Continue in the browser</button>
+  </div></div>`),
+
+  gateManual: page(`<div class="gate"><div class="card narrow gatecard">
+    <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+    <h2>You&rsquo;re in</h2>
+    <p class="lead">Install it before you start. On the kitchen tablet it opens in one tap,
+      works with the wifi down, and keeps the screen awake while you cook.</p>
+    <p class="steps">Open in browser &rarr; menu &rarr; Add to Home screen</p>
+    <button class="primary big">Copy the link first</button>
+    <p class="hint">The link carries the key, so the installed app opens the same box.</p>
+    <button class="ghost skip">Continue in the browser</button>
+  </div></div>`),
 
   diag: app(header(true) + `<div class="diag auto-cols">
     <div class="card"><div class="row" style="margin-bottom:.6rem"><button>Pull now</button><button>Copy share link</button><button>Force update</button><button>Copy auth secret</button></div>

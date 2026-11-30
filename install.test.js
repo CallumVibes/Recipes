@@ -51,5 +51,25 @@ section('the manual steps name the right menu');
   ok('chrome just says the menu', manualSteps(CHROME) === 'Browser menu → Add to Home screen');
 }
 
+
+section('the gate always has a way out');
+{
+  // The gate forces the question on everyone who has not installed, so the
+  // one thing that must hold is that nobody can be stuck behind it.
+  const browsers = [CHROME, WHATSAPP, FB, IPHONE, '', undefined];
+  for (const ua of browsers) {
+    for (const canPrompt of [true, false]) {
+      const advice = installAdvice({ standalone: false, canPrompt, ua, joined: true });
+      ok(`${canPrompt ? 'prompt' : 'no prompt'} on ${String(ua).slice(0, 18) || '(no ua)'} gets a usable gate`,
+        advice === 'prompt' || advice === 'manual', advice);
+      ok('  and skipping always closes it',
+        installAdvice({ standalone: false, canPrompt, ua, joined: true, dismissed: true }) === 'none');
+    }
+  }
+  ok('an installed app never sees the gate, whatever else is true',
+    browsers.every((ua) => [true, false].every((canPrompt) =>
+      installAdvice({ standalone: true, canPrompt, ua, joined: true }) === 'none')));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);
