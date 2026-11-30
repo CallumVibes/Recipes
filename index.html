@@ -306,7 +306,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.19';</script>
+<script>window.__BUILD = '2026-11-30.20';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -372,6 +372,36 @@
 <body>
 <div id="app"></div>
 
+<script>
+/* Deliberately not a module and deliberately first: if the app's own script
+ * fails to parse or throws on the way up, this is the only thing left
+ * running. A blank window tells someone standing in a kitchen nothing and
+ * leaves them force-closing the app; a sentence and a button is the least
+ * it can do, and the message is what makes the next report diagnosable. */
+(function () {
+  var shown = false;
+  function fail(what) {
+    if (shown) return;
+    shown = true;
+    try {
+      var d = document.createElement('div');
+      d.setAttribute('style', 'position:fixed;inset:0;z-index:999;background:#f4f1ea;'
+        + 'color:#231f1a;font:16px system-ui,sans-serif;padding:2rem 1.4rem;overflow:auto');
+      d.innerHTML = '<h2 style="margin:.2rem 0 .6rem">Recipes hit a problem</h2>'
+        + '<p style="color:#6b6459;margin:0 0 1rem">Your recipes are safe \u2014 they live on the relays '
+        + 'and on this device. This is the app, not the data.</p>'
+        + '<button id="rl" style="padding:.8rem 1.2rem;font:inherit;border-radius:.6rem;'
+        + 'border:1px solid #231f1a;background:#231f1a;color:#fff">Reload</button>'
+        + '<pre style="white-space:pre-wrap;color:#6b6459;font-size:.78rem;margin-top:1.4rem"></pre>';
+      d.querySelector('pre').textContent = String(what);
+      document.body.appendChild(d);
+      d.querySelector('#rl').onclick = function () { location.reload(); };
+    } catch (e) { /* nothing left to try */ }
+  }
+  addEventListener('error', function (e) { fail((e && (e.message || e.error)) || 'script error'); });
+  addEventListener('unhandledrejection', function (e) { fail((e && e.reason) || 'unhandled rejection'); });
+})();
+</script>
 <script type="module">
 import { h, render } from 'https://esm.sh/preact@10.23.1';
 import { useState, useEffect, useRef, useMemo } from 'https://esm.sh/preact@10.23.1/hooks?deps=preact@10.23.1';
@@ -1007,10 +1037,15 @@ function startTimer(seconds, stepIndex) {
  */
 function armHistory() {
   try {
+    if (history.state && history.state.app === 'recipes') return;   // already armed
     history.replaceState({ app: 'recipes', sentinel: true }, '');
     history.pushState({ app: 'recipes' }, '');
   } catch (e) { pushLog(`history unavailable: ${e}`); }
 }
+
+/* Android can restore a backgrounded PWA from its page cache with the stack
+ * it had, so check on the way back in rather than assuming. */
+addEventListener('pageshow', armHistory);
 addEventListener('popstate', () => {
   try { history.pushState({ app: 'recipes' }, ''); } catch {}
   actions.back();
@@ -2207,8 +2242,19 @@ function App() {
       </div>` : null}`;
 }
 
+/* Armed before boot, not after it.
+ *
+ * This used to be boot().then(armHistory, armHistory), and boot awaits
+ * adopt, which awaits navigator.storage.persist() and sync.start() — a relay
+ * connection. On kitchen wifi that can take a long time and need not settle
+ * at all, and until it does there is no sentinel in the history. The first
+ * back press then walks off the end of the stack and the window goes white,
+ * which is the bug this whole mechanism exists to prevent. Arming touches
+ * nothing but the history stack, so it has no business waiting for a
+ * network. */
+armHistory();
 render(html`<${App} />`, document.getElementById('app'));
-boot().then(armHistory, armHistory);
+boot();
 </script>
 </body>
 </html>

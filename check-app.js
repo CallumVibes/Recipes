@@ -203,5 +203,35 @@ section('nothing patches a draft behind the editor');
     'if this changed, revisit the rule above');
 }
 
+section('the back button cannot escape before the app is ready');
+{
+  /* The sentinel has to be in the history stack before the user can press
+   * anything. Arming it in boot().then(...) meant it waited on a relay
+   * connection, and a back press in that window walked off the end of the
+   * stack and blanked an installed PWA. */
+  /* Comments stripped first: the one above this code in index.html names
+   * the arrangement that failed, and a rule that matches prose about a bug
+   * is a rule that fires on its own documentation. */
+  const code = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  ok('armHistory is called synchronously, not only from a promise',
+    /^armHistory\(\);$/m.test(code), 'it must run before boot, not after it');
+  ok('and is not chained onto boot',
+    !/boot\(\)\s*\.then\(\s*armHistory/.test(code),
+    'that is the arrangement that failed');
+  ok('arming twice is harmless, since pageshow can repeat it',
+    /history\.state && history\.state\.app === 'recipes'\) return/.test(html));
+
+  ok('popstate re-pushes before handling the press',
+    /addEventListener\('popstate'[\s\S]{0,120}pushState/.test(html));
+
+  /* A thrown error used to leave a white window and nothing else. */
+  ok('there is a last-resort error screen', /addEventListener\('error'/.test(html)
+    && /addEventListener\('unhandledrejection'/.test(html));
+  ok('and it does not depend on the module that may have failed',
+    html.indexOf("addEventListener('error'") < html.indexOf('<script type="module">'),
+    'it has to come first, in a plain script');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
