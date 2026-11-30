@@ -83,7 +83,20 @@
   .diag table { width:100%; border-collapse:collapse; }
   .diag td { padding:.22rem .4rem .22rem 0; vertical-align:top; border-bottom:1px solid var(--line); }
   .diag td:first-child { color:var(--soft); white-space:nowrap; width:11rem; }
-  .diag .k { word-break:break-all; }
+  .diag .k { overflow-wrap:anywhere; }
+  .diag h4 { font-family:var(--sans); font-size:.9rem; margin:0 0 .4rem; }
+  .diag .sub { color:var(--faint); }
+  /* A narrow screen has no room for a label column and a 64-character hex
+     value beside it — that is what broke npubs and event ids into four
+     ragged lines. Rows marked wide put the value under its label instead.
+     Only those rows: stacking the short ones too would double the length of
+     a page that is already mostly scrolling. */
+  @media (max-width: 34rem) {
+    .diag tr.wide { display:block; border-bottom:1px solid var(--line); padding:.3rem 0; }
+    .diag tr.wide td { display:block; border:0; padding:0; }
+    .diag tr.wide td:first-child { width:auto; font-size:.72rem; }
+    .diag td:first-child { width:8.5rem; }
+  }
   .log { font-family:var(--mono); font-size:.72rem; background:#fffdf8; border:1px solid var(--edge);
     border-radius:.6rem; padding:.6rem; max-height:16rem; overflow:auto; white-space:pre-wrap; }
   .log .t { color:var(--faint); }
@@ -226,7 +239,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.3';</script>
+<script>window.__BUILD = '2026-11-30.4';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1717,6 +1730,12 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
   };
   if (!diag) return html`<div class="empty">Starting…</div>`;
   const s = diag.stats;
+  /* stats.recipes counts recipes that arrived from a relay for the first
+   * time this session, which on a device that restored its box from cache
+   * is nearly always zero — it read "recipes 0" while holding five. Both
+   * numbers are worth having, so both are here, each saying what it is. */
+  const deleted = diag.rows.filter((r) => r.deleted).length;
+  const live = diag.rows.length - deleted;
   return html`
     <div class="diag auto-cols">
       <div class="card">
@@ -1726,10 +1745,12 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           <button onClick=${actions.forceUpdate}>Force update</button>
           <button onClick=${actions.copyAuthSecret}>Copy auth secret</button>
         </div>
+        <h4>Sync</h4>
         <table>
           <tr><td>relay status</td><td>${status.online ? 'online' : 'offline'}${status.pending ? ', pending' : ''}</td></tr>
+          <tr><td>recipes in the box</td><td>${live}${deleted ? ` (+${deleted} deleted)` : ''}</td></tr>
           <tr><td>events seen</td><td>${s.events}</td></tr>
-          <tr><td>recipes</td><td>${s.recipes}</td></tr>
+          <tr><td>new this session</td><td>${s.recipes}</td></tr>
           <tr><td>foreign (Pantry etc.)</td><td>${s.foreign}</td></tr>
           <tr><td>undecryptable</td><td>${s.undecryptable}</td></tr>
           <tr><td>d-tag mismatches</td><td>${s.mismatch}</td></tr>
@@ -1738,39 +1759,51 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           <tr><td>unsent</td><td>${diag.dirty.length ? diag.dirty.join(', ') : 'none'}</td></tr>
           <tr><td>total payload</td><td>${diag.totalBytes} B across ${diag.rows.length} events</td></tr>
           <tr><td>largest single</td><td>${Math.max(0, ...diag.rows.map((r) => r.bytes))} B of ${MAX_PLAINTEXT_BYTES} B cap</td></tr>
-          <tr><td>build</td><td>${BUILD}${updateReady ? ' (update ready)' : ''}</td></tr>
-          <tr><td>viewport</td><td>${viewport.w}\u00d7${viewport.h} css px \u00b7 dpr ${viewport.dpr} \u00b7 1rem = ${viewport.rem}px</td></tr>
-          <tr><td>columns</td><td>${viewport.cols} \u00b7 ${viewport.standalone ? 'installed app' : 'browser tab'}</td></tr>
-          <tr><td>client id</td><td>${diag.clientId}</td></tr>
-          <tr><td>clock</td><td>${diag.clock}</td></tr>
-          <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
-          <tr><td>npub</td><td class="k">${identity?.npub}</td></tr>
-          <tr><td>shopping list</td><td>${diag.pantry.seen ? `${diag.pantry.items} items` : (diag.pantry.checked ? 'none found' : 'not read yet')}${diag.pantry.dirty ? ', unsent' : ''}</td></tr>
-          <tr><td>list events seen</td><td>${s.pantryEvents}</td></tr>
-          <tr><td>list writes</td><td>${s.pantryPublished}${diag.pantry.bytes ? ` (${diag.pantry.bytes} B)` : ''}</td></tr>
-          <tr><td>list created_at</td><td>${diag.pantry.at || '\u2014'}</td></tr>
-          <tr><td>vision model</td><td class="k">${visionModel}</td></tr>
-          <tr><td>proxy auth secret</td><td class="k">${authSecret || '\u2014'}</td></tr>
-          <tr><td>pantry d tag</td><td class="k">${diag.pantryDTag}</td></tr>
-          <tr><td>relays</td><td class="k">${diag.relays.join(' ')}</td></tr>
         </table>
       </div>
 
       <div class="card">
-        <strong style="font-family:var(--sans);font-size:.9rem">Per recipe</strong>
-        <table style="margin-top:.4rem">
+        <h4>Shopping list</h4>
+        <table>
+          <tr><td>shopping list</td><td>${diag.pantry.seen ? `${diag.pantry.items} items` : (diag.pantry.checked ? 'none found' : 'not read yet')}${diag.pantry.dirty ? ', unsent' : ''}</td></tr>
+          <tr><td>list events seen</td><td>${s.pantryEvents}</td></tr>
+          <tr><td>list writes</td><td>${s.pantryPublished}${diag.pantry.bytes ? ` (${diag.pantry.bytes} B)` : ''}</td></tr>
+          <tr><td>list created_at</td><td>${diag.pantry.at || '\u2014'}</td></tr>
+          <tr class="wide"><td>pantry d tag</td><td class="k">${diag.pantryDTag}</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h4>This device</h4>
+        <table>
+          <tr><td>build</td><td>${BUILD}${updateReady ? ' (update ready)' : ''}</td></tr>
+          <tr class="wide"><td>viewport</td><td>${viewport.w}\u00d7${viewport.h} css px \u00b7 dpr ${viewport.dpr} \u00b7 1rem = ${viewport.rem}px</td></tr>
+          <tr><td>columns</td><td>${viewport.cols} \u00b7 ${viewport.standalone ? 'installed app' : 'browser tab'}</td></tr>
+          <tr><td>client id</td><td>${diag.clientId}</td></tr>
+          <tr><td>clock</td><td>${diag.clock}</td></tr>
+          <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
+          <tr class="wide"><td>vision model</td><td class="k">${visionModel}</td></tr>
+          <tr class="wide"><td>proxy auth secret</td><td class="k">${authSecret || '\u2014'}</td></tr>
+          <tr class="wide"><td>npub</td><td class="k">${identity?.npub}</td></tr>
+          <tr class="wide"><td>relays</td><td class="k">${diag.relays.join(' ')}</td></tr>
+        </table>
+      </div>
+
+      <div class="card">
+        <h4>Per recipe</h4>
+        <table>
           ${diag.rows.map((r) => html`
-            <tr key=${r.id}>
+            <tr class="wide" key=${r.id}>
               <td>${r.title}${r.deleted ? ' [deleted]' : ''}${r.dirty ? ' *' : ''}</td>
-              <td class="k">${r.id} · d=${r.dTag.slice(0, 12)}… · at=${r.createdAt} · ${r.bytes} B</td>
+              <td class="k sub">${r.bytes} B \u00b7 ${r.id.slice(0, 8)}\u2026 \u00b7 d=${r.dTag.slice(0, 8)}\u2026 \u00b7 at=${r.createdAt}</td>
             </tr>`)}
         </table>
         ${diag.rows.length === 0 ? html`<p class="hint">Nothing yet.</p>` : null}
       </div>
 
       <div class="card">
-        <strong style="font-family:var(--sans);font-size:.9rem">Log</strong>
-        <div class="log" style="margin-top:.4rem">
+        <h4>Log</h4>
+        <div class="log">
           ${logs.map((l, i) => html`<div key=${i}><span class="t">${l.t}</span> ${l.msg}</div>`)}
           ${logs.length === 0 ? 'nothing logged yet' : null}
         </div>

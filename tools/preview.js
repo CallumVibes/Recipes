@@ -124,19 +124,34 @@ const SCREENS = {
   </div>`),
 
   diag: app(header(true) + `<div class="diag auto-cols">
-    <div class="card"><div class="row" style="margin-bottom:.6rem"><button>Pull now</button><button>Copy share link</button></div>
-      <table>${[['relay status', 'online'], ['events seen', '14'], ['recipes', '3'],
-        ['foreign (Pantry etc.)', '1'], ['shopping list', '7 items'], ['list writes', '2 (1840 B)'],
-        ['total payload', '6120 B across 3 events'], ['client id', 'a41f'], ['storage persisted', 'true']]
+    <div class="card"><div class="row" style="margin-bottom:.6rem"><button>Pull now</button><button>Copy share link</button><button>Force update</button><button>Copy auth secret</button></div>
+      <h4>Sync</h4>
+      <table>${[['relay status', 'online'], ['recipes in the box', '5 (+1 deleted)'], ['events seen', '7'],
+        ['new this session', '0'], ['foreign (Pantry etc.)', '0'], ['undecryptable', '0'],
+        ['d-tag mismatches', '0'], ['events published', '5'], ['healing republishes', '5'],
+        ['unsent', 'none'], ['total payload', '12291 B across 5 events'],
+        ['largest single', '3186 B of 48000 B cap']]
         .map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}</table></div>
-    <div class="card"><strong style="font-family:var(--sans);font-size:.9rem">Per recipe</strong>
-      <table style="margin-top:.4rem">${['Tomato and red lentil soup', 'Dal with spinach', 'Pancakes']
-        .map((t, i) => `<tr><td>${t}</td><td class="k">a1b2c3d4 &middot; d=f09f82f0b2a5&hellip; &middot; ${2800 + i * 40} B</td></tr>`).join('')}</table></div>
-    <div class="card"><strong style="font-family:var(--sans);font-size:.9rem">Log</strong>
-      <div class="log" style="margin-top:.4rem">21:14:02 pulled 14 events from 4 relays
-21:14:02 restored 3 recipes from cache, 0 unsent
-21:15:41 published a1b2c3d4 (2800 B, 4/4 relays)
-21:16:09 Plain flour added to the list</div></div>
+    <div class="card"><h4>Shopping list</h4>
+      <table>${[['shopping list', '59 items'], ['list events seen', '3'], ['list writes', '2 (1840 B)'],
+        ['list created_at', '1796039482']]
+        .map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join('')}
+        <tr class="wide"><td>pantry d tag</td><td class="k">9083353 45d1a0f3c77b1e4a9d2f6b8c</td></tr></table></div>
+    <div class="card"><h4>This device</h4>
+      <table>${[['build', '2026-11-30.4'], ['viewport', '411\u00d7809 css px \u00b7 dpr 2.63 \u00b7 1rem = 16px'],
+        ['columns', '1 \u00b7 installed app'], ['client id', '11f5b44d'], ['clock', '1795995567000'],
+        ['storage persisted', 'false']]
+        .map(([k, v]) => `<tr class="${k === 'viewport' ? 'wide' : ''}"><td>${k}</td><td>${v}</td></tr>`).join('')}
+        <tr class="wide"><td>vision model</td><td class="k">qwen/qwen3-vl-30b-a3b-instruct</td></tr>
+        <tr class="wide"><td>npub</td><td class="k">npub1xcf5ekfu4j9mm5hnanvjee52sjpq3g98r0lv2n8ylxe2zlwkylwszknkmt</td></tr>
+        <tr class="wide"><td>relays</td><td class="k">wss://relay.damus.io wss://nos.lol wss://relay.primal.net</td></tr></table></div>
+    <div class="card"><h4>Per recipe</h4>
+      <table>${['Tomato and red lentil soup', 'Spicy Lentil Soup', 'Pancakes']
+        .map((t, i) => `<tr class="wide"><td>${t}</td><td class="k sub">${2800 + i * 40} B &middot; a1b2c3d4&hellip; &middot; d=f09f82f0&hellip; &middot; at=179603948${i}</td></tr>`).join('')}</table></div>
+    <div class="card"><h4>Log</h4>
+      <div class="log">11:51:17 pulled 8 events from 4 relays
+11:51:16 peer behind on c06697661fc9c610 &mdash; republishing
+11:51:16 restored 5 recipes from cache, 4 unsent</div></div>
   </div>`),
 
   cook: page(`<div class="cook">
