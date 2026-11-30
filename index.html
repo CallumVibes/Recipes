@@ -99,7 +99,7 @@
      landscape tablet a fixed 14rem is most of the page. */
   .hero { width:100%; max-height:min(14rem, 30vh); object-fit:cover; border-radius:.7rem;
           display:block; margin:0 0 .7rem; background:var(--line); }
-  .picrow { display:flex; align-items:center; gap:.7rem; }
+  .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
   .picrow .thumb { width:3.4rem; height:3.4rem; }
   .rcard { display:flex; align-items:center; gap:.8rem; cursor:pointer; }
   .rcard:focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
@@ -303,7 +303,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.13';</script>
+<script>window.__BUILD = '2026-11-30.14';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1671,6 +1671,12 @@ function List({ recipes, status }) {
 
 
 function View({ recipe, scale, servings, baseServings, pantryReady }) {
+  const hasPic = !!imageOf(recipe);
+  const pickImage = (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';            // so the same file can be picked twice
+    actions.setRecipeImage(recipe.id, f);
+  };
   if (!recipe) return html`<div class="empty">Gone.</div>`;
   const ings = ingredientsOf(recipe);
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
@@ -1689,14 +1695,18 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
 
       ${/* On the recipe rather than in the editor: the picture is of the
           dinner you just made, and writing it straight through means it is
-          on the other devices before the plates are cleared. */''}
-      <div class="picrow" style="margin:.5rem 0 .2rem">
-        <label class="filebtn">${imageOf(recipe) ? 'Replace picture' : '\u{1F4F7} Add a picture'}
-          <input type="file" accept="image/*" capture="environment"
-            onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.setRecipeImage(recipe.id, f); }} /></label>
-        ${imageOf(recipe)
-          ? html`<button class="ghost" onClick=${() => actions.clearRecipeImage(recipe.id)}>Remove</button>`
-          : null}
+          on the other devices before the plates are cleared.
+
+          Two inputs rather than one, as on the import screen. capture=
+          sends Android straight to the camera, which is right for a dish
+          in front of you and no use at all for one photographed last
+          week. */''}
+      <div class="picrow">
+        <label class="filebtn">\u{1F4F7} ${hasPic ? 'Retake' : 'Take a photo'}
+          <input type="file" accept="image/*" capture="environment" onChange=${pickImage} /></label>
+        <label class="filebtn">${hasPic ? 'Choose another' : 'Choose an image'}
+          <input type="file" accept="image/*" onChange=${pickImage} /></label>
+        ${hasPic ? html`<button class="ghost" onClick=${() => actions.clearRecipeImage(recipe.id)}>Remove</button>` : null}
       </div>
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`

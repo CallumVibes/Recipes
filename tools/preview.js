@@ -69,8 +69,10 @@ const SCREENS = {
       <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">Tomato and red lentil soup</h2>
       <button class="star on">&#9733;</button>
     </div>
-    <div class="picrow" style="margin:.5rem 0 .2rem">
-      <label class="filebtn">Replace picture</label><button class="ghost">Remove</button>
+    <div class="picrow">
+      <label class="filebtn">&#128247; Retake</label>
+      <label class="filebtn">Choose another</label>
+      <button class="ghost">Remove</button>
     </div>
     <div class="meta" style="font-size:.82rem;color:var(--faint)">soup, vegan, batch</div>
     <div class="servings"><span class="slabel">How many does this make?</span>
