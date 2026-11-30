@@ -144,6 +144,24 @@
      only thing on screen. (It said var(--bg) once, which is not a variable
      this app has — so it resolved to nothing and the gate floated over the
      list instead of covering it.) */
+  .h1btn { display:flex; align-items:center; gap:.3rem; background:none; border:0;
+           padding:0; cursor:pointer; color:inherit; font:inherit; }
+  .h1btn .caret { color:var(--faint); font-size:.8em; }
+  .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
+
+  .sheet-overlay { position:fixed; inset:0; z-index:70; background:#231f1a8c;
+                   display:flex; align-items:flex-end; justify-content:center; }
+  .sheet { width:100%; max-width:34rem; background:var(--paper); border-radius:1rem 1rem 0 0;
+           padding:1.1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
+           max-height:88vh; overflow:auto; box-shadow:0 -.5rem 2rem #0003; }
+  .sheet h2 { margin:.1rem 0 .8rem; font-size:1.1rem; }
+  .boxrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
+            border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .boxrow .tick { width:1.2rem; color:var(--good); }
+  .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
+             color:inherit; cursor:pointer; }
+  .boxrow.active .boxname { font-weight:600; }
+  .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
   .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
           padding:1.2rem; background:#231f1af2; overflow:auto;
           animation:gatein .22s ease-out both; }
@@ -336,7 +354,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.30';</script>
+<script>window.__BUILD = '2026-11-30.31';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -531,6 +549,7 @@ async function idb(store, mode, fn) {
 }
 const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
 const setMeta = (k, v) => idb('meta', 'readwrite', (s) => s.put(v, k));
+const delMeta = (k) => idb('meta', 'readwrite', (s) => s.delete(k));
 const loadSnap = (id) => idb('boxes', 'readonly', (s) => s.get(id));
 const saveSnap = (id, snap) => idb('boxes', 'readwrite', (s) => s.put(snap, id));
 
@@ -965,6 +984,7 @@ const store = (() => {
     persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
+    boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
@@ -1363,6 +1383,66 @@ window.addEventListener('appinstalled', () => {
  * once. */
 const GATE_GRACE_MS = 1200;
 
+/* --- recipe boxes ---------------------------------------------------------
+ *
+ * One box per key, exactly as Pantry does it for lists: households is
+ * [{ id: npub, name, sk }] there and this is the same shape. The important
+ * consequence is that a box is private by virtue of its key, not by a flag —
+ * a recipe in a box whose key nobody else holds cannot be read by the
+ * household even though it sits on the same public relays.
+ *
+ * The alternative, namespacing boxes under one key by d tag, would have been
+ * less code and no privacy at all: everyone on the key would hold every box.
+ *
+ * The shopping-list handoff follows the active box, since the pantry d tag is
+ * derived from whichever key is in use. Cooking from the household box
+ * reaches the household list; cooking from a private box reaches that box's
+ * own list, which is empty until someone joins it in Pantry with that key.
+ */
+let boxes = [];          // [{ id: npub, name, sk: hex }]
+let activeBoxId = null;
+
+const persistBoxes = () => Promise.all([setMeta('boxes', boxes), setMeta('activeBoxId', activeBoxId)]);
+
+function publishBoxes() {
+  const active = boxes.find((b) => b.id === activeBoxId);
+  store.set({
+    boxes: boxes.map((b) => ({ id: b.id, name: b.name })),
+    activeBoxId,
+    boxName: active ? active.name : 'Recipes',
+  });
+}
+
+const nextBoxName = (want) => {
+  const taken = new Set(boxes.map((b) => b.name));
+  let name = want, n = 2;
+  while (taken.has(name)) name = `${want} ${n++}`;
+  return name;
+};
+
+/* Adding is idempotent on the key: joining a link you already hold switches
+ * to that box rather than making a second copy of it. */
+async function addBox(skHex, wantName) {
+  const id = identityFrom(hexToBytes(skHex));
+  const existing = boxes.find((b) => b.id === id.npub);
+  if (existing) { activeBoxId = existing.id; await persistBoxes(); return existing; }
+  const box = { id: id.npub, name: nextBoxName(wantName || 'Recipes'), sk: skHex };
+  boxes.push(box);
+  activeBoxId = box.id;
+  await persistBoxes();
+  return box;
+}
+
+async function useBox(id) {
+  const box = boxes.find((b) => b.id === id);
+  if (!box) return;
+  activeBoxId = id;
+  await persistBoxes();
+  publishBoxes();
+  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null });
+  await adopt(box.sk);
+}
+
 async function boot() {
   setTimeout(() => store.set({ gateReady: true }), GATE_GRACE_MS);
   store.set({
@@ -1370,28 +1450,50 @@ async function boot() {
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
     installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
+  boxes = (await getMeta('boxes')) || [];
+  activeBoxId = await getMeta('activeBoxId');
+
+  /* Everything before boxes existed kept one key under 'sk'. Carry it in as
+   * the first box rather than asking for it again. */
+  const legacy = await getMeta('sk');
+  if (legacy && !boxes.length) {
+    const id = identityFrom(hexToBytes(legacy));
+    boxes = [{ id: id.npub, name: 'Recipes', sk: legacy }];
+    activeBoxId = id.npub;
+    await persistBoxes();
+    await delMeta('sk');
+    pushLog('moved the existing key into a box');
+  }
+
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
   if (linkKey) {
     try {
       const id = parseNsec(linkKey);
-      await setMeta('sk', bytesToHex(id.sk));
       joinLink = location.href;
       history.replaceState(null, '', location.pathname);
       store.set({ joined: true });
+      await addBox(bytesToHex(id.sk), 'Shared recipes');
+      publishBoxes();
       await adopt(bytesToHex(id.sk));
       pushLog('opened from a shared link');
       return;
     } catch { store.set({ setupError: 'That link does not carry a usable key.' }); }
   }
-  const stored = await getMeta('sk');
-  if (stored) { await adopt(stored); return; }
+
+  if (boxes.length) {
+    if (!boxes.find((b) => b.id === activeBoxId)) activeBoxId = boxes[0].id;
+    publishBoxes();
+    await adopt(boxes.find((b) => b.id === activeBoxId).sk);
+    return;
+  }
   store.set({ screen: 'setup' });
 }
 
 const actions = {
   startFresh: async () => {
     const id = createIdentity();
-    await setMeta('sk', bytesToHex(id.sk));
+    await addBox(bytesToHex(id.sk), 'Recipes');
+    publishBoxes();
     await adopt(bytesToHex(id.sk));
     pushLog('created a new key');
   },
@@ -1412,7 +1514,8 @@ const actions = {
     if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return; }
     try {
       const id = parseNsec(key);
-      await setMeta('sk', bytesToHex(id.sk));
+      await addBox(bytesToHex(id.sk), 'Recipes');
+      publishBoxes();
       await adopt(bytesToHex(id.sk));
       pushLog('adopted an existing key');
     } catch { store.set({ setupError: 'That key is not valid.' }); }
@@ -1600,6 +1703,65 @@ const actions = {
       pushLog(`restore failed: ${e}`);
       showToast('Could not read that file');
     }
+  },
+  openBoxes: () => store.set({ boxSheet: true }),
+  closeBoxes: () => store.set({ boxSheet: false }),
+  switchBox: async (id) => {
+    if (id === activeBoxId) { store.set({ boxSheet: false }); return; }
+    store.set({ boxSheet: false });
+    await useBox(id);
+    pushLog(`switched to ${boxes.find((b) => b.id === id)?.name}`);
+  },
+  addBoxNew: async () => {
+    const id = createIdentity();
+    await addBox(bytesToHex(id.sk), 'New box');
+    publishBoxes();
+    store.set({ boxSheet: false });
+    await useBox(activeBoxId);
+    showToast('New box created \u2014 nobody else has this key');
+  },
+  joinBoxWith: async (text) => {
+    const key = keyFromText(text);
+    if (!key) { showToast('Paste a share link or an nsec'); return; }
+    try {
+      const id = parseNsec(key);
+      const before = boxes.length;
+      await addBox(bytesToHex(id.sk), 'Shared recipes');
+      publishBoxes();
+      store.set({ boxSheet: false });
+      await useBox(activeBoxId);
+      showToast(boxes.length > before ? 'Joined' : 'You were already in that box');
+    } catch { showToast('That key is not valid'); }
+  },
+  renameBox: async (id, name) => {
+    const box = boxes.find((b) => b.id === id);
+    const want = String(name || '').trim();
+    if (!box || !want || want === box.name) return;
+    box.name = nextBoxName(want);
+    await persistBoxes();
+    publishBoxes();
+  },
+  removeBox: async (id) => {
+    /* Removes it from this device only. The key is what the box is, so a
+     * box with no copy of its key anywhere is gone for good — which is why
+     * the sheet says so before this runs. */
+    const box = boxes.find((b) => b.id === id);
+    if (!box) return;
+    boxes = boxes.filter((b) => b.id !== id);
+    if (!boxes.length) {
+      activeBoxId = null;
+      await persistBoxes();
+      publishBoxes();
+      sync?.stop();
+      store.set({ boxSheet: false, screen: 'setup', recipes: [] });
+      return;
+    }
+    if (activeBoxId === id) activeBoxId = boxes[0].id;
+    await persistBoxes();
+    publishBoxes();
+    store.set({ boxSheet: false });
+    await useBox(activeBoxId);
+    pushLog(`removed the box "${box.name}" from this device`);
   },
   clearTrail: () => {
     try { localStorage.removeItem(TRAIL_KEY); } catch {}
@@ -1844,14 +2006,72 @@ function InstallGate({ joined, canPrompt, skipped, ready }) {
     </div>`;
 }
 
-function Header({ status, screen, timers, updateReady }) {
+/* The box list, reached by the title — the same gesture Pantry uses for its
+ * lists, because this is the same idea and the household already knows it. */
+function BoxSheet({ boxes: all, activeBoxId: active }) {
+  const [editId, setEditId] = useState(null);
+  const [draft, setDraft] = useState('');
+  const [confirmId, setConfirmId] = useState(null);
+  const [joinOpen, setJoinOpen] = useState(false);
+  const [joinText, setJoinText] = useState('');
+
+  const startEdit = (b) => { setEditId(b.id); setDraft(b.name); setConfirmId(null); };
+  const commit = () => { actions.renameBox(editId, draft); setEditId(null); };
+
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) actions.closeBoxes();
+    }}>
+      <div class="sheet">
+        <h2>Your recipe boxes</h2>
+        ${all.map((b) => html`
+          <div class="boxrow ${b.id === active ? 'active' : ''}" key=${b.id}>
+            <span class="tick">${b.id === active ? '\u2713' : ''}</span>
+            ${editId === b.id
+              ? html`<input class="grow" autofocus value=${draft} aria-label="Box name"
+                  onInput=${(e) => setDraft(e.target.value)} onBlur=${commit}
+                  onKeyDown=${(e) => e.key === 'Enter' && commit()} />`
+              : html`<button class="boxname grow" onClick=${() => actions.switchBox(b.id)}>${b.name}</button>`}
+            ${confirmId === b.id
+              ? html`
+                <span class="hint">Only on this device \u2014 keep the link first</span>
+                <button class="danger" onClick=${() => actions.removeBox(b.id)}>Remove</button>
+                <button onClick=${() => setConfirmId(null)}>Cancel</button>`
+              : html`
+                <button class="ghost" aria-label="Rename" onClick=${() => startEdit(b)}>\u270e</button>
+                <button class="ghost" aria-label="Remove" onClick=${() => setConfirmId(b.id)}>\u00d7</button>`}
+          </div>`)}
+
+        <div class="sheet-actions">
+          ${joinOpen
+            ? html`<div class="row">
+                <input class="grow" autofocus placeholder="Paste a share link or nsec" value=${joinText}
+                  onInput=${(e) => setJoinText(e.target.value)}
+                  onKeyDown=${(e) => e.key === 'Enter' && actions.joinBoxWith(joinText)} />
+                <button class="primary" onClick=${() => actions.joinBoxWith(joinText)}>Join</button>
+              </div>`
+            : html`<button class="ghost" onClick=${() => setJoinOpen(true)}>Join with a link</button>`}
+          <button class="primary" onClick=${actions.addBoxNew}>Add a new box</button>
+          <p class="hint" style="margin:.6rem 0 0">
+            A new box gets its own key, so nothing in it reaches anyone until you share that box's link.
+          </p>
+        </div>
+      </div>
+    </div>`;
+}
+
+function Header({ status, screen, timers, updateReady, boxName, boxCount }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
     <header>
       ${screen !== 'list' && screen !== 'setup'
         ? html`<button class="ghost" onClick=${actions.cancel}>‹ Back</button>` : null}
-      <h1>Recipes</h1>
+      <button class="h1btn" onClick=${actions.openBoxes}
+        title="Switch recipe box" aria-haspopup="dialog">
+        <h1>${boxName || 'Recipes'}</h1>
+        <span class="caret" aria-hidden="true">\u25be</span>
+      </button>
       <div class="dot ${cls}" title=${label}></div>
       <span class="pill">${label}</span>
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
@@ -2491,7 +2711,8 @@ function App() {
   }
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
-      updateReady=${s.updateReady} />
+      updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length} />
+    ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen !== 'setup'

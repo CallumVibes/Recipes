@@ -152,6 +152,23 @@ Simmer 25 minutes.</textarea></div>
     <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
 
+  boxes: app(header(false) + `
+    <div class="sheet-overlay"><div class="sheet">
+      <h2>Your recipe boxes</h2>
+      <div class="boxrow active"><span class="tick">&#10003;</span>
+        <button class="boxname grow">Household</button>
+        <button class="ghost">&#9998;</button><button class="ghost">&times;</button></div>
+      <div class="boxrow"><span class="tick"></span>
+        <button class="boxname grow">Callum&rsquo;s own</button>
+        <button class="ghost">&#9998;</button><button class="ghost">&times;</button></div>
+      <div class="sheet-actions">
+        <button class="ghost">Join with a link</button>
+        <button class="primary">Add a new box</button>
+        <p class="hint" style="margin:.6rem 0 0">A new box gets its own key, so nothing in it reaches anyone
+          until you share that box&rsquo;s link.</p>
+      </div>
+    </div></div>`),
+
   gate: app(header(false) + `<div class="auto-cols">
     ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4', true)}
     ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
