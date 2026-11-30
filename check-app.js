@@ -254,10 +254,14 @@ section('the back button cannot escape before the app is ready');
 
 section('the service worker cannot cache a stale shell');
 {
-  const sw = readFileSync('sw.js', 'utf8');
   /* A new shell cache filled through the HTTP cache can pick up whatever the
    * CDN edge still holds, which once left a device running a new index.html
-   * against an old crdt.js. Every asset has to be fetched past that cache. */
+   * against an old crdt.js. Every asset has to be fetched past that cache.
+   *
+   * Comments stripped: the comment in sw.js explaining this names the call it
+   * forbids, and a rule that reads prose fires on its own documentation. */
+  const sw = readFileSync('sw.js', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   ok('install does not use cache.add', !/cache\.add\(/.test(sw),
     'cache.add goes through the HTTP cache');
   ok('it fetches with the build in the query', /v=\$\{encodeURIComponent\(CACHE_VERSION\)\}/.test(sw));
