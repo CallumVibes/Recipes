@@ -291,7 +291,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.10';</script>
+<script>window.__BUILD = '2026-11-30.11';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1684,7 +1684,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
             onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.setRecipeImage(recipe.id, f); }} /></label>
         ${imageOf(recipe)
           ? html`<button class="ghost" onClick=${() => actions.clearRecipeImage(recipe.id)}>Remove</button>`
-          : html`<span class="hint">Everyone on the key sees it</span>`}
+          : null}
       </div>
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`
