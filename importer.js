@@ -34,13 +34,33 @@ export function decodeEntities(s) {
     });
 }
 export function clean(s) {
-  return decodeEntities(String(s == null ? '' : s))
+  return collapseBrackets(decodeEntities(String(s == null ? '' : s))
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|li|div|h[1-6])>/gi, '\n')
     .replace(/<[^>]*>/g, '')
     .replace(/[ \t ]+/g, ' ')
     .replace(/\n{2,}/g, '\n')
-    .trim();
+    .trim());
+}
+
+/* Recipe plugins build an ingredient line by gluing an amount, a name and a
+ * note together, and wrap the note in brackets as they go. When the author
+ * typed their own brackets around the note, both sets survive and the line
+ * reads "garlic, peeled ((left whole or slightly crushed))".
+ *
+ * Nested brackets carry no meaning in a recipe, so the inner pair goes.
+ * Empty pairs go too — they are what is left when a note was blank. */
+export function collapseBrackets(s) {
+  let out = String(s == null ? '' : s);
+  let before;
+  do {
+    before = out;
+    out = out
+      .replace(/\(\s*\(/g, '(').replace(/\)\s*\)/g, ')')
+      .replace(/\[\s*\[/g, '[').replace(/\]\s*\]/g, ']')
+      .replace(/\(\s*\)/g, '').replace(/\[\s*\]/g, '');
+  } while (out !== before);
+  return out.replace(/[ \t]{2,}/g, ' ').replace(/ +([,.;:])/g, '$1').trim();
 }
 
 /* --- finding the Recipe node ---------------------------------------------- */

@@ -5,7 +5,7 @@
  */
 import {
   importRecipe, extractJsonLdBlocks, findRecipeNode, extractSteps, extractServings,
-  extractTags, parseDuration, decodeEntities, clean, parseRecipeText, importPastedText,
+  extractTags, parseDuration, decodeEntities, clean, parseRecipeText, importPastedText, collapseBrackets,
 } from './importer.js';
 
 let pass = 0, fail = 0;
@@ -292,6 +292,39 @@ section('the blurb above a recipe');
   const plain = parseRecipeText('Pea soup\n1 onion\nSoften the onion.\nSimmer.');
   ok('no heading means prose is still the method', plain.fields.steps.length === 2, JSON.stringify(plain.fields));
   ok('and nothing is squirrelled into notes', plain.fields.notes === '');
+}
+
+section('brackets inside brackets');
+{
+  const is = (from, to) => ok(`${JSON.stringify(from)} \u2192 ${JSON.stringify(to)}`,
+    collapseBrackets(from) === to, JSON.stringify(collapseBrackets(from)));
+
+  // A recipe plugin wraps the note, the author already wrapped it, and both
+  // sets reach the page.
+  is('garlic, peeled ((left whole or slightly crushed))', 'garlic, peeled (left whole or slightly crushed)');
+  is('toasted pumpkin seeds ((pepitas))', 'toasted pumpkin seeds (pepitas)');
+  is('squash ((( three deep )))', 'squash ( three deep )');
+  is('rice [[or quinoa]]', 'rice [or quinoa]');
+  is('split ( ( spaced ) )', 'split ( spaced )');
+
+  // An empty pair is a note that was blank.
+  is('flour ()', 'flour');
+  is('flour () and water', 'flour and water');
+  is('sugar (())', 'sugar');
+
+  // One pair is the normal case and must survive untouched.
+  is('1 onion (diced)', '1 onion (diced)');
+  is('stock (or water)', 'stock (or water)');
+  is('plain flour', 'plain flour');
+  is('', '');
+  ok('null does not throw', collapseBrackets(null) === '' && collapseBrackets(undefined) === '');
+
+  // Unbalanced input must not hang the loop or eat the line.
+  is('stock ((', 'stock (');
+  is('stock ))', 'stock )');
+
+  ok('clean() applies it, so every import route benefits',
+    clean('garlic ((crushed))') === 'garlic (crushed)');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

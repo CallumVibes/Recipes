@@ -160,8 +160,16 @@ const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |w
 export function tidyName(name) {
   let s = String(name == null ? '' : name);
 
-  // "(we recommend Grade A)", "[optional]" — an aside to the cook.
-  s = s.replace(/\s*\([^()]*\)/g, ' ').replace(/\s*\[[^\]]*\]/g, ' ');
+  /* "(we recommend Grade A)", "[optional]" — an aside to the cook. Looped,
+   * because a doubled bracket leaves an empty pair behind on the first pass
+   * and the unclosed-bracket rule below would then eat the rest of the line.
+   * Imports collapse these now, but recipes already in the box still carry
+   * them. */
+  let prev;
+  do {
+    prev = s;
+    s = s.replace(/\s*\([^()]*\)/g, ' ').replace(/\s*\[[^\]]*\]/g, ' ');
+  } while (s !== prev);
   // An unclosed bracket means the aside ran to the end of the line.
   s = s.replace(/\s*[([].*$/, '');
   // Footnote markers: "gluten-free oat flour*".

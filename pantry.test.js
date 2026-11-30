@@ -185,6 +185,11 @@ section('an ingredient line becomes a shopping list line');
   is('medium ripe banana (brown and spotty preferred)', 'Medium ripe banana');
   is('maple syrup (we recommend Grade A)', 'Maple syrup');
   is('rice [or quinoa]', 'Rice');
+  /* A doubled bracket used to leave an empty pair behind on the first pass,
+   * and the unclosed-bracket rule then ate everything after it — "garlic"
+   * became "Garlic" only by luck, and longer names lost their tail. */
+  is('garlic, peeled ((left whole or slightly crushed))', 'Garlic');
+  is('toasted pumpkin seeds ((pepitas)) for the top', 'Toasted pumpkin seeds for the top');
   is('chicken stock (or vegetable', 'Chicken stock');
   is('gluten-free oat flour* (we recommend grinding from rolled oats)', 'Gluten-free oat flour');
 
