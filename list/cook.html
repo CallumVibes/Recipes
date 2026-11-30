@@ -229,6 +229,31 @@
   .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
+  /* Already on the list: not a button, because pressing it would do nothing.
+     It reads as a state, so it carries no border and no affordance. */
+  .inglist .addbtn.listed { display:flex; align-items:center; border:0; background:none;
+    color:var(--good); font-weight:500; }
+  .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
+  .inglist .n.onlist { color:var(--soft); }
+
+  /* The way through to the list from the recipe list. Quiet on purpose. */
+  .shoplink { display:flex; align-items:center; gap:.5rem; width:100%; margin:0 0 .9rem;
+    padding:.6rem .8rem; background:var(--card); border:1px solid var(--edge);
+    border-radius:var(--r-md); font-size:.88rem; cursor:pointer; text-align:left; }
+  .shopcount { margin-left:auto; color:var(--soft); font-size:.8rem; }
+
+  .shoplist { list-style:none; margin:0; padding:0; }
+  .shoplist li { display:flex; align-items:baseline; gap:.6rem; padding:.5rem 0;
+    border-bottom:1px solid var(--line); }
+  .shoplist li:last-child { border-bottom:0; }
+  .shoplist .tick { width:1rem; flex:none; color:var(--faint); text-align:center; }
+  .shoplist li.done { color:var(--faint); }
+  .shoplist li.done .sname { text-decoration:line-through; }
+  .shoplist li.done .tick { color:var(--good); }
+  .shoplist li.urgent .sname { font-weight:600; }
+  .shoplist li.urgent .tick { color:var(--bad); }
+  .shoplist .sname { flex:1; min-width:0; }
+  .shoplist .sqty { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
@@ -345,15 +370,15 @@
     <div class="cook-main">
       <div class="cook-body"><p class="cook-step">Soften the vegetables. Heat the oil in a large saucepan over medium heat. Add the onion and carrot and cook until they start to soften. Add the red pepper and garlic and cook for a couple more minutes.</p></div>
       <aside class="cook-side"><div class="side-head">Ingredients</div><div class="inglist"><span class="q">1 tbsp</span><span class="n">olive oil</span><button class="addbtn">+ list</button>
-<span class="q">1</span><span class="n">medium onion, diced</span><button class="addbtn">+ list</button>
+<span class="q">1</span><span class="n onlist">medium onion, diced</span><span class="addbtn listed">on list</span>
 <span class="q">2</span><span class="n">carrots, diced</span><button class="addbtn">+ list</button>
-<span class="q">1</span><span class="n">red pepper, chopped</span><button class="addbtn">+ list</button>
-<span class="q">3 cloves</span><span class="n">garlic</span><button class="addbtn">+ list</button>
+<span class="q">1</span><span class="n">red pepper, chopped</span><button class="addbtn got">&#10003; got it</button>
+<span class="q">3 cloves</span><span class="n onlist">garlic</span><span class="addbtn listed">on list</span>
 <span class="q">200g</span><span class="n">red lentils</span><button class="addbtn">+ list</button>
-<span class="q">1 tin</span><span class="n">chopped tomatoes</span><button class="addbtn">+ list</button>
+<span class="q">1 tin</span><span class="n onlist">chopped tomatoes</span><span class="addbtn listed">on list</span>
 <span class="q">5 cups</span><span class="n">(1.2 L) vegan vegetable stock, plus more if needed</span><button class="addbtn">+ list</button>
-<span class="q">1 tsp</span><span class="n">smoked paprika</span><button class="addbtn">+ list</button>
-<span class="q"></span><span class="n">Salt and black pepper, to taste</span><button class="addbtn">+ list</button></div></aside>
+<span class="q">1 tsp</span><span class="n">smoked paprika</span><button class="addbtn got">&#10003; got it</button>
+<span class="q"></span><span class="n onlist">Salt and black pepper, to taste</span><span class="addbtn listed">on list</span></div></aside>
     </div>
     <div class="cook-tools cook-timerbtn"><button>&#9201; Start 25 min</button></div>
     <div class="cook-tools toggle-ings"><button>Ingredients (10)</button></div>

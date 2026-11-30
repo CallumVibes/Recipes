@@ -216,6 +216,74 @@ section('an ingredient line becomes a shopping list line');
   // better on the list than nothing at all.
   is('chopped', 'Chopped');
   is('(entirely parenthetical)', '');
+
+  // Added when listStatus caught 'plain flour, sifted' failing to match the
+  // flour already on the list. Trailing only, so the bought-in form survives.
+  is('plain flour, sifted', 'Plain flour');
+  is('almonds, toasted', 'Almonds');
+  is('ground cumin', 'Ground cumin');
+  is('dried oregano', 'Dried oregano');
+  is('cumin, ground', 'Cumin');
+}
+
+/* --- reading the list ---------------------------------------------------- */
+section('reading the shopping list');
+{
+  const C = 'cafe';
+  let s = ours.EMPTY_STATE;
+  s = ours.addItem(s, C, { name: 'Plain flour', qty: '500g' });
+  s = ours.addItem(s, C, { name: 'Tinned tomatoes', qty: '2' });
+  s = ours.addItem(s, C, { name: 'Coriander', qty: '' });
+  const tom = ours.visibleItems(s).find((i) => i.name.v === 'Tinned tomatoes');
+  s = ours.setFields(s, C, tom.id, { checked: true });
+
+  /* The whole point of routing through tidyName + findByName: the mark shown
+   * beside a recipe line has to agree with what the + button then does. These
+   * are recipe lines as written in a recipe, not as written on a list. */
+  const st = (n) => ours.listStatus(s, n);
+  ok('a plain match is listed', st('Plain flour') === 'listed');
+  ok('case and spacing do not matter', st('  plain   FLOUR ') === 'listed');
+  ok('a recipe line is tidied before matching', st('plain flour, sifted') === 'listed');
+  ok('so is a parenthetical aside', st('plain flour (or strong white)') === 'listed');
+  ok('something absent is none', st('Saffron') === 'none');
+  ok('a bought item is ticked, not absent', st('tinned tomatoes, drained') === 'ticked');
+  ok('an empty line does not match everything', st('') === 'none');
+  ok('null does not throw', st(null) === 'none');
+  ok('neither does an empty list', ours.listStatus(undefined, 'Flour') === 'none');
+
+  /* Agreement with the write path, stated as a test rather than a comment:
+   * every status must predict addIngredientToList's own outcome. */
+  const predicts = { none: 'added', listed: 'already', ticked: 'restored' };
+  let agreed = true;
+  for (const n of ['Plain flour', 'plain flour, sifted', 'Saffron', 'tinned tomatoes, drained']) {
+    if (ours.addIngredientToList(s, C, { name: n }).outcome !== predicts[ours.listStatus(s, n)]) agreed = false;
+  }
+  ok('the mark predicts what the + button will do', agreed);
+
+  const rows = ours.shoppingRows(s);
+  ok('every live item is a row', rows.length === 3);
+  ok('rows carry quantity', rows.find((r) => r.name === 'Plain flour').qty === '500g');
+  ok('and ticked state', rows.find((r) => r.name === 'Tinned tomatoes').checked === true);
+  ok('bought items sink below the rest', rows[rows.length - 1].name === 'Tinned tomatoes');
+  ok('rows are in Pantry’s own order',
+    ours.canonical(rows.map((r) => r.name))
+      === ours.canonical(ours.visibleItems(s).map((i) => i.name.v)));
+
+  const gone = ours.setFields(s, C, ours.visibleItems(s)[0].id, { deleted: true });
+  ok('a deleted item is not a row', ours.shoppingRows(gone).length === 2);
+
+  const sum = ours.shoppingSummary(s);
+  ok('the summary counts everything live', sum.total === 3);
+  ok('and what is still to buy', sum.left === 2);
+  ok('an unseen list summarises as empty',
+    ours.shoppingSummary(undefined).total === 0 && ours.shoppingSummary(undefined).left === 0);
+
+  /* Reading must not write. The list belongs to Pantry and this app is a
+   * guest in it; a display helper that mutated would be a sync bug that only
+   * showed up on someone else's device. */
+  const before = ours.canonical(s);
+  ours.shoppingRows(s); ours.listStatus(s, 'Plain flour'); ours.shoppingSummary(s);
+  ok('reading leaves the list untouched', ours.canonical(s) === before);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

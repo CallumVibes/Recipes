@@ -28,6 +28,7 @@ export function backFrom(state) {
 
     case 'view':
     case 'diag':
+    case 'shop':
       return toList();
 
     case 'list':

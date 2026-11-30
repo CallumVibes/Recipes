@@ -33,9 +33,16 @@ const STEPS = [
   'Simmer for 25 minutes until the lentils are soft.',
   'Blend until smooth and season to taste.',
 ];
-const rows = '<div class="inglist">' + INGS.map(([q, n]) =>
-  `<span class="q">${q}</span><span class="n">${n}</span><button class="addbtn">+ list</button>`).join('\n')
-  + '</div>';
+/* Three shopping-list states across the rows, so the mark, the dimmed name
+ * and the ordinary button can be compared in one glance. */
+const SHOP_STATE = ['none', 'listed', 'none', 'ticked', 'listed'];
+const rows = '<div class="inglist">' + INGS.map(([q, n], i) => {
+  const st = SHOP_STATE[i % SHOP_STATE.length];
+  const cell = st === 'listed' ? '<span class="addbtn listed">on list</span>'
+    : st === 'ticked' ? '<button class="addbtn got">&#10003; got it</button>'
+    : '<button class="addbtn">+ list</button>';
+  return `<span class="q">${q}</span><span class="n${st === 'listed' ? ' onlist' : ''}">${n}</span>${cell}`;
+}).join('\n') + '</div>';
 /* Mirrors Header() in index.html. The fixture is hand-written, so it can drift
  * from the real markup and show a header the app no longer has — it did once.
  * Change this whenever Header() changes; check-app pins the real one. */
@@ -61,7 +68,9 @@ const SCREENS = {
   list: app(header(false) + `<div class="searchbar">
     <input type="search" placeholder="Search by name, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
-  </div><div class="auto-cols">
+  </div>
+  <button class="shoplink">&#128722; Shopping list<span class="shopcount">6 to get</span></button>
+  <div class="auto-cols">
     ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
     ${card('Easy Vegan Naan', '13 ingredients &middot; 12 steps &middot; serves 6 &middot; vegan naan, side, snack, indian-inspired, vegan')}
     ${card('Easy lentil and chickpea curry', '13 ingredients &middot; 5 steps &middot; serves 4 &middot; quick, 10 easiest curry, budget curry, easy curry, easy veggie family dinners, healthy 30 minute meals, healthy freezer foods, student batch cooking', true)}
@@ -101,6 +110,25 @@ const SCREENS = {
   </div>
   <div class="row" style="margin:.8rem 0 2rem">
     <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
+  </div>`),
+
+  shop: app(header(true) + `<div class="card">
+    <div class="row" style="margin-bottom:.5rem">
+      <strong class="grow" style="font-size:.95rem">Shopping list</strong>
+      <span class="pill">6 to get</span>
+    </div>
+    <ul class="shoplist">
+      ${[['Red lentils', '500g', '', ''], ['Tinned tomatoes', '2 x 400g', '', 'urgent'],
+         ['Vegetable stock', '1.5l', '', ''], ['Smoked paprika', '', '', ''],
+         ['Plain flour', '1kg', '', ''], ['Coriander', '', '', ''],
+         ['Olive oil', '1l', 'done', ''], ['Onions', '3', 'done', '']]
+        .map(([n, q, done, urgent]) => `<li class="${done} ${urgent}">`
+          + `<span class="tick">${done ? '&#10003;' : '&middot;'}</span>`
+          + `<span class="sname">${n}</span>${q ? `<span class="sqty">${q}</span>` : ''}</li>`).join('')}
+    </ul>
+    <p class="hint" style="margin:.8rem 0 0">
+      Read-only here. Tick things off in Pantry &mdash; it&rsquo;s the same list on the same key.
+    </p>
   </div>`),
 
   edit: app(header(true) + `<div class="card editor">

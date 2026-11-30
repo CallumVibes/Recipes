@@ -309,5 +309,36 @@ section('the header lays out the way it reads');
     !!hdr && /aria-label=\$\{`Sync status/.test(hdr[0]));
 }
 
+section('the shopping list is read, not written');
+{
+  /* This app is a guest in data Pantry owns. It may add what the user asks it
+   * to add and nothing else — it must never tick, rename, delete or heal.
+   * A display screen that grew a checkbox would be a sync bug that only ever
+   * showed up on somebody else's phone, so pin it here.
+   *
+   * Comments stripped: the note above names the calls it forbids, and a rule
+   * that reads prose fires on its own documentation. */
+  const code2 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const shop = /function Shop\(\{[\s\S]*?\n\}/.exec(code2);
+  ok('there is a shopping list screen', !!shop);
+  ok('it has no way to change the list',
+    !!shop && !/onClick|onChange|onInput|<input|type="checkbox"/.test(shop[0]),
+    'the list belongs to Pantry; this screen only displays it');
+
+  /* The one write that is allowed is the one the user asks for, and the mark
+   * beside an ingredient has to agree with what that button then does. Both
+   * sides go through pantry.js rather than matching names here. */
+  ok('the mark comes from pantry.js, not a second set of rules',
+    /listStatus/.test(code2) && !/listStatus\s*=\s*\(/.test(code2));
+  ok('the list is only ever added to through addIngredientToList',
+    (code2.match(/addIngredientToList/g) || []).length === 2,
+    'imported once, called once');
+
+  /* The state is derived from what sync already holds. If it were fetched
+   * separately it could disagree with the copy the add path writes against. */
+  ok('the screen reads the same state the writer uses',
+    /shopping: sync \? \{ seen: sync\.pantry\.seen, state: sync\.pantry\.state \}/.test(code2));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

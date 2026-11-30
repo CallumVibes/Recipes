@@ -153,6 +153,10 @@ const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |w
   + 'chopped|diced|sliced|minced|grated|melted|softened|peeled|rinsed|drained|divided'
   + '|crushed|beaten|packed|cooked|uncooked|thawed|trimmed|halved|quartered|zested'
   + '|juiced|shredded|cubed|torn|seeded|deseeded|stemmed|pitted|washed|scrubbed|warmed'
+  // Only ever matched at the end of a line, so "ground cumin" and "dried
+  // oregano" — things you buy in that form — are untouched; it is the
+  // trailing ", ground" that describes work done in a kitchen.
+  + '|sifted|sieved|strained|toasted|mashed|whisked|ground|dried|defrosted|deboned|skinned'
   + '|at room temperature|room temperature|to taste|to serve|for serving|for garnish'
   + '|optional|plus more\\b.*|or more\\b.*|cut into\\b.*|preferably\\b.*|if needed\\b.*'
   + '|if using\\b.*|about\\b.*|such as\\b.*)\\s*$', 'i');
@@ -195,3 +199,44 @@ export {
   EMPTY_STATE, TOMBSTONE_TTL_MS, mergeList, mergeItem, mergeReg, addItem, setFields,
   visibleItems, pruneTombstones, canonical, statesEqual, observe, observeItem, now, newClientId,
 };
+
+/* ---- Reading the list, rather than writing to it ------------------------ */
+
+/* Whether a recipe ingredient is already on the shopping list.
+ *
+ * Deliberately routed through tidyName + findByName, which is the same path
+ * addIngredientToList takes to decide 'already'. The mark on a recipe line and
+ * what the + button then does therefore agree by construction rather than by
+ * two sets of matching rules that would drift.
+ *
+ * 'ticked' means on the list and already bought. Pantry keeps those rows until
+ * someone clears them, so it is not the same as absent: adding again should
+ * untick rather than write a second line.
+ */
+export function listStatus(state, name) {
+  const found = findByName(state || EMPTY_STATE, tidyName(name));
+  if (!found) return 'none';
+  return found.checked.v ? 'ticked' : 'listed';
+}
+
+/* The shopping list flattened for display, in Pantry's own order.
+ *
+ * Read-only by design: this app is a guest in data Pantry owns, and the
+ * kitchen tablet is not where the shopping gets done. Ticking items off
+ * belongs in the app you carry.
+ */
+export function shoppingRows(state) {
+  return visibleItems(state || EMPTY_STATE).map((i) => ({
+    id: i.id,
+    name: i.name.v,
+    qty: i.qty.v || '',
+    checked: !!i.checked.v,
+    urgent: (i.prio && i.prio.v) === 'red',
+  }));
+}
+
+/* Counts for the one-line summary on the recipe list. */
+export function shoppingSummary(state) {
+  const rows = shoppingRows(state);
+  return { total: rows.length, left: rows.filter((r) => !r.checked).length };
+}

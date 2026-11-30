@@ -240,6 +240,31 @@
   .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
+  /* Already on the list: not a button, because pressing it would do nothing.
+     It reads as a state, so it carries no border and no affordance. */
+  .inglist .addbtn.listed { display:flex; align-items:center; border:0; background:none;
+    color:var(--good); font-weight:500; }
+  .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
+  .inglist .n.onlist { color:var(--soft); }
+
+  /* The way through to the list from the recipe list. Quiet on purpose. */
+  .shoplink { display:flex; align-items:center; gap:.5rem; width:100%; margin:0 0 .9rem;
+    padding:.6rem .8rem; background:var(--card); border:1px solid var(--edge);
+    border-radius:var(--r-md); font-size:.88rem; cursor:pointer; text-align:left; }
+  .shopcount { margin-left:auto; color:var(--soft); font-size:.8rem; }
+
+  .shoplist { list-style:none; margin:0; padding:0; }
+  .shoplist li { display:flex; align-items:baseline; gap:.6rem; padding:.5rem 0;
+    border-bottom:1px solid var(--line); }
+  .shoplist li:last-child { border-bottom:0; }
+  .shoplist .tick { width:1rem; flex:none; color:var(--faint); text-align:center; }
+  .shoplist li.done { color:var(--faint); }
+  .shoplist li.done .sname { text-decoration:line-through; }
+  .shoplist li.done .tick { color:var(--good); }
+  .shoplist li.urgent .sname { font-weight:600; }
+  .shoplist li.urgent .tick { color:var(--bad); }
+  .shoplist .sname { flex:1; min-width:0; }
+  .shoplist .sqty { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
@@ -359,7 +384,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.32';</script>
+<script>window.__BUILD = '2026-11-30.33';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -498,6 +523,7 @@ import {
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
+  listStatus, shoppingRows, shoppingSummary,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
 import { installAdvice, manualSteps, appleish } from './install.js';
@@ -1333,7 +1359,13 @@ async function adopt(skHex) {
   sync = new RecipeSync({
     secretKey: identity.sk,
     relays: DEFAULT_RELAYS,
-    onState: (box, diag) => store.set({ recipes: visibleRecipes(box), diag }),
+    onState: (box, diag) => store.set({
+      recipes: visibleRecipes(box), diag,
+      /* The shopping list already arrives on this app's own subscription and
+       * is already merged and cached — see _onPantry. Putting it in the store
+       * costs a derive, not a fetch. */
+      shopping: sync ? { seen: sync.pantry.seen, state: sync.pantry.state } : null,
+    }),
     onStatus: (patch) => store.set({ status: { ...store.get().status, ...patch } }),
     onSettings: (doc) => {
       // Only adopt values that are actually set, so an empty document from a
@@ -1907,6 +1939,7 @@ const actions = {
     }
   },
   showDiag: () => store.set({ screen: 'diag' }),
+  showShop: () => store.set({ screen: 'shop' }),
   applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
   copyAuthSecret: async () => {
     const v = store.get().authSecret;
@@ -2120,7 +2153,7 @@ const SEARCH_FROM = 8;
  * real box that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status }) {
+function List({ recipes, status, shopping }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -2152,6 +2185,17 @@ function List({ recipes, status }) {
           ${q ? html`<button class="clearq" aria-label="Clear search"
             onClick=${() => setQ('')}>×</button>` : null}
         </div>` : null}
+
+      ${/* Deliberately a quiet line rather than anything in the header: it is
+           context for deciding what to cook, not a second shopping app. */''}
+      ${shopping && shopping.seen ? html`
+        <button class="shoplink" onClick=${actions.showShop}>
+          \u{1F6D2} Shopping list
+          <span class="shopcount">${(() => { const c = shoppingSummary(shopping.state);
+            return c.total === 0 ? 'empty'
+              : c.left === 0 ? `all ${c.total} ticked off`
+              : `${c.left} to get`; })()}</span>
+        </button>` : null}
 
       ${recipes.length === 0
         ? html`<div class="empty">
@@ -2193,7 +2237,51 @@ function List({ recipes, status }) {
 }
 
 
-function View({ recipe, scale, servings, baseServings, pantryReady }) {
+/* The shopping list, read-only.
+ *
+ * This app is a guest in data Pantry owns (see §6 of the architecture notes),
+ * and the tablet it runs on lives in the kitchen. Seeing what is already on
+ * the list is what helps you decide what to cook; ticking things off belongs
+ * in the app that goes to the shop. So: no checkboxes, no editing, and the
+ * screen says where to go for those rather than pretending they are missing.
+ */
+function Shop({ shopping }) {
+  if (!shopping || !shopping.seen) {
+    return html`<div class="empty">
+      <p>The shopping list hasn\u2019t arrived yet.</p>
+      <p class="hint">It comes down on the same connection as the recipes \u2014
+        one online moment is enough.</p>
+    </div>`;
+  }
+  const rows = shoppingRows(shopping.state);
+  if (!rows.length) {
+    return html`<div class="empty">
+      <p>The shopping list is empty.</p>
+      <p class="hint">Open a recipe and tap <strong>+ list</strong> beside anything you need.</p>
+    </div>`;
+  }
+  const left = rows.filter((r) => !r.checked).length;
+  return html`
+    <div class="card">
+      <div class="row" style="margin-bottom:.5rem">
+        <strong class="grow" style="font-size:.95rem">Shopping list</strong>
+        <span class="pill">${left ? `${left} to get` : 'all ticked off'}</span>
+      </div>
+      <ul class="shoplist">
+        ${rows.map((r) => html`
+          <li class=${`${r.checked ? 'done' : ''} ${r.urgent && !r.checked ? 'urgent' : ''}`} key=${r.id}>
+            <span class="tick" aria-hidden="true">${r.checked ? '\u2713' : '\u00b7'}</span>
+            <span class="sname">${r.name}</span>
+            ${r.qty ? html`<span class="sqty">${r.qty}</span>` : null}
+          </li>`)}
+      </ul>
+      <p class="hint" style="margin:.8rem 0 0">
+        Read-only here. Tick things off in Pantry \u2014 it\u2019s the same list on the same key.
+      </p>
+    </div>`;
+}
+
+function View({ recipe, scale, servings, baseServings, pantryReady, shopping }) {
   const hasPic = !!imageOf(recipe);
   const pickImage = (e) => {
     const f = e.target.files?.[0];
@@ -2265,11 +2353,23 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
           <button onClick=${() => actions.addAllToList(recipe, scale)}>All to list</button>
         </div>
         <div class="inglist">
-          ${ings.map((ing, i) => html`
+          ${/* The mark and the button are the same decision: listStatus runs the
+               same tidyName + findByName path addIngredientToList uses to
+               decide 'already', so the line can never say one thing and the
+               tap do another. A ticked item stays a button, because pressing
+               it unticks rather than writing a second line. */''}
+          ${ings.map((ing, i) => {
+            const st = shopping && shopping.seen ? listStatus(shopping.state, ing.n) : 'none';
+            return html`
             <span class="q" key=${`q${i}`}>${quantityLabel(ing, scale)}</span>
-            <span class="n" key=${`n${i}`}>${ing.n}</span>
-            <button class="addbtn" key=${`b${i}`} title="Add to the shopping list"
-              onClick=${() => actions.addToList(ing, scale)}>+ list</button>`)}
+            <span class="n ${st === 'listed' ? 'onlist' : ''}" key=${`n${i}`}>${ing.n}</span>
+            ${st === 'listed'
+              ? html`<span class="addbtn listed" key=${`b${i}`}
+                  title="Already on the shopping list">on list</span>`
+              : html`<button class="addbtn ${st === 'ticked' ? 'got' : ''}" key=${`b${i}`}
+                  title=${st === 'ticked' ? 'Bought already \u2014 put it back on the list' : 'Add to the shopping list'}
+                  onClick=${() => actions.addToList(ing, scale)}>${st === 'ticked' ? '\u2713 got it' : '+ list'}</button>`}`;
+          })}
         </div>
         ${!pantryReady ? html`<p class="hint">The shopping list hasn\u2019t been read yet \u2014 adding needs one online moment first.</p>` : null}
       </div>` : null}
@@ -2726,9 +2826,11 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} shopping=${s.shopping} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
-        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
+        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping}
+        pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
+    ${s.screen === 'shop' ? html`<${Shop} shopping=${s.shopping} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
         importError=${s.importError} importNote=${s.importNote} visionBusy=${s.visionBusy}

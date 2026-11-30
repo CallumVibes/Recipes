@@ -81,5 +81,13 @@ section('repeated presses settle');
     seen.join(' > ') === 'drawer-closed > view > list > stay > stay > stay > stay > stay', seen.join(' > '));
 }
 
+/* The shopping list is a leaf like the recipe view: it hangs off the list and
+ * has nothing below it, so back from it goes home rather than deeper. */
+ok('back from the shopping list goes to the list',
+  backFrom({ screen: 'shop' }).screen === 'list');
+ok('and clears whatever was being viewed',
+  backFrom({ screen: 'shop', viewing: 'abc' }).viewing === null);
+
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
