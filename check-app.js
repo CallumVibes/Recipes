@@ -219,8 +219,15 @@ section('the back button cannot escape before the app is ready');
   ok('and is not chained onto boot',
     !/boot\(\)\s*\.then\(\s*armHistory/.test(code),
     'that is the arrangement that failed');
-  ok('arming twice is harmless, since pageshow can repeat it',
-    /history\.state && history\.state\.app === 'recipes'\) return/.test(html));
+  /* Arming must be idempotent, but never by reading history.state: that
+   * belongs to the session history entry and survives a reload or a
+   * restored app, while the stack does not. A guard written that way said
+   * "already armed" on the second launch when nothing had been pushed, and
+   * the first back press left the app. */
+  ok('arming is idempotent through a flag of its own', /\blet armed = false;/.test(code));
+  ok('and never decides that from history.state',
+    !/if \(history\.state[\s\S]{0,60}\breturn\b/.test(code),
+    'history.state outlives the stack it is supposed to describe');
 
   ok('popstate re-pushes before handling the press',
     /addEventListener\('popstate'[\s\S]{0,120}pushState/.test(html));
