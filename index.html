@@ -303,7 +303,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.15';</script>
+<script>window.__BUILD = '2026-11-30.16';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1063,13 +1063,22 @@ async function downscaleImage(file, maxEdge = 1300, quality = 0.78, preferWebp =
  * The budget has to leave room for a long recipe beside it: check-app.js
  * fails the build if a picture plus a generous recipe could breach the
  * plaintext cap. */
-const IMAGE_MAX_CHARS = 28000;
-/* 320px was sized by what fitted, not by what it had to fill: a card runs
- * the full width of a phone, and at that device's pixel ratio the picture
- * was being stretched to three times its own size. Hence the blockiness.
- * 640px is still an upscale on a dense screen but a reasonable one, and
- * WebP makes it affordable. */
-const IMAGE_STEPS = [[640, 0.6], [640, 0.5], [560, 0.55], [480, 0.5], [380, 0.45], [320, 0.4]];
+const IMAGE_MAX_CHARS = 30000;
+/* This ladder was tuned against a photograph of a cookbook page, which is
+ * mostly flat white and compresses beautifully. A plate of food does not:
+ * lentils, herbs and steam are texture everywhere, and the same settings
+ * came out three times the size. So the real pictures fell all the way down
+ * the ladder to 320 or 380px and looked it.
+ *
+ * Retuned against an actual food photograph, and it prefers pixels over
+ * fidelity on the way down. A 480px picture with some compression noise,
+ * shown on a card the width of a phone, reads better than a clean 320px one
+ * stretched to the same place — upscaling blurs everything, artefacts only
+ * spoil parts. */
+const IMAGE_STEPS = [
+  [640, 0.5], [640, 0.3], [560, 0.4], [560, 0.22],
+  [480, 0.35], [480, 0.2], [400, 0.3], [320, 0.4],
+];
 
 async function recipeThumbnail(file) {
   let last = '';
