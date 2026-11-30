@@ -40,7 +40,8 @@ const header = (back) => `<header>${back ? '<button class="ghost">&lsaquo; Back<
   `<h1>Recipes</h1><div class="dot on"></div><span class="pill">synced</span>` +
   `${back ? '' : '<button class="ghost">Sync</button>'}</header>`;
 const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style></head>
+<meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style>
+<style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
 <body>${body}</body></html>`;
 const app = (inner) => page(`<div id="app">${inner}</div>`);
 
@@ -130,20 +131,36 @@ const SCREENS = {
     <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
 
-  gate: page(`<div class="gate"><div class="card narrow gatecard">
-    <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+  gate: app(header(false) + `<div class="auto-cols">
+    ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4', true)}
+    ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
+    ${card('Pancakes', '6 ingredients &middot; 4 steps &middot; serves 2', false, true)}
+  </div>` + `<div class="gate"><div class="card gatecard">
+    <img class="mark" src="icon.svg" alt="" width="88" height="88" />
     <h2>You&rsquo;re in</h2>
-    <p class="lead">Install it before you start. On the kitchen tablet it opens in one tap,
-      works with the wifi down, and keeps the screen awake while you cook.</p>
+    <p class="lead">Install it before you start.</p>
+    <ul>
+      <li><span>&#10003;</span> Opens in one tap, no browser in the way</li>
+      <li><span>&#10003;</span> Works with the wifi down</li>
+      <li><span>&#10003;</span> Keeps the screen awake while you cook</li>
+    </ul>
     <button class="primary big">Add to home screen</button>
     <button class="ghost skip">Continue in the browser</button>
   </div></div>`),
 
-  gateManual: page(`<div class="gate"><div class="card narrow gatecard">
-    <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+  gateManual: app(header(false) + `<div class="auto-cols">
+    ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4', true)}
+    ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
+    ${card('Pancakes', '6 ingredients &middot; 4 steps &middot; serves 2', false, true)}
+  </div>` + `<div class="gate"><div class="card gatecard">
+    <img class="mark" src="icon.svg" alt="" width="88" height="88" />
     <h2>You&rsquo;re in</h2>
-    <p class="lead">Install it before you start. On the kitchen tablet it opens in one tap,
-      works with the wifi down, and keeps the screen awake while you cook.</p>
+    <p class="lead">Install it before you start.</p>
+    <ul>
+      <li><span>&#10003;</span> Opens in one tap, no browser in the way</li>
+      <li><span>&#10003;</span> Works with the wifi down</li>
+      <li><span>&#10003;</span> Keeps the screen awake while you cook</li>
+    </ul>
     <p class="steps">Open in browser &rarr; menu &rarr; Add to Home screen</p>
     <button class="primary big">Copy the link first</button>
     <p class="hint">The link carries the key, so the installed app opens the same box.</p>

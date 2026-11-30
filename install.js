@@ -48,3 +48,14 @@ export function manualSteps(ua) {
   if (isInAppBrowser(s)) return 'Open in browser → menu → Add to Home screen';
   return 'Browser menu → Add to Home screen';
 }
+
+/* iOS gives a home-screen web app storage of its own, separate from Safari's
+ * — by design, and unchanged for years. So "add to home screen" does not
+ * carry the key across the way it does everywhere else: the installed app
+ * starts empty and has to be given the link again. Worth saying out loud on
+ * the gate, because otherwise it looks like the share link simply failed. */
+export function appleish(ua) {
+  return /iPhone|iPad|iPod/i.test(String(ua || ''))
+    // iPadOS reports itself as a Mac, and a Mac with a touchscreen is an iPad.
+    || (/Macintosh/i.test(String(ua || '')) && typeof navigator !== 'undefined' && navigator.maxTouchPoints > 1);
+}

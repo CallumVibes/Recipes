@@ -95,16 +95,38 @@
   .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
   .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
 
+  /* A dimmed backdrop rather than a flat fill: the card has to read as the
+     only thing on screen. (It said var(--bg) once, which is not a variable
+     this app has — so it resolved to nothing and the gate floated over the
+     list instead of covering it.) */
   .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
-          padding:1.2rem; background:var(--bg); overflow:auto; }
+          padding:1.2rem; background:#231f1af2; overflow:auto;
+          animation:gatein .22s ease-out both; }
   .gatecard { text-align:center; display:flex; flex-direction:column; align-items:center;
-              gap:.5rem; padding:1.6rem 1.3rem; }
-  .gatecard h2 { margin:.4rem 0 0; font-size:1.35rem; }
-  .gatecard .lead { color:var(--soft); margin:0; max-width:26rem; line-height:1.5; }
-  .gatecard .steps { font-family:var(--mono); font-size:.9rem; margin:.4rem 0 0; }
-  .gatecard .hint { margin:0; }
-  .big { width:100%; padding:.85rem 1rem; font-size:1.05rem; margin-top:.5rem; }
-  .skip { margin-top:.3rem; color:var(--soft); text-decoration:underline; }
+              gap:.45rem; padding:2rem 1.4rem 1.5rem; max-width:24rem;
+              box-shadow:0 1.5rem 3rem #0005; border:0;
+              animation:cardin .26s cubic-bezier(.2,.9,.3,1.2) both; }
+  @keyframes gatein { from { opacity:0 } to { opacity:1 } }
+  @keyframes cardin { from { opacity:0; transform:translateY(1.2rem) scale(.97) } }
+  @media (prefers-reduced-motion:reduce) {
+    .gate, .gatecard { animation:none; }
+  }
+  .gatecard .mark { width:5.5rem; height:5.5rem; border-radius:1.4rem;
+                    box-shadow:0 .4rem 1.2rem #8a4f2d26; }
+  .gatecard h2 { margin:.7rem 0 0; font-size:1.6rem; letter-spacing:-.01em; }
+  .gatecard .lead { color:var(--soft); margin:.1rem 0 .3rem; line-height:1.45; }
+  .gatecard ul { list-style:none; margin:.2rem 0 .3rem; padding:0; text-align:left;
+                 display:grid; gap:.35rem; width:100%; }
+  .gatecard li { display:flex; gap:.55rem; align-items:flex-start; color:var(--ink);
+                 font-size:.95rem; line-height:1.35; }
+  .gatecard li span { color:var(--accent); font-weight:700; }
+  .gatecard .steps { font-family:var(--mono); font-size:.85rem; margin:.3rem 0 0;
+                     color:var(--soft); }
+  .gatecard .hint { margin:.1rem 0 0; }
+  button.primary.big { width:100%; padding:1rem; font-size:1.05rem; margin-top:.7rem;
+         background:var(--accent); border-color:var(--accent); color:#fff;
+         box-shadow:0 .4rem 1rem #8a4f2d40; }
+  .skip { margin-top:.5rem; color:var(--soft); text-decoration:underline; }
   .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
     border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
 
@@ -269,7 +291,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.8';</script>
+<script>window.__BUILD = '2026-11-30.9';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -364,7 +386,7 @@ import {
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
-import { installAdvice, manualSteps } from './install.js';
+import { installAdvice, manualSteps, appleish } from './install.js';
 
 window.__booted = true;
 clearTimeout(window.__bootTimer);
@@ -1108,6 +1130,18 @@ const actions = {
     await adopt(bytesToHex(id.sk));
     pushLog('created a new key');
   },
+  pasteKey: async () => {
+    /* The iOS route ends here: Safari's storage does not reach the installed
+     * app, so the key has to be carried across on the clipboard. Reading it
+     * needs a gesture, which is what this button is. */
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text) { store.set({ setupError: 'Nothing on the clipboard yet.' }); return; }
+      await actions.joinWith(text);
+    } catch {
+      store.set({ setupError: 'Could not read the clipboard \u2014 paste into the box above instead.' });
+    }
+  },
   joinWith: async (text) => {
     const key = keyFromText(text);
     if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return; }
@@ -1463,20 +1497,24 @@ function InstallGate({ joined, canPrompt, skipped, ready }) {
   if (advice === 'none') return null;
   return html`
     <div class="gate">
-      <div class="card narrow gatecard">
-        <img src="icon.svg" alt="" width="72" height="72" style="border-radius:1rem" />
+      <div class="card gatecard">
+        <img class="mark" src="icon.svg" alt="" width="88" height="88" />
         <h2>${joined ? 'You\u2019re in' : 'Recipes'}</h2>
-        <p class="lead">
-          Install it before you start. On the kitchen tablet it opens in one tap,
-          works with the wifi down, and keeps the screen awake while you cook.
-        </p>
+        <p class="lead">Install it before you start.</p>
+        <ul>
+          <li><span>\u2713</span> Opens in one tap, no browser in the way</li>
+          <li><span>\u2713</span> Works with the wifi down</li>
+          <li><span>\u2713</span> Keeps the screen awake while you cook</li>
+        </ul>
         ${advice === 'prompt'
           ? html`
             <button class="primary big" onClick=${actions.install}>Add to home screen</button>`
           : html`
             <p class="steps">${manualSteps(ua)}</p>
             <button class="primary big" onClick=${actions.copyJoinLink}>Copy the link first</button>
-            <p class="hint">The link carries the key, so the installed app opens the same box.</p>`}
+            <p class="hint">${appleish(ua)
+              ? 'iOS gives the installed app its own storage, so open it once it is on your home screen and tap Paste link.'
+              : 'The link carries the key, so the installed app opens the same box.'}</p>`}
         <button class="ghost skip" onClick=${actions.skipInstall}>Continue in the browser</button>
       </div>
     </div>`;
@@ -1513,6 +1551,7 @@ function Setup({ setupError }) {
       ${setupError ? html`<p class="hint" style="color:var(--bad)">${setupError}</p>` : null}
       <div class="row" style="margin-top:.8rem">
         <button class="primary grow" onClick=${() => actions.joinWith(text)}>Use this key</button>
+        <button onClick=${actions.pasteKey}>Paste link</button>
       </div>
       <p class="hint" style="margin-top:1rem">
         Or <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>start a separate
