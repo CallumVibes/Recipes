@@ -57,9 +57,11 @@ const SCREENS = {
     <input type="search" placeholder="Search recipes" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div><div class="auto-cols">
-    ${card('Tomato and red lentil soup', '10 ingredients &middot; 5 steps &middot; serves 4 &middot; soup, vegan', true)}
-    ${card('Dal with spinach', '9 ingredients &middot; 6 steps &middot; serves 4')}
-    ${card('Pancakes', '6 ingredients &middot; 4 steps &middot; serves 2', false, true)}
+    ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
+    ${card('Easy Vegan Naan', '13 ingredients &middot; 12 steps &middot; serves 6 &middot; vegan naan, side, snack, indian-inspired, vegan')}
+    ${card('Easy lentil and chickpea curry', '13 ingredients &middot; 5 steps &middot; serves 4 &middot; quick, 10 easiest curry, budget curry, easy curry, easy veggie family dinners, healthy 30 minute meals, healthy freezer foods, student batch cooking', true)}
+    ${card('Leek &amp; Marmite Cheesy Wheels', '10 ingredients &middot; 9 steps &middot; serves 10')}
+    ${card('Roasted Butternut Squash Soup', '14 ingredients &middot; 6 steps &middot; serves 6', false, true)}
   </div><button class="primary fab">+ Recipe</button>`),
 
   view: app(header(true) + `
@@ -224,7 +226,7 @@ const chrome = ['google-chrome', 'chromium', 'chromium-browser']
 if (!chrome) { console.log(`mocks in ${out} — open them at 1280x800`); process.exit(0); }
 
 // Same shape, two densities, plus a phone to prove the stacked path survives.
-const SIZES = [['tablet-css', 853, 533], ['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915]];
+const SIZES = [['tablet', 640, 376], ['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915]];
 for (const [label, w, h] of SIZES) {
   for (const name of Object.keys(SCREENS)) {
     const file = join(out, `${name}-${label}.png`);

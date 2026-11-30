@@ -90,7 +90,16 @@
      meant upscaling that picture twofold and it looked like it. Displayed
      small it is sharp, and the grid still reads as a board of photographs.
      Cards without a picture keep the same shape so it does not go ragged. */
-  .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; }
+  /* Cards fill their row rather than leaving a hole under a short one.
+     A grid row is as tall as its tallest card, and one recipe carrying
+     eight tags made every card beside it sit above a gap. */
+  .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; height:100%; }
+  /* And the tall card is cut down to size: three lines of tags is plenty to
+     recognise a recipe by, and the rest was making the row tall for nobody. */
+  .rcard .meta { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+                 overflow:hidden; }
+  .rcard h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+              overflow:hidden; }
   .rcard.pic .shot, .rcard.pic .noshot {
       width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
   .rcard.pic .shot { object-fit:cover; background:var(--line); }
@@ -306,7 +315,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.23';</script>
+<script>window.__BUILD = '2026-11-30.24';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *

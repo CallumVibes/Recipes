@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-11-30.23';
+const CACHE_VERSION = '2026-11-30.24';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Deliberately not versioned. Every esm.sh URL carries its package version in
  * the path, so what is in here can never be stale. Naming it after the build
