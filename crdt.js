@@ -169,6 +169,27 @@ export function stepsOf(recipe) {
   return raw.filter((s) => typeof s === 'string');
 }
 
+/* A tile for a recipe with no picture.
+ *
+ * Deliberately not a photograph and not trying to look like one. Fetching a
+ * stranger's picture of a different lentil soup, or generating one of a
+ * dinner that has never existed, would both put something convincing in
+ * front of a decision about what to actually cook. A coloured tile with the
+ * recipe's initial tidies the grid and tells no lies.
+ *
+ * The hue comes from the title, so a recipe keeps its colour for good and
+ * the box stays recognisable at a glance. */
+export function tileFor(title) {
+  const s = String(title == null ? '' : title).trim();
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  const first = s.replace(/^[^\p{L}\p{N}]+/u, '')[0] || s[0] || '?';
+  return { hue: s ? h % 360 : 0, initial: first.toUpperCase() };
+}
+
 /* --- backup ---------------------------------------------------------------
  *
  * Everything in this app lives encrypted on relays under one key, with a

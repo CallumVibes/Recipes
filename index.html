@@ -103,7 +103,13 @@
   .rcard.pic .shot, .rcard.pic .noshot {
       width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
   .rcard.pic .shot { object-fit:cover; background:var(--line); }
-  .rcard.pic .noshot { background:linear-gradient(135deg, var(--line) 0%, var(--edge) 100%); }
+  /* Not a photograph and not pretending to be one: a coloured tile with the
+     recipe's initial, the colour fixed by the title so it never changes. */
+  .noshot { display:grid; place-items:center; font-weight:600; line-height:1;
+            color:hsl(var(--h), 32%, 38%);
+            background:linear-gradient(135deg, hsl(var(--h), 34%, 88%), hsl(var(--h), 28%, 79%)); }
+  .rcard.pic .noshot { font-size:2.1rem; display:grid; place-items:center; }
+  .hero.noshot { display:grid; place-items:center; }
   /* Beside the title rather than above it, for the same reason as the
      cards: at 10rem the stored picture is shown at or below its own
      resolution on a dense screen, so it stays sharp. */
@@ -315,7 +321,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.28';</script>
+<script>window.__BUILD = '2026-11-30.29';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -440,7 +446,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashe
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
-  ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup,
+  ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup, tileFor,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
@@ -1922,7 +1928,8 @@ function List({ recipes, status }) {
               ${anyPictures
                 ? (imageOf(r)
                     ? html`<img class="shot" src=${imageOf(r)} alt="" loading="lazy" />`
-                    : html`<span class="noshot"></span>`)
+                    : html`<span class="noshot" aria-hidden="true"
+                        style=${`--h:${tileFor(r.title?.v).hue}`}>${tileFor(r.title?.v).initial}</span>`)
                 : null}
               <div class="grow">
                 <h3>${r.title?.v || '(untitled)'}</h3>
@@ -1957,7 +1964,10 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
   return html`
     <div class="card">
       <div class="headrow">
-        ${imageOf(recipe) ? html`<img class="hero" src=${imageOf(recipe)} alt="" />` : null}
+        ${imageOf(recipe)
+          ? html`<img class="hero" src=${imageOf(recipe)} alt="" />`
+          : html`<span class="hero noshot" aria-hidden="true"
+              style=${`--h:${tileFor(recipe.title?.v).hue};font-size:2.6rem`}>${tileFor(recipe.title?.v).initial}</span>`}
         <div class="grow titlerow">
         <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
         <button class="star ${recipe.favourite?.v ? 'on' : ''}"

@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND,
+  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -455,6 +455,29 @@ section('backing the box up');
   ok('a restored ingredient is always the right shape',
     recipesFromBackup({ kind: BACKUP_KIND, recipes: [{ title: 'X', ingredients: [{ n: 'salt' }, null, 7] }] }, [])
       .fields[0].ingredients.length === 1);
+}
+
+section('a tile for a recipe with no picture');
+{
+  ok('the initial comes off the title', tileFor('Dal').initial === 'D');
+  ok('and is uppercased', tileFor('dal').initial === 'D');
+  ok('a leading number is fine', tileFor('1-Bowl Vegan Chocolate Cake').initial === '1');
+  ok('punctuation in front is skipped', tileFor('(untitled)').initial === 'U');
+  ok('an accent survives', tileFor('\u00e9clair').initial === '\u00c9');
+  ok('so does a non-latin script', tileFor('\u5bff\u53f8').initial === '\u5bff');
+
+  /* The colour has to be the same every time or the box changes appearance
+   * on every render, which is worse than no colour at all. */
+  ok('the same title always gives the same tile',
+    tileFor('Dal').hue === tileFor('Dal').hue && tileFor('Dal').hue === tileFor(' Dal ').hue);
+  ok('different titles generally differ',
+    new Set(['Dal', 'Flapjacks', 'Pancakes', 'Naan', 'Soup'].map((s) => tileFor(s).hue)).size >= 4);
+  ok('the hue is a usable angle',
+    [0, 1, 2, 3].every(() => { const h = tileFor(Math.random() + '').hue; return h >= 0 && h < 360; }));
+
+  ok('nothing at all does not throw',
+    tileFor('').initial === '?' && tileFor(null).initial === '?' && tileFor(undefined).hue === 0);
+  ok('whitespace counts as nothing', tileFor('   ').initial === '?');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
