@@ -36,7 +36,10 @@ section('local imports resolve');
 
   // Every local module the app imports must also be in the service worker's
   // shell list, or it is missing when the app is opened offline.
-  const sw = readFileSync('sw.js', 'utf8');
+  // Comments stripped, as above: the comment explaining this names the call
+  // it forbids, and a rule that reads prose fires on its own documentation.
+  const sw = readFileSync('sw.js', 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   for (const l of locals) ok(`${l} is cached by the service worker`, sw.includes(`'${l}'`));
 }
 
@@ -247,6 +250,20 @@ section('the back button cannot escape before the app is ready');
   ok('and it does not depend on the module that may have failed',
     html.indexOf("addEventListener('error'") < html.indexOf('<script type="module">'),
     'it has to come first, in a plain script');
+}
+
+section('the service worker cannot cache a stale shell');
+{
+  const sw = readFileSync('sw.js', 'utf8');
+  /* A new shell cache filled through the HTTP cache can pick up whatever the
+   * CDN edge still holds, which once left a device running a new index.html
+   * against an old crdt.js. Every asset has to be fetched past that cache. */
+  ok('install does not use cache.add', !/cache\.add\(/.test(sw),
+    'cache.add goes through the HTTP cache');
+  ok('it fetches with the build in the query', /v=\$\{encodeURIComponent\(CACHE_VERSION\)\}/.test(sw));
+  ok('and bypasses the HTTP cache as well', /cache: 'reload'/.test(sw));
+  ok('then stores under the clean url, so plain imports still hit it',
+    /cache\.put\(url, res\)/.test(sw));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

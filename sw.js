@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-11-30.26';
+const CACHE_VERSION = '2026-11-30.27';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Deliberately not versioned. Every esm.sh URL carries its package version in
  * the path, so what is in here can never be stale. Naming it after the build
@@ -34,10 +34,28 @@ const SHELL_ASSETS = [
   './apple-touch-icon.png',
 ].map((p) => new URL(p, self.registration.scope).toString());
 
+/* cache.add() goes through the HTTP cache, so a new shell cache was being
+ * filled with whatever the CDN edge still held — which is how a device ended
+ * up running a new index.html against an old crdt.js and died on an import
+ * that no longer existed. The same staleness that once served a stale sw.js,
+ * one level down.
+ *
+ * Each asset is fetched with the build in the query, so the CDN has to treat
+ * it as something it has never seen, and stored under its clean URL so the
+ * page's plain './crdt.js' still finds it. */
+async function addFresh(cache, url) {
+  const bust = `${url}${url.includes('?') ? '&' : '?'}v=${encodeURIComponent(CACHE_VERSION)}`;
+  const res = await fetch(bust, { cache: 'reload' });
+  if (!res.ok) throw new Error(`${url} -> ${res.status}`);
+  await cache.put(url, res);
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL);
-    await Promise.allSettled(SHELL_ASSETS.map((u) => cache.add(u)));
+    const results = await Promise.allSettled(SHELL_ASSETS.map((u) => addFresh(cache, u)));
+    const failed = results.filter((r) => r.status === 'rejected');
+    if (failed.length) console.warn('[sw] shell incomplete', failed.map((f) => String(f.reason)));
     await self.skipWaiting();
   })());
 });
