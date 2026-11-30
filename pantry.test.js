@@ -224,6 +224,10 @@ section('an ingredient line becomes a shopping list line');
   is('ground cumin', 'Ground cumin');
   is('dried oregano', 'Dried oregano');
   is('cumin, ground', 'Cumin');
+
+  // "partially peeled" survived because the adverb list stopped at "well".
+  is('yukon gold potatoes, partially peeled', 'Yukon gold potatoes');
+  is('garlic, lightly crushed', 'Garlic');
 }
 
 /* --- reading the list ---------------------------------------------------- */

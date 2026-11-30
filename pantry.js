@@ -149,7 +149,7 @@ export function addIngredientToList(state, clientId, { name, qty } = {}) {
  * action into a slow one that can fail, and the list is editable anyway. */
 
 // Trailing clauses that describe what to do with the thing, not what to buy.
-const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |well )*(?:'
+const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |well |partially |lightly |thickly |evenly )*(?:'
   + 'chopped|diced|sliced|minced|grated|melted|softened|peeled|rinsed|drained|divided'
   + '|crushed|beaten|packed|cooked|uncooked|thawed|trimmed|halved|quartered|zested'
   + '|juiced|shredded|cubed|torn|seeded|deseeded|stemmed|pitted|washed|scrubbed|warmed'

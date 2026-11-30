@@ -58,7 +58,11 @@ export function collapseBrackets(s) {
     out = out
       .replace(/\(\s*\(/g, '(').replace(/\)\s*\)/g, ')')
       .replace(/\[\s*\[/g, '[').replace(/\]\s*\]/g, ']')
-      .replace(/\(\s*\)/g, '').replace(/\[\s*\]/g, '');
+      .replace(/\(\s*\)/g, '').replace(/\[\s*\]/g, '')
+      /* "vegan bacon (, chopped)". The recipe plugin wraps the author's note
+         field in brackets, and the author typed the comma that would have
+         joined it to the name. Both are reasonable on their own. */
+      .replace(/([([])\s*[,;:]\s*/g, '$1');
   } while (out !== before);
   return out.replace(/[ \t]{2,}/g, ' ').replace(/ +([,.;:])/g, '$1').trim();
 }

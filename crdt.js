@@ -397,7 +397,8 @@ export function servingsFactor(base, chosen) {
 const UNITS = [
   'g', 'kg', 'mg', 'ml', 'l', 'litre', 'litres', 'cl',
   'tsp', 'tsps', 'teaspoon', 'teaspoons', 'tbsp', 'tbsps', 'tablespoon', 'tablespoons',
-  'cup', 'cups', 'oz', 'lb', 'lbs', 'pint', 'pints', 'fl', 'floz',
+  'cup', 'cups', 'oz', 'ounce', 'ounces', 'lb', 'lbs', 'pound', 'pounds',
+  'pint', 'pints', 'fl', 'floz', 'quart', 'quarts', 'gallon', 'gallons',
   'clove', 'cloves', 'tin', 'tins', 'can', 'cans', 'pack', 'packs', 'packet', 'packets',
   'handful', 'handfuls', 'pinch', 'pinches', 'slice', 'slices', 'sprig', 'sprigs',
   'bunch', 'bunches', 'stick', 'sticks', 'sheet', 'sheets', 'jar', 'jars',
@@ -428,9 +429,38 @@ export function parseIngredientLine(line) {
   if (um && UNIT_SET.has(um[1].toLowerCase())) {
     let unit = um[1].toLowerCase(); let tail = um[2];
     if (unit === 'fl') { const oz = tail.match(/^oz\.?\s*(.*)$/i); if (oz) { unit = 'fl oz'; tail = oz[1]; } }
-    return { q, u: unit, n: tail.trim() };
+    return { q, u: unit, n: cleanName(tail) };
   }
-  return { q, u: '', n: rest.trim() };
+  return { q, u: '', n: cleanName(rest) };
+}
+
+/* "5-7oz / 150 - 200 g vegan bacon" gives both measures of one amount. The
+ * first is parsed; the second was left at the front of the name, so the line
+ * read "/ 150 - 200 g vegan bacon" and that is the text that went onto the
+ * shopping list.
+ *
+ * The second measure is dropped rather than kept. Keeping it would mean
+ * carrying a number that does not move when the servings do: scale a recipe
+ * to 6 and the line would read "10 oz / 150 - 200 g", which is worse than not
+ * showing the gram figure at all — it is wrong rather than missing, and the
+ * whole point of the servings control is that the numbers on screen are the
+ * numbers to use.
+ *
+ * Only a recognised unit is taken, so "/ 2 large onions" keeps its "large". */
+export function cleanName(text) {
+  // "1/4 tsp each salt and pepper" — "each" belongs to the amount, not the
+  // name, and left in place the shopping list reads "Each salt and pepper".
+  // It has to run after the unit comes off, or it never sees it.
+  return dropAltMeasure(String(text == null ? '' : text).trim())
+    .replace(/^each\s+(?=\S)/i, '');
+}
+
+export function dropAltMeasure(text) {
+  const s = String(text == null ? '' : text).trim();
+  const m = s.match(/^[/⁄|]\s*\d[\d\s./–—-]*([A-Za-z]+)?\.?\s+(?=\S)/);
+  if (!m) return s;
+  if (m[1] && !UNIT_SET.has(m[1].toLowerCase())) return s;
+  return s.slice(m[0].length).trim();
 }
 
 /* "200g" rather than "200 g" for the mass and volume abbreviations, which is

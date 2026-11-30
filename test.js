@@ -480,5 +480,49 @@ section('a tile for a recipe with no picture');
   ok('whitespace counts as nothing', tileFor('   ').initial === '?');
 }
 
+section('a line carrying both measures of one amount');
+{
+  const n = (line) => parseIngredientLine(line);
+
+  /* Reported from the tablet as "/ 150 - 200 g vegan bacon" on the shopping
+   * list. The first measure parses, and the second was left at the front of
+   * the name, so that text is what tidyName handed to Pantry. */
+  const bacon = n('5-7oz / 150 - 200 g vegan bacon, chopped');
+  ok('the first measure is still the quantity', bacon.q === '5-7' && bacon.u === 'oz');
+  ok('and the second is not left in the name', bacon.n === 'vegan bacon, chopped');
+
+  ok('a glued metric alternate goes too',
+    n('6oz / 180g vegan chicken').n === 'vegan chicken');
+  /* An alternate with no unit is left alone on purpose. "/ 500 vegetable
+   * stock" could be 500 ml or the start of something else, and a stray
+   * number in a name is cosmetic where deleting a real word is not. */
+  ok('an unlabelled alternate is left alone rather than guessed at',
+    n('2 cups / 500 vegetable stock').n === '/ 500 vegetable stock');
+
+  /* Only a recognised unit is taken. The dash inside a range used to end the
+   * match and strand "- 200 g" at the front, so the range case is pinned. */
+  ok('a word that is not a unit is left alone',
+    n('2 / 3 large onions').n === '/ 3 large onions');
+  ok('a fraction is still a quantity, not an alternate',
+    n('1/2 small onion, chopped').q === '1/2');
+  ok('and a plain line is untouched',
+    n('4 cups vegetable stock').n === 'vegetable stock');
+
+  /* "3 pounds yukon gold potatoes" reached the list as "Pounds yukon gold
+   * potatoes" — the word was not in the unit list. */
+  /* "1/4 tsp each salt and pepper" reached the list as "Each salt and
+   * pepper". The strip has to run after the unit comes off, or it only ever
+   * sees "tsp each ...". */
+  ok('"each" belongs to the amount, not the name',
+    n('1/4 tsp each salt and pepper').n === 'salt and pepper');
+  ok('with no unit in the way either', n('1 each pepper').n === 'pepper');
+  ok('and a word merely starting with it survives',
+    n('1 teaspoon eachalot').n === 'eachalot');
+
+  ok('pounds is a unit', n('3 pounds yukon gold potatoes').u === 'pounds');
+  ok('and so is ounces', n('8 ounces mushrooms').u === 'ounces');
+  ok('the name survives it', n('3 pounds yukon gold potatoes').n === 'yukon gold potatoes');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

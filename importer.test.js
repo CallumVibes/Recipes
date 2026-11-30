@@ -374,5 +374,22 @@ section("the page's own photograph");
     && withImage.fields.imageUrl === 'https://cdn.example.com/soup.jpg', JSON.stringify(withImage.fields?.imageUrl));
 }
 
+section('a note field the author began with a comma');
+{
+  const c = collapseBrackets;
+  /* "vegan bacon (, chopped)" — the plugin brackets the note field, the
+   * author typed the comma that would have joined it to the name. */
+  ok('the comma goes, the note stays',
+    c('vegan bacon (, chopped)') === 'vegan bacon (chopped)');
+  ok('and a longer one',
+    c('pasta cooking water (, scoop out just before draining)')
+      === 'pasta cooking water (scoop out just before draining)');
+  ok('square brackets too', c('salt [; to taste]') === 'salt [to taste]');
+  ok('a comma inside a note is not touched',
+    c('garlic (peeled, crushed)') === 'garlic (peeled, crushed)');
+  ok('a comma outside brackets is not touched',
+    c('salt and pepper, to taste') === 'salt and pepper, to taste');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
