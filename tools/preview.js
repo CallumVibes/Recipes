@@ -108,6 +108,11 @@ const SCREENS = {
         <p class="hint">Parsed: 10 ingredients, 8 with a scalable quantity.</p></div>
       <div><label>Steps &mdash; one per line</label><textarea rows="9">${STEPS.join('\n')}</textarea></div>
     </div>
+    <label>Picture</label>
+    <div class="picrow"><img class="thumb" src="${PIC}" alt="" />
+      <label class="filebtn">&#128247; Retake</label>
+      <label class="filebtn">Choose another</label>
+      <button class="ghost">Remove</button></div>
     <label>Notes</label><textarea rows="2">Freezes well.</textarea>
     <div class="row" style="margin-top:1.1rem"><button class="primary grow">Save</button>
       <button>Cancel</button><button class="danger">Delete</button></div>

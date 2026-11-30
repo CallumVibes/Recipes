@@ -315,7 +315,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.27';</script>
+<script>window.__BUILD = '2026-11-30.28';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2139,8 +2139,35 @@ function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeSt
 function Edit({ editing, isNew }) {
   const [d, setD] = useState(editing);
   const [confirmDel, setConfirmDel] = useState(false);
-  useEffect(() => { setD(editing); setConfirmDel(false); }, [editing.id]);
+  /* The picture is held here until Save, unlike on the recipe screen where
+   * it writes straight through. An editor that applied a change the moment
+   * you picked it would leave Cancel lying: everything else on this form
+   * waits, so this does too. A new recipe has nowhere to write it anyway.
+   * null means "unchanged"; a string means "this on save", empty to clear. */
+  const [pic, setPic] = useState(null);
+  const [picBusy, setPicBusy] = useState(false);
+  useEffect(() => {
+    setD(editing); setConfirmDel(false); setPic(null);
+    if (pendingPicture && pendingPicture.id !== editing.id) pendingPicture = null;
+  }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+
+  const saved = imageOf(sync.box[d.id]);
+  const shown = pic === null ? saved : pic;
+  const pickPic = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setPicBusy(true);
+    try {
+      const dataUrl = await recipeThumbnail(f);
+      if (!dataUrl) { showToast('That picture would not compress small enough'); return; }
+      setPic(dataUrl);
+      pendingPicture = { id: d.id, dataUrl };     // saveDraft picks it up
+    } catch { showToast('Could not read that picture'); }
+    finally { setPicBusy(false); }
+  };
+  const dropPic = () => { setPic(''); pendingPicture = { id: d.id, dataUrl: '' }; };
   const preview = d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean);
   return html`
     <div class="card">
@@ -2171,6 +2198,18 @@ function Edit({ editing, isNew }) {
             placeholder=${'Heat the oil and soften the onion.\nAdd the lentils and tomatoes.\nSimmer 25 minutes.'}></textarea>
         </div>
       </div>
+      <label>Picture</label>
+      <div class="picrow">
+        ${shown ? html`<img class="thumb" src=${shown} alt="" />` : null}
+        <label class="filebtn">\u{1F4F7} ${shown ? 'Retake' : 'Take a photo'}
+          <input type="file" accept="image/*" capture="environment" onChange=${pickPic} /></label>
+        <label class="filebtn">${shown ? 'Choose another' : 'Choose an image'}
+          <input type="file" accept="image/*" onChange=${pickPic} /></label>
+        ${shown ? html`<button class="ghost" onClick=${dropPic}>Remove</button>` : null}
+        ${picBusy ? html`<span class="hint">Resizing\u2026</span>` : null}
+      </div>
+      ${pic !== null ? html`<p class="hint">Saved with the recipe.</p>` : null}
+
       <label>Notes</label>
       <textarea rows="2" value=${d.notes} onInput=${set('notes')} placeholder="Freezes well."></textarea>
       <div class="row" style="margin-top:1.1rem">

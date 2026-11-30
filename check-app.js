@@ -201,9 +201,16 @@ section('nothing patches a draft behind the editor');
   ok('no store.set spreads the current editing draft', patches.length === 0,
     `${patches.length} found — saveDraft has to pick it up instead`);
 
-  ok('the editor still re-syncs only on the id, which is what makes that true',
-    /useEffect\(\(\) => \{ setD\(editing\);[^}]*\}, \[editing\.id\]\)/.test(html),
-    'if this changed, revisit the rule above');
+  /* What matters is the dependency, not the shape of the body: the effect
+   * that reloads the draft must still fire on the id alone. Pinning the
+   * exact one-line form broke the moment the body grew a second statement,
+   * while the property it stood for was untouched. */
+  {
+    const eff = /useEffect\(\(\) => \{[\s\S]*?setD\(editing\)[\s\S]*?\}, \[([^\]]*)\]\)/.exec(html);
+    ok('the editor reloads the draft from an effect', !!eff);
+    ok('and that effect depends on the id alone',
+      !!eff && eff[1].trim() === 'editing.id', eff && eff[1]);
+  }
 }
 
 section('the back button cannot escape before the app is ready');
