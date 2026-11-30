@@ -386,5 +386,43 @@ section('writes to the shopping list stay inside the guest rules');
     !!link && /rel="noopener noreferrer"/.test(link[0]));
 }
 
+section('the shopping list cap is the real cliff edge');
+{
+  /* NIP-44 pads to a multiple of a chunk — 8192 in this range — so the event
+   * size does not grow smoothly: one byte over 40960 jumps a whole chunk and
+   * the base64 payload goes from 54704 to 65628, past the 65536 limit a lot
+   * of relays run. The cap has to BE that edge, and it is easy to "fix" a
+   * too-large error by nudging it up, which would publish events that are
+   * accepted locally and dropped by the relay. So compute it here.
+   *
+   * Pantry's own 48000 is on the wrong side of this and must not be copied. */
+  const padded = (n) => {
+    if (n <= 32) return 32;
+    const next = 1 << (Math.floor(Math.log2(n - 1)) + 1);
+    const chunk = next <= 256 ? 32 : next / 8;
+    return chunk * (Math.floor((n - 1) / chunk) + 1);
+  };
+  const wire = (n) => Math.ceil((1 + 32 + 2 + padded(n) + 32) / 3) * 4;
+
+  const code3 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const m = /const MAX_PANTRY_PLAINTEXT_BYTES = (\d+);/.exec(code3);
+  ok('the shopping list has a cap of its own', !!m);
+  const cap = m ? Number(m[1]) : 0;
+  ok('a full list still fits a 65536-byte relay', wire(cap) <= 65536,
+    `${cap} B -> ${wire(cap)} B on the wire`);
+  ok('and it is the largest size that does, not a round number below it',
+    wire(cap + 1) > 65536,
+    `${cap + 1} B -> ${wire(cap + 1)} B, so ${cap} is the edge`);
+  ok('it is not Pantry’s 48000, which does not fit', cap !== 48000);
+
+  ok('the list is measured against its own cap, not the recipe one',
+    /encrypt\(this\.pantry\.state, MAX_PANTRY_PLAINTEXT_BYTES\)/.test(code3));
+
+  /* The error used to be set on failure and cleared by nothing, so one
+   * oversized publish left the header reading "error" for good. */
+  ok('a successful list publish clears the error',
+    /this\.stats\.pantryPublished\+\+;\s*\n\s*this\.status\(\{ error: '' \}\)/.test(code3));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
