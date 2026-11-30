@@ -306,7 +306,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.18';</script>
+<script>window.__BUILD = '2026-11-30.19';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1101,14 +1101,19 @@ async function fetchRecipePicture(imageUrl, recipeId) {
     const blob = await res.blob();
     const dataUrl = await recipeThumbnail(blob);
     if (!dataUrl) { pushLog('recipe picture: would not compress small enough'); return; }
-    /* The draft may still be unsaved, so the picture goes onto the draft on
-     * screen; saving carries it through. If it has been saved already, write
-     * to the stored recipe instead. */
-    const st = store.get();
-    if (st.editing && st.editing.id === recipeId) {
-      store.set({ editing: { ...st.editing, image: dataUrl } });
-    } else if (sync.box[recipeId]) {
+    /* Where this goes depends on whether the recipe exists yet.
+     *
+     * If it is saved, write to it. If it is still a draft on the edit
+     * screen, it cannot be written to the store: the editor copies the
+     * draft into its own state once and only re-reads it when the id
+     * changes, so updating store.editing is invisible to the thing that
+     * actually gets saved — which is how the first version of this lost
+     * every picture it fetched. Park it instead, and let saveDraft pick it
+     * up on the way past. */
+    if (sync.box[recipeId]) {
       sync.mutate(recipeId, (r, c) => (r ? setFields(r, c, { image: dataUrl }) : r));
+    } else {
+      pendingPicture = { id: recipeId, dataUrl };
     }
     pushLog(`recipe picture attached (${Math.round(dataUrl.length / 1024)} KB)`);
   } catch (e) {
@@ -1176,6 +1181,8 @@ async function adopt(skHex) {
  * one, so it is kept in memory for as long as the page is open. */
 let joinLink = '';
 let installPrompt = null;
+/* A picture fetched for a recipe that is still an unsaved draft. */
+let pendingPicture = null;
 
 const shareLink = () => `${location.origin}${location.pathname}#k=${identity.nsec}`;
 
@@ -1336,8 +1343,12 @@ const actions = {
       ingredients: draft.ingredients.split('\n').map(parseIngredientLine).filter(Boolean),
       steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
     };
-    // A picture fetched during an import rides along on the draft.
-    if (draft.image) patch.image = draft.image;
+    // A picture fetched during the import, which landed while this was
+    // still a draft and so could not be written anywhere else.
+    if (pendingPicture && pendingPicture.id === draft.id) {
+      patch.image = pendingPicture.dataUrl;
+      pendingPicture = null;
+    }
     sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
@@ -1555,7 +1566,6 @@ function draftFromFields(f) {
     notes: f.notes || '',
     ingredients: (f.ingredients || []).map((i) => formatIngredient(i)).join('\n'),
     steps: (f.steps || []).join('\n'),
-    image: '',
   };
 }
 

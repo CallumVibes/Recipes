@@ -182,5 +182,26 @@ section('a recipe with a picture still fits in one event');
   ok('and the wire guard would catch it first', wire < 65536 - 420, String(wire));
 }
 
+section('nothing patches a draft behind the editor');
+{
+  /* The Edit component copies the draft into its own state and re-reads it
+   * only when editing.id changes:
+   *
+   *   const [d, setD] = useState(editing);
+   *   useEffect(() => { setD(editing); }, [editing.id]);
+   *
+   * So a store write that changes editing without changing its id never
+   * reaches the object that gets saved. A fetched picture was written that
+   * way and vanished on every import. Anything that needs to reach an
+   * unsaved draft has to be picked up by saveDraft instead. */
+  const patches = [...html.matchAll(/store\.set\(\{[^}]*editing:\s*\{\s*\.\.\./g)];
+  ok('no store.set spreads the current editing draft', patches.length === 0,
+    `${patches.length} found — saveDraft has to pick it up instead`);
+
+  ok('the editor still re-syncs only on the id, which is what makes that true',
+    /useEffect\(\(\) => \{ setD\(editing\);[^}]*\}, \[editing\.id\]\)/.test(html),
+    'if this changed, revisit the rule above');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
