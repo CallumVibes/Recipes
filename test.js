@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf,
+  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -398,6 +398,63 @@ section('the recipe picture');
   ok('a payload whose picture is not a string is rejected',
     !isRecipePayload({ v: 1, k: 'recipe', r: { ...r, image: { v: 42, t: 1, c: 'a' } } }));
   ok('a recipe with no image field at all reads as none', imageOf({}) === '' && imageOf(null) === '');
+}
+
+section('backing the box up');
+{
+  const c = 'dev1';
+  const box = {};
+  const add = (f) => { const r = newRecipe(c, f); box[r.id] = r; return r; };
+  const dal = add({ title: 'Dal', servings: '4', tags: 'curry',
+    ingredients: [{ q: '160', u: 'g', n: 'red lentils' }], steps: ['Simmer it.'] });
+  add({ title: 'Flapjacks', ingredients: [{ q: '2', u: 'cups', n: 'oats' }], steps: ['Bake.'] });
+  box[dal.id] = setFavourite(box[dal.id], c, true);
+
+  const out = exportRecipes(box);
+  ok('it says what it is', out.kind === BACKUP_KIND && out.v === 1);
+  ok('and when it was taken', typeof out.at === 'string' && out.at.length > 10);
+  ok('both recipes are in it', out.count === 2 && out.recipes.length === 2);
+  ok('values are flattened out of their registers',
+    out.recipes.some((r) => r.title === 'Dal' && r.favourite === true
+      && r.ingredients[0].n === 'red lentils' && r.steps[0] === 'Simmer it.'),
+    JSON.stringify(out.recipes[0]));
+  ok('no clocks, no ids, nothing this app has to be present to read',
+    !JSON.stringify(out).includes('"t":') && !JSON.stringify(out).includes('"c":'));
+
+  // A deleted recipe is deleted, including in the backup.
+  const box2 = { ...box, [dal.id]: markDeleted(box[dal.id], c) };
+  ok('a deleted recipe is not exported', exportRecipes(box2).count === 1);
+  ok('an empty box exports cleanly', exportRecipes({}).count === 0);
+
+  // Round trip.
+  const back = recipesFromBackup(out, []);
+  ok('it reads back', back.ok && back.fields.length === 2, back.reason);
+  const restored = newRecipe(c, back.fields.find((f) => f.title === 'Dal'));
+  ok('a restored recipe is whole',
+    restored.title.v === 'Dal' && restored.favourite.v === true
+    && restored.ingredients.v[0].n === 'red lentils' && restored.steps.v[0] === 'Simmer it.');
+
+  /* Restoring into a box that still holds most of the file is the normal
+   * case — one device lost, not all of them — so matching titles are left
+   * alone rather than doubled. */
+  const half = recipesFromBackup(out, ['dal']);
+  ok('a recipe already there is skipped', half.fields.length === 1 && half.skipped === 1);
+  ok('and the skip is case and space insensitive',
+    recipesFromBackup(out, ['  DAL  ']).skipped === 1);
+  ok('a file containing the same title twice only restores it once',
+    recipesFromBackup({ ...out, recipes: [out.recipes[0], out.recipes[0]] }, []).fields.length === 1);
+
+  // Rubbish in.
+  ok('a file that is not a backup is refused', !recipesFromBackup({ hello: 1 }, []).ok);
+  ok('so is null', !recipesFromBackup(null, []).ok && !isBackup(null));
+  ok('and something shaped like one but empty',
+    recipesFromBackup({ kind: BACKUP_KIND, recipes: [] }, []).fields.length === 0);
+  const junk = recipesFromBackup({ kind: BACKUP_KIND, recipes: [null, 'x', {}, { title: 'Real', steps: ['Go'] }] }, []);
+  ok('entries that are not recipes are dropped, the real one kept',
+    junk.fields.length === 1 && junk.fields[0].title === 'Real', JSON.stringify(junk.fields));
+  ok('a restored ingredient is always the right shape',
+    recipesFromBackup({ kind: BACKUP_KIND, recipes: [{ title: 'X', ingredients: [{ n: 'salt' }, null, 7] }] }, [])
+      .fields[0].ingredients.length === 1);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

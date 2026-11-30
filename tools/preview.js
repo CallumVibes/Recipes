@@ -174,6 +174,12 @@ const SCREENS = {
   </div></div>`),
 
   diag: app(header(true) + `<div class="diag auto-cols">
+    <div class="card"><h4>Backup</h4>
+      <p class="hint" style="margin:0 0 .6rem">7 recipes, saved as one file. Plain JSON &mdash; readable without
+        this app, and it carries no key, so keep it wherever you keep anything else of yours.</p>
+      <div class="row"><button class="primary">Save a backup</button><label class="filebtn">Restore</label></div>
+      <p class="hint" style="margin:.5rem 0 0">Restoring adds what is missing and leaves alone anything already here.</p>
+    </div>
     <div class="card"><div class="row" style="margin-bottom:.6rem"><button>Pull now</button><button>Copy share link</button><button>Force update</button><button>Copy auth secret</button></div>
       <h4>Sync</h4>
       <table>${[['relay status', 'online'], ['recipes in the box', '5 (+1 deleted)'], ['events seen', '7'],

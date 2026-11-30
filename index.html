@@ -315,7 +315,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.25';</script>
+<script>window.__BUILD = '2026-11-30.26';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -440,7 +440,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashe
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
-  ingredientsOf, stepsOf, imageOf,
+  ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
@@ -1536,6 +1536,50 @@ const actions = {
     try { sessionStorage.setItem('skipInstall', '1'); } catch {}
     store.set({ installDismissed: true });
   },
+  exportBox: () => {
+    const data = exportRecipes(sync.box);
+    if (!data.count) { showToast('Nothing to back up yet'); return; }
+    const name = `recipes-${new Date().toISOString().slice(0, 10)}.json`;
+    try {
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      pushLog(`exported ${data.count} recipes`);
+      showToast(`${data.count} recipes saved to ${name}`);
+    } catch (e) {
+      pushLog(`export failed: ${e}`);
+      showToast('Could not save the file');
+    }
+  },
+  restoreBox: async (file) => {
+    if (!file) return;
+    try {
+      const obj = JSON.parse(await file.text());
+      const titles = visibleRecipes(sync.box).map((r) => r.title?.v || '');
+      const out = recipesFromBackup(obj, titles);
+      if (!out.ok) { showToast(out.reason); return; }
+      if (!out.fields.length) {
+        showToast(out.skipped ? `All ${out.skipped} already here` : 'Nothing to restore in that file');
+        return;
+      }
+      /* Each restored recipe is a new document with a new id. Reusing the
+       * old ones would put stale clocks against whatever the box holds now
+       * and either lose the restore or clobber a later edit. */
+      for (const f of out.fields) {
+        const r = newRecipe(sync.clientId, f);
+        sync.mutate(r.id, (cur, c) => (cur ? cur : newRecipe(c, { id: r.id, ...f })));
+      }
+      pushLog(`restored ${out.fields.length} recipes, skipped ${out.skipped}`);
+      showToast(`Restored ${out.fields.length}${out.skipped ? `, skipped ${out.skipped} already here` : ''}`);
+      store.set({ screen: 'list' });
+    } catch (e) {
+      pushLog(`restore failed: ${e}`);
+      showToast('Could not read that file');
+    }
+  },
   clearTrail: () => {
     try { localStorage.removeItem(TRAIL_KEY); } catch {}
     store.set({ logs: [...store.get().logs] });     // force a redraw
@@ -2238,6 +2282,26 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
   const live = diag.rows.length - deleted;
   return html`
     <div class="diag auto-cols">
+      ${/* First card on the screen on purpose. Everything else here is for
+           working out what went wrong; this is the one that decides whether
+           there is anything left to work out. */''}
+      <div class="card">
+        <h4>Backup</h4>
+        <p class="hint" style="margin:0 0 .6rem">
+          ${live} recipe${live === 1 ? '' : 's'}, saved as one file. Plain JSON \u2014 readable without
+          this app, and it carries no key, so keep it wherever you keep anything else of yours.
+        </p>
+        <div class="row">
+          <button class="primary" onClick=${actions.exportBox}>Save a backup</button>
+          <label class="filebtn">Restore
+            <input type="file" accept="application/json,.json"
+              onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.restoreBox(f); }} /></label>
+        </div>
+        <p class="hint" style="margin:.5rem 0 0">
+          Restoring adds what is missing and leaves alone anything already here.
+        </p>
+      </div>
+
       <div class="card">
         <div class="row" style="margin-bottom:.6rem">
           <button onClick=${actions.refresh}>Pull now</button>

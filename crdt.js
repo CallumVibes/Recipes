@@ -169,6 +169,83 @@ export function stepsOf(recipe) {
   return raw.filter((s) => typeof s === 'string');
 }
 
+/* --- backup ---------------------------------------------------------------
+ *
+ * Everything in this app lives encrypted on relays under one key, with a
+ * cache on each device. That is three copies of the same thing, and all of
+ * them die with the key. A backup is the only copy that does not, so it is
+ * deliberately plain: a JSON file anyone can read, with no key in it and
+ * nothing that needs this app to make sense of.
+ *
+ * The registers are flattened out. Restoring is making new recipes from the
+ * values, not resurrecting documents — a restored doc carrying its old
+ * clocks would lose to, or clobber, whatever the box has now. */
+export const BACKUP_KIND = 'kitchenostr/recipes-backup';
+
+export function exportRecipes(box) {
+  const live = visibleRecipes(box || {});
+  return {
+    v: 1,
+    kind: BACKUP_KIND,
+    at: new Date().toISOString(),
+    count: live.length,
+    recipes: live.map((r) => ({
+      title: field(r, 'title').v || '',
+      servings: field(r, 'servings').v || '',
+      tags: field(r, 'tags').v || '',
+      notes: field(r, 'notes').v || '',
+      ingredients: ingredientsOf(r),
+      steps: stepsOf(r),
+      favourite: !!field(r, 'favourite').v,
+      image: imageOf(r),
+    })),
+  };
+}
+
+export function isBackup(obj) {
+  return !!obj && typeof obj === 'object' && obj.kind === BACKUP_KIND && Array.isArray(obj.recipes);
+}
+
+const titleKey = (s) => String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+
+/* Returns the recipes worth creating, and the ones already there.
+ *
+ * Matching on title is blunt, but a restore is usually into a box that still
+ * holds most of what is in the file — after losing one device, say — and
+ * silently doubling someone's box is worse than skipping a recipe they
+ * renamed. */
+export function recipesFromBackup(obj, existingTitles) {
+  if (!isBackup(obj)) return { ok: false, reason: 'that file is not a recipe backup' };
+  const have = new Set((existingTitles || []).map(titleKey));
+  const fields = [];
+  let skipped = 0;
+  for (const r of obj.recipes) {
+    if (!r || typeof r !== 'object') continue;
+    const title = typeof r.title === 'string' ? r.title.trim() : '';
+    const ingredients = Array.isArray(r.ingredients)
+      ? r.ingredients.filter((i) => i && typeof i === 'object').map((i) => ({
+          q: String(i.q == null ? '' : i.q), u: String(i.u == null ? '' : i.u),
+          n: String(i.n == null ? '' : i.n),
+        }))
+      : [];
+    const steps = Array.isArray(r.steps) ? r.steps.filter((x) => typeof x === 'string') : [];
+    if (!title && !ingredients.length && !steps.length) continue;    // nothing to restore
+    if (title && have.has(titleKey(title))) { skipped++; continue; }
+    if (title) have.add(titleKey(title));                            // dedupe within the file too
+    fields.push({
+      title,
+      servings: typeof r.servings === 'string' ? r.servings : '',
+      tags: typeof r.tags === 'string' ? r.tags : '',
+      notes: typeof r.notes === 'string' ? r.notes : '',
+      ingredients,
+      steps,
+      favourite: !!r.favourite,
+      image: typeof r.image === 'string' ? r.image : '',
+    });
+  }
+  return { ok: true, fields, skipped };
+}
+
 export function filterRecipes(list, query) {
   const words = String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return list;
