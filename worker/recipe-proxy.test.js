@@ -5,6 +5,7 @@
  * without deploying anything.
  */
 import handler from './recipe-proxy.js';
+import { readableText, decodeEntities } from './recipe-proxy.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra) => {
@@ -84,7 +85,10 @@ section('failure paths');
 {
   stub(async () => htmlRes('<html><body>no structured data</body></html>'));
   let r = await call('https://site.example/x');
-  ok('no JSON-LD is a 404 with a reason', r.status === 404 && /no schema.org/.test(r.body.reason), JSON.stringify(r.body));
+  // Too little text to be worth parsing either; a page with real text on it
+  // falls back to that instead, which is covered further down.
+  ok('nothing usable on the page is a 404 with a reason',
+    r.status === 404 && /nothing readable/.test(r.body.reason), JSON.stringify(r.body));
 
   stub(async () => htmlRes('{}', 'application/json'));
   r = await call('https://site.example/x.json');
@@ -282,6 +286,83 @@ section('the two spellings of a model id');
   r = await send('qwen/y');
   ok('an empty balance is not retried', asked.length === 1, String(asked.length));
   ok('and is still reported plainly', /balance is empty/.test(r.body.reason), JSON.stringify(r.body));
+}
+
+section('falling back to the page text');
+{
+  const page = (body, type = 'text/html') => stub(async () => new Response(body,
+    { status: 200, headers: { 'content-type': type } }));
+  const get = async (url = 'https://example.com/r') => {
+    const res = await handler.fetch(
+      new Request(`https://proxy.example/?url=${encodeURIComponent(url)}`, { headers: { origin: ORIGIN } }), {});
+    let out = null; try { out = await res.json(); } catch {}
+    return { status: res.status, body: out };
+  };
+
+  const RECIPE_LD = '<script type="application/ld+json">{"@type":"Recipe","name":"Dal"}<\/script>';
+  const BREADCRUMB_LD = '<script type="application/ld+json">{"@type":"BreadcrumbList"}<\/script>';
+  const BODY = `<h1>Pea soup</h1><ul><li>1 onion</li><li>200g peas</li></ul>
+    <p>Soften the onion.</p><p>Add the peas and simmer.</p>
+    <p>${'Long enough to be worth parsing. '.repeat(6)}</p>`;
+
+  page(`<html><body>${RECIPE_LD}${BODY}</body></html>`);
+  let r = await get();
+  ok('a real recipe block is enough on its own', r.body.ok && r.body.blocks.length === 1);
+  ok('and the page text is not sent as well', r.body.text === undefined,
+    'the whole point of the json-ld route is a small response');
+
+  page(`<html><body>${BREADCRUMB_LD}${BODY}</body></html>`);
+  r = await get();
+  ok('json-ld with no Recipe in it still sends the text', r.body.ok && typeof r.body.text === 'string');
+  ok('and keeps the blocks, so the app decides', r.body.blocks.length === 1);
+
+  page(`<html><body>${BODY}</body></html>`);
+  r = await get();
+  ok('no structured data at all sends the text', r.body.ok && r.body.blocks.length === 0);
+  ok('list items are single-spaced, so the parser keeps them together',
+    r.body.text.includes('1 onion\n200g peas'), JSON.stringify(r.body.text));
+
+  page('<html><body><p>Hi</p></body></html>');
+  r = await get();
+  ok('a page with nothing on it is a 404, not an empty success', r.status === 404, JSON.stringify(r.body));
+}
+
+section('html to something the parser can read');
+{
+  ok('scripts and styles go entirely',
+    !/alert|color:/.test(readableText('<script>alert(1)</script><style>a{color:red}</style>' + 'x'.repeat(200))));
+  ok('so does the furniture around the recipe',
+    !/Sign up|Copyright/.test(readableText(
+      `<nav>Sign up</nav><p>${'Real content here. '.repeat(10)}</p><footer>Copyright</footer>`)));
+
+  const withArticle = readableText(
+    `<div>${'Sidebar waffle. '.repeat(40)}</div><article>${'The actual recipe. '.repeat(40)}</article>`);
+  ok('an <article> wins when the page has one',
+    withArticle.includes('The actual recipe') && !withArticle.includes('Sidebar waffle'));
+  ok('but a tiny <article> is ignored',
+    readableText(`<article>Ad</article><p>${'The real page. '.repeat(40)}</p>`).includes('The real page'));
+
+  ok('<br> breaks a line', readableText(`1 onion<br>200g peas<br>${'and more text. '.repeat(20)}`)
+    .startsWith('1 onion\n200g peas'));
+  ok('entities are decoded', decodeEntities('salt &amp; pepper &#189; tsp') === 'salt & pepper ½ tsp');
+  ok('a named entity with a digit in it decodes too',
+    decodeEntities('1&frac12; tsp cumin') === '1½ tsp cumin',
+    'the quantity is unreadable otherwise');
+
+  ok('a heading straight after a list is not glued to the last item',
+    readableText(`<ul><li>750ml stock</li></ul><h2>Method</h2><p>${'Soften the onion. '.repeat(20)}</p>`)
+      .includes('750ml stock\nMethod'));
+  ok('line breaks never double up',
+    !/\n\n/.test(readableText(`<p>a</p>\n\n<p>b</p><ul>\n<li>c</li>\n<li>d</li>\n</ul>${'<p>padding here. </p>'.repeat(20)}`)));
+  ok('a bare ampersand survives', decodeEntities('salt & pepper') === 'salt & pepper');
+  ok('an unknown entity is left alone', decodeEntities('&zzz;') === '&zzz;');
+  ok('nbsp becomes a space', decodeEntities('1&nbsp;onion') === '1 onion');
+
+  ok('a page with nothing to read gives nothing', readableText('<p>Hi</p>') === '');
+  ok('and so does an empty one', readableText('') === '' && readableText(null) === '');
+
+  const long = readableText('<p>' + 'word '.repeat(20000) + '</p>');
+  ok('a huge page is capped', long.length <= 24000, String(long.length));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

@@ -226,5 +226,17 @@ section('servings');
     quantityLabel(parseIngredientLine('Salt and pepper'), f) === '');
 }
 
+section('a multiplier in front of the name');
+{
+  const p = (s) => parseIngredientLine(s);
+  let r = p('1 x 400g tin chopped tomatoes');
+  ok('the x goes', r.q === '1' && r.u === '' && r.n === '400g tin chopped tomatoes', JSON.stringify(r));
+  r = p('2 \u00d7 400g tins butter beans');
+  ok('and so does a real multiplication sign', r.n === '400g tins butter beans', JSON.stringify(r));
+  ok('a name that merely starts with x is left alone',
+    p('1 xanthan gum sachet').n === 'xanthan gum sachet');
+  ok('an x on its own is not stripped', p('1 x').n === 'x');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

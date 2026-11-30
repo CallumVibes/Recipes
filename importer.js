@@ -278,7 +278,17 @@ export function parseRecipeText(text) {
     // An explicit heading switches section and is never content itself.
     if (headingKind(line)) {
       const h = line.toLowerCase();
-      if (/ingredient|you will need/.test(h)) { mode = 'ing'; continue; }
+      if (/ingredient|you will need/.test(h)) {
+        /* Anything collected before the first Ingredients heading was the
+         * blurb above the recipe, not a method — whole-page imports are full
+         * of it. Keep it as a note rather than throwing it away; it sometimes
+         * holds the oven temperature. */
+        if ((mode === 'head' || mode === 'auto') && steps.length) {
+          notes.push(...steps.splice(0, steps.length));
+        }
+        mode = 'ing';
+        continue;
+      }
       if (/method|instruction|direction|step|prep|what to do|how to/.test(h)) { mode = 'step'; continue; }
       if (/note|tip/.test(h)) { mode = 'note'; continue; }
       // A section label like "For the sauce" belongs with whatever follows.

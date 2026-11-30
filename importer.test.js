@@ -268,5 +268,31 @@ section('one box, either kind of paste');
     typeof empty.ok === 'boolean');
 }
 
+section('the blurb above a recipe');
+{
+  const out = parseRecipeText([
+    'Tomato and red lentil soup',
+    'I first made this on a wet Tuesday and it has been in rotation since.',
+    'Serves 4',
+    'Ingredients',
+    '1 onion',
+    '160g red lentils',
+    'Method',
+    'Soften the onion.',
+    'Simmer for 30 minutes.',
+  ].join('\n'));
+  ok('reads', out.ok, out.reason);
+  ok('the blurb is not step one', out.fields.steps[0] === 'Soften the onion.', JSON.stringify(out.fields.steps));
+  ok('it is kept as a note rather than thrown away', /wet Tuesday/.test(out.fields.notes));
+  ok('the title still comes off the top', out.fields.title === 'Tomato and red lentil soup');
+  ok('and the ingredients are untouched', out.fields.ingredients.length === 2);
+
+  // Without an Ingredients heading there is no preamble to find, so the old
+  // behaviour has to stand: prose after the title is the method.
+  const plain = parseRecipeText('Pea soup\n1 onion\nSoften the onion.\nSimmer.');
+  ok('no heading means prose is still the method', plain.fields.steps.length === 2, JSON.stringify(plain.fields));
+  ok('and nothing is squirrelled into notes', plain.fields.notes === '');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

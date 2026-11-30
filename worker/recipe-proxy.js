@@ -3,13 +3,17 @@
  * The browser cannot fetch a recipe page itself: CORS. This is the smallest
  * thing that fixes that. It is deliberately dumb — it does not understand
  * recipes. It fetches the page, pulls out the <script type="application/ld+json">
- * blocks, and returns those. All parsing stays client-side in importer.js, so
- * there is one implementation of it and nothing here to keep in step.
+ * blocks, and returns those. When a page has none — plenty of good recipes
+ * are plain HTML — it falls back to the page's readable text and returns that
+ * instead, for the app's text parser to have a go at. All parsing stays
+ * client-side in importer.js, so there is one implementation of it and
+ * nothing here to keep in step.
  *
- * Returning only the JSON-LD blocks rather than the page does three things:
- * the response is a few KB instead of a megabyte, which matters on the kitchen
- * wifi; the worker is close to useless as a general-purpose open proxy; and it
- * never holds anything of yours — recipes are encrypted client-side and this
+ * Returning extracted data rather than the page does three things: the
+ * response is a few KB instead of a megabyte, which matters on the kitchen
+ * wifi; the worker is poor as a general-purpose open proxy, since markup,
+ * scripts and links never survive the trip; and it never holds anything of
+ * yours — recipes are encrypted client-side and this
  * never sees your key.
  *
  * It does see which URLs you import. That is the whole privacy cost, and it is
@@ -21,6 +25,7 @@
  *
  * Usage:  GET https://recipe-proxy.<subdomain>.workers.dev/?url=<encoded page url>
  *   200 {"ok":true,"url":"<final url>","blocks":["{...}", ...]}
+ *   200 {"ok":true,"url":"<final url>","blocks":[],"text":"<readable text>"}
  *   4xx/5xx {"ok":false,"reason":"..."}
  *
  * SECOND ROUTE: POST /vision — read a recipe out of a photograph.
@@ -49,6 +54,7 @@ const ALLOWED_ORIGINS = [
 ];
 
 const MAX_BYTES = 3_000_000;        // stop reading a page after this
+const MAX_TEXT_CHARS = 24_000;      // a long recipe page is well under this
 const MAX_VISION_BYTES = 6_000_000; // a downscaled photo is ~100-400 KB
 const VISION_TIMEOUT_MS = 60_000;   // a vision model is slower than a page fetch
 const AUTH_WINDOW_SECONDS = 300;
@@ -198,6 +204,64 @@ function callModel(env, body) {
   });
 }
 
+const ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  // Recipes are full of these, and a stray &frac12; reads as part of the
+  // ingredient name rather than a quantity.
+  frac12: '\u00bd', frac14: '\u00bc', frac34: '\u00be', frac13: '\u2153', frac23: '\u2154',
+  deg: '\u00b0', middot: '\u00b7', times: '\u00d7', ndash: '\u2013', mdash: '\u2014',
+  hellip: '\u2026', rsquo: '\u2019', lsquo: '\u2018', ldquo: '\u201c', rdquo: '\u201d',
+  eacute: '\u00e9', egrave: '\u00e8', ccedil: '\u00e7', uuml: '\u00fc', ouml: '\u00f6',
+};
+
+export function decodeEntities(s) {
+  return s.replace(/&(#x?[0-9a-f]+|[a-z][a-z0-9]*);/gi, (whole, name) => {
+    const hit = ENTITIES[name.toLowerCase()];
+    if (hit !== undefined) return hit;
+    const m = /^#(x?)([0-9a-f]+)$/i.exec(name);
+    if (!m) return whole;
+    const code = parseInt(m[2], m[1] ? 16 : 10);
+    return code > 0 && code < 0x110000 ? String.fromCodePoint(code) : whole;
+  });
+}
+
+/* Markup to something the text parser can read. Not a general HTML-to-text
+ * converter: it only has to leave a recipe's lines on their own lines.
+ *
+ * <main> or <article> is preferred when present, because a recipe page is
+ * mostly not the recipe — nav, related posts, comments, and on a food blog
+ * several hundred words about someone's holiday. */
+export function readableText(html) {
+  let s = String(html || '');
+  s = s.replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<(script|style|noscript|svg|template|iframe)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  s = s.replace(/<(nav|header|footer|aside|form|button|select)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+
+  // Whitespace between tags is page formatting, not content.
+  s = s.replace(/>\s+</g, '><');
+
+  const main = /<(article|main)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(s);
+  if (main && main[2].length > 400) s = main[2];
+
+  /* Every block boundary becomes a line break, opening and closing alike: a
+   * heading that follows a list has no closing tag between it and the last
+   * item, and "750ml vegetable stock Method" is not a line the parser can do
+   * anything with. Runs of breaks then collapse to one, because blank lines
+   * carry no meaning for parseRecipeText — it skips them — and single
+   * spacing keeps the result the same whether the page was minified or
+   * pretty-printed. */
+  s = s.replace(/<\/?(p|div|li|tr|h[1-6]|section|ul|ol|dl|dd|dt|blockquote|article|main|table|figcaption|pre)\b[^>]*>/gi, '\n');
+  s = s.replace(/<br\s*\/?>/gi, '\n');
+  s = s.replace(/<[^>]+>/g, ' ');
+
+  s = decodeEntities(s);
+  s = s.replace(/[ \t\u00a0]+/g, ' ');
+  s = s.split('\n').map((line) => line.trim()).join('\n');
+  s = s.replace(/\n{2,}/g, '\n').trim();
+  if (s.length > MAX_TEXT_CHARS) s = s.slice(0, MAX_TEXT_CHARS);
+  return s.length >= 120 ? s : '';
+}
+
 function extractJsonLdBlocks(html) {
   const out = [];
   const re = /<script[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
@@ -296,7 +360,17 @@ export default {
 
     const html = await readCapped(res);
     const blocks = extractJsonLdBlocks(html);
-    if (!blocks.length) return json({ ok: false, reason: 'no schema.org recipe data on that page' }, 404, origin);
-    return json({ ok: true, url: res.url || target, blocks }, 200, origin);
+
+    /* Plenty of pages carry JSON-LD that is all breadcrumbs and no recipe, so
+     * the text comes along unless a block actually mentions a Recipe. That is
+     * a string test, not parsing — which stays in the app. */
+    const likely = blocks.some((b) => /"Recipe"/.test(b));
+    const text = likely ? '' : readableText(html);
+    if (!blocks.length && !text) {
+      return json({ ok: false, reason: 'nothing readable on that page' }, 404, origin);
+    }
+    const out = { ok: true, url: res.url || target, blocks };
+    if (text) out.text = text;
+    return json(out, 200, origin);
   },
 };

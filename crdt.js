@@ -239,6 +239,10 @@ export function parseIngredientLine(line) {
   if (!m) return { q: '', u: '', n: s };
   const q = m[1].replace(/\s*(?:-|\u2013|\u2014|to)\s*/, '-').replace(/\s+/g, ' ');
   let rest = m[2];
+  // "1 x 400g tin chopped tomatoes" — the x is a multiplication sign, not the
+  // start of the name, and it is how tins and packets are written on a UK
+  // recipe. The 400g stays in the name, where it belongs.
+  rest = rest.replace(/^[x\u00d7]\s+(?=\S)/i, '');
   // a unit glued to the number ("200g") lands in rest already
   const um = rest.match(/^([A-Za-z]+)\.?\s*(.*)$/);
   if (um && UNIT_SET.has(um[1].toLowerCase())) {
