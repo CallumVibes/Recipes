@@ -4,8 +4,11 @@
  * proxy worker, and in node under test. It takes either a whole HTML page or a
  * bare JSON-LD blob, because the two import routes feed it the same function:
  *
- *   paste a URL  -> worker fetches the page -> this parses it
- *   paste a page -> this parses it
+ *   paste a URL   -> worker fetches the page -> this parses its JSON-LD
+ *   no JSON-LD    -> worker sends the page's readable text -> this parses that
+ *
+ * The paste-a-page tab is gone from the UI, but parseRecipeText is still the
+ * second of those routes.
  *
  * Real pages are messy in specific, repeated ways, and every branch below
  * exists because sites actually do it: @graph wrappers, @type as an array,

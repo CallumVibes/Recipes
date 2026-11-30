@@ -119,6 +119,39 @@ export function visibleRecipes(box) {
  * "lentil soup" finds "Spicy soup with red lentils", and looks at the things
  * you would actually search by: the title, the tags, and the ingredient
  * names. Not the method — searching "stir" should not return half the box. */
+/* Every ingredient read goes through here. The payload validator rejects a
+ * document whose ingredients are not an array, but it cannot vouch for what
+ * is inside one, and the entries are rendered straight into the list, the
+ * recipe screen, cooking mode and the Pantry handoff. A single malformed
+ * entry reaching ing.n would take the whole screen down, so the shape is
+ * guaranteed once, here, rather than guarded at five call sites.
+ *
+ * Entries that are not objects are dropped: nothing this app writes produces
+ * one. Missing parts of a real entry are filled in rather than dropped,
+ * because an ingredient with a name and no unit is still worth showing. */
+export function ingredientsOf(recipe) {
+  const raw = recipe && recipe.ingredients && recipe.ingredients.v;
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const i of raw) {
+    if (!i || typeof i !== 'object' || Array.isArray(i)) continue;
+    out.push({
+      q: typeof i.q === 'string' ? i.q : (i.q == null ? '' : String(i.q)),
+      u: typeof i.u === 'string' ? i.u : (i.u == null ? '' : String(i.u)),
+      n: typeof i.n === 'string' ? i.n : (i.n == null ? '' : String(i.n)),
+    });
+  }
+  return out;
+}
+
+/* Steps are rendered as text; anything that is not a string would show up as
+ * "[object Object]" in the middle of a recipe. */
+export function stepsOf(recipe) {
+  const raw = recipe && recipe.steps && recipe.steps.v;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((s) => typeof s === 'string');
+}
+
 export function filterRecipes(list, query) {
   const words = String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return list;

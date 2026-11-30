@@ -318,6 +318,7 @@ import { bytesToHex, hexToBytes, utf8ToBytes } from 'https://esm.sh/@noble/hashe
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
+  ingredientsOf, stepsOf,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
@@ -1095,7 +1096,7 @@ const actions = {
     else showToast(`${res.name} added to the list`);
   },
   addAllToList: (recipe, factor) => {
-    const ings = recipe.ingredients?.v || [];
+    const ings = ingredientsOf(recipe);
     let added = 0, already = 0;
     for (const ing of ings) {
       const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
@@ -1204,7 +1205,7 @@ const actions = {
       if (rough) showToast('Read from the page text — check it over');
     } catch (e) {
       store.set({ importBusy: false, importNote: '',
-        importError: 'Could not reach the import proxy. Offline, or the worker is down — pasting the page still works.' });
+        importError: 'Could not reach the import proxy — offline, or the worker is down. You can still write the recipe out by hand.' });
       pushLog(`import proxy unreachable: ${e}`);
     }
   },
@@ -1301,8 +1302,8 @@ function draftFrom(r) {
     servings: r.servings?.v || '',
     tags: r.tags?.v || '',
     notes: r.notes?.v || '',
-    ingredients: (r.ingredients?.v || []).map((i) => formatIngredient(i)).join('\n'),
-    steps: (r.steps?.v || []).join('\n'),
+    ingredients: ingredientsOf(r).map((i) => formatIngredient(i)).join('\n'),
+    steps: stepsOf(r).join('\n'),
   };
 }
 
@@ -1380,8 +1381,8 @@ function List({ recipes, status }) {
    * on every keystroke in the search field. Do it once per box instead. */
   const rows = useMemo(() => recipes.map((r) => ({
     r,
-    ingredients: (r.ingredients?.v || []).length,
-    steps: groupSteps(r.steps?.v || []).length,
+    ingredients: ingredientsOf(r).length,
+    steps: groupSteps(stepsOf(r)).length,
   })), [recipes]);
 
   const searchable = recipes.length >= SEARCH_FROM;
@@ -1435,8 +1436,8 @@ function List({ recipes, status }) {
 
 function View({ recipe, scale, servings, baseServings, pantryReady }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
-  const ings = recipe.ingredients?.v || [];
-  const steps = groupSteps(recipe.steps?.v || []);   // same grouping cooking mode uses
+  const ings = ingredientsOf(recipe);
+  const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
   return html`
     <div class="card">
       <div class="titlerow">
@@ -1514,8 +1515,8 @@ function View({ recipe, scale, servings, baseServings, pantryReady }) {
 
 function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeState, timers, pantryReady }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
-  const steps = groupSteps(recipe.steps?.v || []);
-  const ings = recipe.ingredients?.v || [];
+  const steps = groupSteps(stepsOf(recipe));
+  const ings = ingredientsOf(recipe);
   const total = steps.length;
   const finished = index >= total;
   const step = finished ? null : steps[index];

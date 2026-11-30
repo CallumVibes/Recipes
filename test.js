@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis,
+  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -326,6 +326,38 @@ section('favourites come first in the list');
   ok('a deleted favourite is still gone', vis(box).map((r) => r.title.v).join() === 'Apple cake,Dal');
   box[z.id] = restore(box[z.id], c);
   ok('and comes back where it was', vis(box).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+}
+
+section('reading ingredients and steps off a document you did not write');
+{
+  const wrap = (v) => ({ ingredients: { v, t: 1, c: 'a' } });
+  const good = [{ q: '1', u: 'tbsp', n: 'oil' }];
+  ok('a normal list passes straight through',
+    JSON.stringify(ingredientsOf(wrap(good))) === JSON.stringify(good));
+
+  // The payload validator guarantees an array, never what is inside it.
+  // These used to reach ing.n in five render sites and take the screen down.
+  ok('nulls are dropped', ingredientsOf(wrap([null, good[0], undefined])).length === 1);
+  ok('so are strings and numbers', ingredientsOf(wrap(['salt', 7, good[0]])).length === 1);
+  ok('and arrays', ingredientsOf(wrap([[1, 2], good[0]])).length === 1);
+
+  // A half-filled entry is still worth showing, so it is completed, not binned.
+  const partial = ingredientsOf(wrap([{ n: 'salt' }]));
+  ok('a missing unit becomes an empty string', partial.length === 1 && partial[0].u === '' && partial[0].q === '');
+  ok('and the name survives', partial[0].n === 'salt');
+  ok('a non-string quantity is coerced, not dropped',
+    ingredientsOf(wrap([{ q: 2, u: null, n: 'eggs' }]))[0].q === '2');
+
+  ok('ingredients that are not an array give nothing',
+    ingredientsOf(wrap('1 onion')).length === 0 && ingredientsOf(wrap(null)).length === 0);
+  ok('a recipe with no ingredients field at all is fine',
+    ingredientsOf({}).length === 0 && ingredientsOf(null).length === 0);
+
+  const st = (v) => ({ steps: { v, t: 1, c: 'a' } });
+  ok('steps keep their strings', stepsOf(st(['Stir', 'Wait'])).length === 2);
+  ok('and drop anything that would render as [object Object]',
+    stepsOf(st(['Stir', { text: 'Wait' }, null, 5])).join() === 'Stir');
+  ok('steps that are not an array give nothing', stepsOf(st('Stir')).length === 0 && stepsOf({}).length === 0);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
