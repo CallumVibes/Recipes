@@ -309,34 +309,58 @@ section('the header lays out the way it reads');
     !!hdr && /aria-label=\$\{`Sync status/.test(hdr[0]));
 }
 
-section('the shopping list is read, not written');
+section('writes to the shopping list stay inside the guest rules');
 {
-  /* This app is a guest in data Pantry owns. It may add what the user asks it
-   * to add and nothing else — never tick, rename, delete or heal. The
-   * read-only mirror that used to live here was cut: Pantry is one tap away
-   * and does more. What stayed is the mark beside each ingredient, and that
-   * mark has to agree with what the + button then does, so both sides go
-   * through pantry.js rather than matching names here.
+  /* This app is a guest in data Pantry owns. The rules were never "do not
+   * write" — they are: write only what the user asked for, never heal a
+   * behind peer, and never write before having read the list once. Adding and
+   * ticking are both things the user asks for; deleting and renaming are not,
+   * so they stay out.
+   *
+   * An earlier version of this rule pinned a read-only screen instead, which
+   * was a design preference dressed up as an invariant. It passed happily
+   * while the app grew a tick, which is exactly the failure a rule like this
+   * is supposed to prevent.
    *
    * Comments stripped: the note above names the calls it forbids, and a rule
    * that reads prose fires on its own documentation. */
   const code2 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  /* [^}] rather than [\s\S]*? — the lazy version starts at the file's FIRST
+   * import and runs to pantry.js, so it swept crdt.js's exports in with it
+   * and the rule failed on a name this import does not contain. */
+  const imp = /import \{([^}]*)\} from '\.\/pantry\.js';/.exec(code2);
+  ok('pantry.js is imported by name', !!imp);
+  ok('nothing that deletes or renames an item is imported',
+    !!imp && !/\b(removeItem|setName|forgetName|rememberName|pruneTombstones)\b/.test(imp[1]),
+    imp ? imp[1].replace(/\s+/g, ' ').trim() : '');
+  ok('and the raw register setter is not either, so every write is a named one',
+    !!imp && !/\bsetFields\b/.test(imp[1]));
+
+  /* Both writes must refuse to publish before the list has been read once:
+   * Pantry sends the whole list in one event, so writing from an empty cache
+   * would leave the relay holding a list with everything else missing. */
+  for (const fn of ['addToPantry', 'togglePantry']) {
+    const at = code2.indexOf(`\n  ${fn}(`);
+    ok(`${fn} exists`, at > -1);
+    const body = at > -1 ? code2.slice(at, code2.indexOf('\n  }', at)) : '';
+    ok(`${fn} refuses to write before the list has been read`,
+      /if \(!this\.pantry\.seen && !this\.pantry\.checked\) return/.test(body));
+  }
+
   ok('the mark comes from pantry.js, not a second set of rules',
     /listStatus/.test(code2) && !/listStatus\s*=\s*\(/.test(code2));
-  ok('the list is only ever added to through addIngredientToList',
-    (code2.match(/addIngredientToList/g) || []).length === 2,
-    'imported once, called once');
-  /* The only route to a mutation is importing one, so read the import list
-   * rather than scanning for names — localStorage.removeItem matched the
-   * loose version of this and the rule was a false alarm from the start. */
-  const imp = /import \{([\s\S]*?)\} from '\.\/pantry\.js';/.exec(code2);
-  ok('pantry.js is imported by name', !!imp);
-  ok('nothing that ticks, renames or deletes an item is imported',
-    !!imp && !/\b(setChecked|setPrio|setQty|setName|removeItem|restoreItem|forgetName|rememberName|pruneTombstones)\b/.test(imp[1]),
-    imp ? imp[1].replace(/\s+/g, ' ').trim() : '');
+  ok('ticking goes through the vendored copy of Pantry’s own setter',
+    /toggleTicked/.test(code2) && !/toggleTicked\s*=\s*\(/.test(code2));
+
+  /* Healing is for this app's own recipes only. Republishing the shopping
+   * list to correct a behind peer is Pantry's job, not ours. */
+  const heal = /_heal[\s\S]{0,400}/.exec(code2);
+  ok('healing never touches the shopping list',
+    !heal || !/pantry/i.test(heal[0]));
 
   /* The mark is derived from what sync already holds. Fetched separately it
-   * could disagree with the copy the add path writes against. */
+   * could disagree with the copy the write path edits. */
   ok('the mark reads the same state the writer uses',
     /shopping: sync \? \{ seen: sync\.pantry\.seen, state: sync\.pantry\.state \}/.test(code2));
 

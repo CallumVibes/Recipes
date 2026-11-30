@@ -229,10 +229,10 @@
   .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
-  /* Already on the list: not a button, because pressing it would do nothing.
-     It reads as a state, so it carries no border and no affordance. */
-  .inglist .addbtn.listed { display:flex; align-items:center; border:0; background:none;
-    color:var(--good); font-weight:500; }
+  /* Both of these are toggles between each other, so they keep a button's
+     border: the first cut dropped it, and an unbordered word did not read as
+     something you could press. */
+  .inglist .addbtn.listed { color:var(--good); border-color:var(--good); font-weight:500; }
   .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
   .inglist .n.onlist { color:var(--soft); }
 

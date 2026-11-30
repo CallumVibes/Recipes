@@ -287,5 +287,51 @@ section('the way through to Pantry itself');
     u('JaVaScRiPt:alert(1)') === ours.PANTRY_URL);
 }
 
+section('ticking an item off from a recipe');
+{
+  const C = 'cafe';
+  let s = ours.EMPTY_STATE;
+  s = ours.addItem(s, C, { name: 'Sea salt', qty: '' });
+  s = ours.addItem(s, C, { name: 'Plain flour', qty: '1kg' });
+
+  let r = ours.toggleTicked(s, C, 'sea salt, to taste');
+  ok('a recipe line is tidied before matching', r.outcome === 'ticked');
+  ok('and the item it found is named back', r.name === 'Sea salt');
+  ok('the item is now ticked',
+    ours.visibleItems(r.state).find((i) => i.name.v === 'Sea salt').checked.v === true);
+  ok('and the status agrees', ours.listStatus(r.state, 'Sea salt') === 'ticked');
+
+  const back = ours.toggleTicked(r.state, C, 'Sea salt');
+  ok('tapping again unticks it', back.outcome === 'unticked');
+  ok('and the status agrees again', ours.listStatus(back.state, 'Sea salt') === 'listed');
+
+  const miss = ours.toggleTicked(s, C, 'Saffron');
+  ok('something not on the list cannot be ticked', miss.outcome === 'missing');
+  ok('and the list is unchanged', ours.canonical(miss.state) === ours.canonical(s));
+  ok('nothing else was touched',
+    ours.visibleItems(r.state).find((i) => i.name.v === 'Plain flour').checked.v === false);
+
+  /* The whole reason pantry.js vendors Pantry's own setFields: a tick made
+   * here has to merge exactly as a tick made in Pantry does, including which
+   * side wins when both devices touch the same item. */
+  const mine = ours.toggleTicked(s, 'aaaa', 'Sea salt').state;
+  const theirs = pantry.setFields(s, 'aaaa',
+    pantry.visibleItems(s).find((i) => i.name.v === 'Sea salt').id, { checked: true });
+  const m1 = ours.mergeList(mine, theirs), m2 = pantry.mergeList(theirs, mine);
+  ok('a tick from here merges as one made in Pantry does',
+    ours.canonical(ours.visibleItems(m1).map((i) => [i.name.v, i.checked.v]))
+      === ours.canonical(pantry.visibleItems(m2).map((i) => [i.name.v, i.checked.v])));
+
+  /* The clock bug that bit the add path bites this one identically: an edit
+   * carrying an older t than the state it edits loses the merge, so the tick
+   * silently undoes itself a moment later. */
+  const future = JSON.parse(JSON.stringify(s));
+  const id = Object.keys(future.items)[0];
+  for (const k of ['name', 'qty', 'checked', 'deleted']) future.items[id][k].t = Date.now() + 3600e3;
+  const t = ours.toggleTicked(future, C, future.items[id].name.v);
+  ok('a tick lands ahead of a list dated an hour into the future',
+    t.state.items[id].checked.t > future.items[id].checked.t);
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

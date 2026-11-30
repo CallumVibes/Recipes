@@ -38,7 +38,7 @@ const STEPS = [
 const SHOP_STATE = ['none', 'listed', 'none', 'ticked', 'listed'];
 const rows = '<div class="inglist">' + INGS.map(([q, n], i) => {
   const st = SHOP_STATE[i % SHOP_STATE.length];
-  const cell = st === 'listed' ? '<span class="addbtn listed">on list</span>'
+  const cell = st === 'listed' ? '<button class="addbtn listed">on list</button>'
     : st === 'ticked' ? '<button class="addbtn got">&#10003; got it</button>'
     : '<button class="addbtn">+ list</button>';
   return `<span class="q">${q}</span><span class="n${st === 'listed' ? ' onlist' : ''}">${n}</span>${cell}`;
@@ -277,7 +277,7 @@ const chrome = ['google-chrome', 'chromium', 'chromium-browser']
 if (!chrome) { console.log(`mocks in ${out} — open them at 1280x800`); process.exit(0); }
 
 // Same shape, two densities, plus a phone to prove the stacked path survives.
-const SIZES = [['tablet', 640, 376], ['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915]];
+const SIZES = [['tablet', 640, 376], ['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915], ['narrow', 360, 800]];
 for (const [label, w, h] of SIZES) {
   for (const name of Object.keys(SCREENS)) {
     const file = join(out, `${name}-${label}.png`);

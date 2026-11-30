@@ -229,10 +229,10 @@
   .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
-  /* Already on the list: not a button, because pressing it would do nothing.
-     It reads as a state, so it carries no border and no affordance. */
-  .inglist .addbtn.listed { display:flex; align-items:center; border:0; background:none;
-    color:var(--good); font-weight:500; }
+  /* Both of these are toggles between each other, so they keep a button's
+     border: the first cut dropped it, and an unbordered word did not read as
+     something you could press. */
+  .inglist .addbtn.listed { color:var(--good); border-color:var(--good); font-weight:500; }
   .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
   .inglist .n.onlist { color:var(--soft); }
 
@@ -376,15 +376,15 @@
     <div class="card">
       <div class="row" style="margin-bottom:.3rem"><strong class="grow" style="font-size:.95rem">Ingredients</strong><button>All to list</button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a></div>
       <div class="inglist"><span class="q">1 tbsp</span><span class="n">olive oil</span><button class="addbtn">+ list</button>
-<span class="q">1</span><span class="n onlist">medium onion, diced</span><span class="addbtn listed">on list</span>
+<span class="q">1</span><span class="n onlist">medium onion, diced</span><button class="addbtn listed">on list</button>
 <span class="q">2</span><span class="n">carrots, diced</span><button class="addbtn">+ list</button>
 <span class="q">1</span><span class="n">red pepper, chopped</span><button class="addbtn got">&#10003; got it</button>
-<span class="q">3 cloves</span><span class="n onlist">garlic</span><span class="addbtn listed">on list</span>
+<span class="q">3 cloves</span><span class="n onlist">garlic</span><button class="addbtn listed">on list</button>
 <span class="q">200g</span><span class="n">red lentils</span><button class="addbtn">+ list</button>
-<span class="q">1 tin</span><span class="n onlist">chopped tomatoes</span><span class="addbtn listed">on list</span>
+<span class="q">1 tin</span><span class="n onlist">chopped tomatoes</span><button class="addbtn listed">on list</button>
 <span class="q">5 cups</span><span class="n">(1.2 L) vegan vegetable stock, plus more if needed</span><button class="addbtn">+ list</button>
 <span class="q">1 tsp</span><span class="n">smoked paprika</span><button class="addbtn got">&#10003; got it</button>
-<span class="q"></span><span class="n onlist">Salt and black pepper, to taste</span><span class="addbtn listed">on list</span></div>
+<span class="q"></span><span class="n onlist">Salt and black pepper, to taste</span><button class="addbtn listed">on list</button></div>
     </div>
     <div class="card"><strong style="font-size:.95rem">Method</strong>
       <ol class="steps"><li>Soften the vegetables. Heat the oil in a large saucepan over medium heat. Add the onion and carrot and cook until they start to soften. Add the red pepper and garlic and cook for a couple more minutes.</li><li>Stir in the paprika and lentils.</li><li>Add the tomatoes and stock and bring to a simmer.</li><li>Simmer for 25 minutes until the lentils are soft.</li><li>Blend until smooth and season to taste.</li></ol>

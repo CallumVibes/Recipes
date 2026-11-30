@@ -219,6 +219,32 @@ export function listStatus(state, name) {
   return found.checked.v ? 'ticked' : 'listed';
 }
 
+/* Ticking an item off from the recipe you are reading.
+ *
+ * The first cut of this screen was read-only, on the reasoning that shopping
+ * belongs in the app you carry. That was wrong for the case that actually
+ * comes up: you are looking at a recipe, you can see you already have the
+ * salt, and you want to say so there and then. That is not shopping, and it
+ * is a user-initiated write of exactly the same class as adding — which the
+ * guest rules in the header always allowed. What they forbid is healing and
+ * merging stale state, and neither is involved here.
+ *
+ * Uses Pantry's own setFields, so the result merges exactly as a tick made in
+ * Pantry would. Returns { state, outcome, name } where outcome is 'ticked' |
+ * 'unticked' | 'missing'.
+ */
+export function toggleTicked(state, clientId, name) {
+  observeState(state);
+  const found = findByName(state || EMPTY_STATE, tidyName(name));
+  if (!found) return { state, outcome: 'missing', name: '' };
+  const next = !found.checked.v;
+  return {
+    state: setFields(state, clientId, found.id, { checked: next }),
+    outcome: next ? 'ticked' : 'unticked',
+    name: found.name.v,
+  };
+}
+
 /* ---- getting to Pantry itself ------------------------------------------ */
 
 /* Pantry is served from its own domain (its repo carries a CNAME), so this is

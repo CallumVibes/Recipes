@@ -240,10 +240,10 @@
   .inglist .n { overflow-wrap:break-word; padding:.55rem .55rem .55rem 0; }
   .inglist .addbtn { align-self:center; margin:.2rem 0; padding:.35rem .6rem; min-height:2.2rem;
     font-size:.82rem; white-space:nowrap; }
-  /* Already on the list: not a button, because pressing it would do nothing.
-     It reads as a state, so it carries no border and no affordance. */
-  .inglist .addbtn.listed { display:flex; align-items:center; border:0; background:none;
-    color:var(--good); font-weight:500; }
+  /* Both of these are toggles between each other, so they keep a button's
+     border: the first cut dropped it, and an unbordered word did not read as
+     something you could press. */
+  .inglist .addbtn.listed { color:var(--good); border-color:var(--good); font-weight:500; }
   .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
   .inglist .n.onlist { color:var(--soft); }
 
@@ -373,7 +373,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.34';</script>
+<script>window.__BUILD = '2026-11-30.35';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -512,7 +512,7 @@ import {
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
-  listStatus, pantryAppUrl, PANTRY_URL,
+  listStatus, toggleTicked, pantryAppUrl, PANTRY_URL,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
 import { installAdvice, manualSteps, appleish } from './install.js';
@@ -840,6 +840,21 @@ class RecipeSync {
   /* Returns { ok, outcome } — outcome is 'added' | 'restored' | 'already' |
    * 'empty' | 'unseen'. 'unseen' means we have never managed to read the list,
    * so writing would publish a list missing everything already on it. */
+  /* Ticking from a recipe. Same publish path as adding, same refusal to write
+   * before the list has been read once — writing from an empty cache would
+   * leave the relay holding a list with everything else missing. */
+  togglePantry(name) {
+    if (!this.pantry.seen && !this.pantry.checked) return { ok: false, outcome: 'unseen' };
+    const r = toggleTicked(this.pantry.state, this.clientId, name);
+    if (r.outcome === 'missing') return { ok: false, outcome: 'missing' };
+    this.pantry.state = r.state;
+    this.pantry.dirty = true;
+    this._persist();
+    this._schedule();
+    this.emit();
+    return { ok: true, outcome: r.outcome, name: r.name };
+  }
+
   addToPantry(name, qty) {
     if (!this.pantry.seen && !this.pantry.checked) return { ok: false, outcome: 'unseen' };
     const r = addIngredientToList(this.pantry.state, this.clientId, { name, qty });
@@ -1607,6 +1622,20 @@ const actions = {
     else if (res.outcome === 'restored') showToast(`${res.name} put back on the list`);
     else showToast(`${res.name} added to the list`);
   },
+  /* Tapping the mark beside an ingredient. "on list" ticks it off, "got it"
+   * puts it back — the thing you want when you are reading a recipe and can
+   * see you already have the salt. */
+  toggleListed: (ing) => {
+    const res = sync.togglePantry(ing.n);
+    if (!res.ok && res.outcome === 'unseen') {
+      showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
+      return;
+    }
+    if (!res.ok) return;
+    showToast(res.outcome === 'ticked'
+      ? `${res.name} ticked off`
+      : `${res.name} back on the list`);
+  },
   addAllToList: (recipe, factor) => {
     const ings = ingredientsOf(recipe);
     let added = 0, already = 0;
@@ -2324,12 +2353,13 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
             return html`
             <span class="q" key=${`q${i}`}>${quantityLabel(ing, scale)}</span>
             <span class="n ${st === 'listed' ? 'onlist' : ''}" key=${`n${i}`}>${ing.n}</span>
-            ${st === 'listed'
-              ? html`<span class="addbtn listed" key=${`b${i}`}
-                  title="Already on the shopping list">on list</span>`
-              : html`<button class="addbtn ${st === 'ticked' ? 'got' : ''}" key=${`b${i}`}
-                  title=${st === 'ticked' ? 'Bought already \u2014 put it back on the list' : 'Add to the shopping list'}
-                  onClick=${() => actions.addToList(ing, scale)}>${st === 'ticked' ? '\u2713 got it' : '+ list'}</button>`}`;
+            ${st === 'none'
+              ? html`<button class="addbtn" key=${`b${i}`} title="Add to the shopping list"
+                  onClick=${() => actions.addToList(ing, scale)}>+ list</button>`
+              : html`<button class="addbtn ${st === 'ticked' ? 'got' : 'listed'}" key=${`b${i}`}
+                  aria-pressed=${st === 'ticked'}
+                  title=${st === 'ticked' ? 'Got it \u2014 tap to put back on the list' : 'On the list \u2014 tap if you already have it'}
+                  onClick=${() => actions.toggleListed(ing)}>${st === 'ticked' ? '\u2713 got it' : 'on list'}</button>`}`;
           })}
         </div>
         ${!pantryReady ? html`<p class="hint">The shopping list hasn\u2019t been read yet \u2014 adding needs one online moment first.</p>` : null}
