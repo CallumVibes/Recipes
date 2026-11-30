@@ -220,7 +220,7 @@ const chrome = ['google-chrome', 'chromium', 'chromium-browser']
 if (!chrome) { console.log(`mocks in ${out} — open them at 1280x800`); process.exit(0); }
 
 // Same shape, two densities, plus a phone to prove the stacked path survives.
-const SIZES = [['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915]];
+const SIZES = [['tablet-css', 853, 533], ['1280x800', 1280, 800], ['800x500', 800, 500], ['phone', 412, 915]];
 for (const [label, w, h] of SIZES) {
   for (const name of Object.keys(SCREENS)) {
     const file = join(out, `${name}-${label}.png`);

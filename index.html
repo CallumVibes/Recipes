@@ -23,7 +23,17 @@
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
-  body { font-size:17px; line-height:1.5; padding-bottom:5rem; }
+  body { font-size:1.0625rem; line-height:1.5; padding-bottom:5rem; }
+
+  /* The kitchen tablet is a 1280x800 panel, but Android lays the page out in
+     CSS pixels — the panel divided by the device pixel ratio — so the real
+     viewport is more like 853x533 and everything sized in rem came out a
+     third too big. Height is the honest signal here: a landscape screen with
+     little of it is a tablet short of room, where a phone held upright has
+     plenty of height and wants the larger text. Scaling the root scales the
+     whole layout with it, since everything else is in rem. */
+  @media (orientation:landscape) and (max-height:640px) { html { font-size:13.5px; } }
+  @media (orientation:landscape) and (max-height:540px) { html { font-size:12.5px; } }
   #app { max-width:62rem; margin:0 auto; padding:0 1rem; }
   /* Columns appear whenever there is room, with no pixel breakpoint. A
      tablet's CSS viewport width depends on its pixel density, so keying off
@@ -85,7 +95,9 @@
   .rcard.pic .grow { padding:.7rem .85rem .85rem; }
   .rcard.pic .star { position:absolute; top:.35rem; right:.35rem;
                      background:#fffdf8cc; border-radius:.5rem; }
-  .hero { width:100%; max-height:14rem; object-fit:cover; border-radius:.7rem;
+  /* A picture should set the scene, not take the screen: on a short
+     landscape tablet a fixed 14rem is most of the page. */
+  .hero { width:100%; max-height:min(14rem, 30vh); object-fit:cover; border-radius:.7rem;
           display:block; margin:0 0 .7rem; background:var(--line); }
   .picrow { display:flex; align-items:center; gap:.7rem; }
   .picrow .thumb { width:3.4rem; height:3.4rem; }
@@ -291,7 +303,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.12';</script>
+<script>window.__BUILD = '2026-11-30.13';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
