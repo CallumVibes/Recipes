@@ -312,32 +312,44 @@ section('the header lays out the way it reads');
 section('the shopping list is read, not written');
 {
   /* This app is a guest in data Pantry owns. It may add what the user asks it
-   * to add and nothing else — it must never tick, rename, delete or heal.
-   * A display screen that grew a checkbox would be a sync bug that only ever
-   * showed up on somebody else's phone, so pin it here.
+   * to add and nothing else — never tick, rename, delete or heal. The
+   * read-only mirror that used to live here was cut: Pantry is one tap away
+   * and does more. What stayed is the mark beside each ingredient, and that
+   * mark has to agree with what the + button then does, so both sides go
+   * through pantry.js rather than matching names here.
    *
    * Comments stripped: the note above names the calls it forbids, and a rule
    * that reads prose fires on its own documentation. */
   const code2 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  const shop = /function Shop\(\{[\s\S]*?\n\}/.exec(code2);
-  ok('there is a shopping list screen', !!shop);
-  ok('it has no way to change the list',
-    !!shop && !/onClick|onChange|onInput|<input|type="checkbox"/.test(shop[0]),
-    'the list belongs to Pantry; this screen only displays it');
-
-  /* The one write that is allowed is the one the user asks for, and the mark
-   * beside an ingredient has to agree with what that button then does. Both
-   * sides go through pantry.js rather than matching names here. */
   ok('the mark comes from pantry.js, not a second set of rules',
     /listStatus/.test(code2) && !/listStatus\s*=\s*\(/.test(code2));
   ok('the list is only ever added to through addIngredientToList',
     (code2.match(/addIngredientToList/g) || []).length === 2,
     'imported once, called once');
+  /* The only route to a mutation is importing one, so read the import list
+   * rather than scanning for names — localStorage.removeItem matched the
+   * loose version of this and the rule was a false alarm from the start. */
+  const imp = /import \{([\s\S]*?)\} from '\.\/pantry\.js';/.exec(code2);
+  ok('pantry.js is imported by name', !!imp);
+  ok('nothing that ticks, renames or deletes an item is imported',
+    !!imp && !/\b(setChecked|setPrio|setQty|setName|removeItem|restoreItem|forgetName|rememberName|pruneTombstones)\b/.test(imp[1]),
+    imp ? imp[1].replace(/\s+/g, ' ').trim() : '');
 
-  /* The state is derived from what sync already holds. If it were fetched
-   * separately it could disagree with the copy the add path writes against. */
-  ok('the screen reads the same state the writer uses',
+  /* The mark is derived from what sync already holds. Fetched separately it
+   * could disagree with the copy the add path writes against. */
+  ok('the mark reads the same state the writer uses',
     /shopping: sync \? \{ seen: sync\.pantry\.seen, state: sync\.pantry\.state \}/.test(code2));
+
+  /* The link leaves the app, and its href comes from a settings event any
+   * device on the key can write. */
+  const link = /function PantryLink\([\s\S]*?\n\}/.exec(code2);
+  ok('there is a link to Pantry', !!link);
+  ok('its href is validated rather than used raw',
+    !!link && /pantryAppUrl\(pantryUrl\)/.test(link[0]));
+  ok('it opens away from the app, so it cannot replace the PWA window',
+    !!link && /target="_blank"/.test(link[0]));
+  ok('and hands the opened page no window.opener',
+    !!link && /rel="noopener noreferrer"/.test(link[0]));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

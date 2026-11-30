@@ -254,6 +254,11 @@
   .shoplist li.urgent .tick { color:var(--bad); }
   .shoplist .sname { flex:1; min-width:0; }
   .shoplist .sqty { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap; }
+  .pantrylink { display:flex; align-items:center; justify-content:center; gap:.5rem;
+    margin:.9rem 0 0; padding:.75rem 1rem; min-height:2.9rem; border-radius:var(--r-md);
+    background:var(--ink); color:var(--paper); text-decoration:none; font-size:.92rem;
+    font-weight:500; }
+  .pantrylink .go { font-size:.9em; opacity:.75; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
@@ -370,7 +375,5 @@
     <ul class="shoplist">
       <li class=" "><span class="tick">&middot;</span><span class="sname">Red lentils</span><span class="sqty">500g</span></li><li class=" urgent"><span class="tick">&middot;</span><span class="sname">Tinned tomatoes</span><span class="sqty">2 x 400g</span></li><li class=" "><span class="tick">&middot;</span><span class="sname">Vegetable stock</span><span class="sqty">1.5l</span></li><li class=" "><span class="tick">&middot;</span><span class="sname">Smoked paprika</span></li><li class=" "><span class="tick">&middot;</span><span class="sname">Plain flour</span><span class="sqty">1kg</span></li><li class=" "><span class="tick">&middot;</span><span class="sname">Coriander</span></li><li class="done "><span class="tick">&#10003;</span><span class="sname">Olive oil</span><span class="sqty">1l</span></li><li class="done "><span class="tick">&#10003;</span><span class="sname">Onions</span><span class="sqty">3</span></li>
     </ul>
-    <p class="hint" style="margin:.8rem 0 0">
-      Read-only here. Tick things off in Pantry &mdash; it&rsquo;s the same list on the same key.
-    </p>
+    <a class="pantrylink" href="#">Open Pantry to tick things off<span class="go">&#8599;</span></a>
   </div></div></body></html>

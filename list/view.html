@@ -236,24 +236,13 @@
   .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
   .inglist .n.onlist { color:var(--soft); }
 
-  /* The way through to the list from the recipe list. Quiet on purpose. */
-  .shoplink { display:flex; align-items:center; gap:.5rem; width:100%; margin:0 0 .9rem;
-    padding:.6rem .8rem; background:var(--card); border:1px solid var(--edge);
-    border-radius:var(--r-md); font-size:.88rem; cursor:pointer; text-align:left; }
-  .shopcount { margin-left:auto; color:var(--soft); font-size:.8rem; }
-
-  .shoplist { list-style:none; margin:0; padding:0; }
-  .shoplist li { display:flex; align-items:baseline; gap:.6rem; padding:.5rem 0;
-    border-bottom:1px solid var(--line); }
-  .shoplist li:last-child { border-bottom:0; }
-  .shoplist .tick { width:1rem; flex:none; color:var(--faint); text-align:center; }
-  .shoplist li.done { color:var(--faint); }
-  .shoplist li.done .sname { text-decoration:line-through; }
-  .shoplist li.done .tick { color:var(--good); }
-  .shoplist li.urgent .sname { font-weight:600; }
-  .shoplist li.urgent .tick { color:var(--bad); }
-  .shoplist .sname { flex:1; min-width:0; }
-  .shoplist .sqty { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap; }
+  /* Sits beside "All to list", where you are already thinking about shopping.
+     Quieter than that button on purpose: it leaves the app. */
+  .pantrylink { display:inline-flex; align-items:center; gap:.35rem; flex:none;
+    padding:.4rem .7rem; min-height:2.2rem; border:1px solid var(--edge);
+    border-radius:var(--r-md); background:none; color:var(--soft);
+    text-decoration:none; font-size:.82rem; white-space:nowrap; }
+  .pantrylink .go { font-size:.9em; opacity:.7; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
@@ -385,7 +374,7 @@
   </div>
   <div class="auto-cols">
     <div class="card">
-      <div class="row" style="margin-bottom:.3rem"><strong class="grow" style="font-size:.95rem">Ingredients</strong><button>All to list</button></div>
+      <div class="row" style="margin-bottom:.3rem"><strong class="grow" style="font-size:.95rem">Ingredients</strong><button>All to list</button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a></div>
       <div class="inglist"><span class="q">1 tbsp</span><span class="n">olive oil</span><button class="addbtn">+ list</button>
 <span class="q">1</span><span class="n onlist">medium onion, diced</span><span class="addbtn listed">on list</span>
 <span class="q">2</span><span class="n">carrots, diced</span><button class="addbtn">+ list</button>

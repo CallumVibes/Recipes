@@ -219,24 +219,28 @@ export function listStatus(state, name) {
   return found.checked.v ? 'ticked' : 'listed';
 }
 
-/* The shopping list flattened for display, in Pantry's own order.
- *
- * Read-only by design: this app is a guest in data Pantry owns, and the
- * kitchen tablet is not where the shopping gets done. Ticking items off
- * belongs in the app you carry.
- */
-export function shoppingRows(state) {
-  return visibleItems(state || EMPTY_STATE).map((i) => ({
-    id: i.id,
-    name: i.name.v,
-    qty: i.qty.v || '',
-    checked: !!i.checked.v,
-    urgent: (i.prio && i.prio.v) === 'red',
-  }));
-}
+/* ---- getting to Pantry itself ------------------------------------------ */
 
-/* Counts for the one-line summary on the recipe list. */
-export function shoppingSummary(state) {
-  const rows = shoppingRows(state);
-  return { total: rows.length, left: rows.filter((r) => !r.checked).length };
+/* Pantry is served from its own domain (its repo carries a CNAME), so this is
+ * a cross-origin link rather than a sibling path — which is the tidy case:
+ * opened with target=_blank it can never replace the recipe app's own window,
+ * and on Android the URL is inside the installed Pantry app's scope, so a
+ * browser that captures links hands it to the installed app rather than a tab.
+ *
+ * Configurable because it is a household setting rather than a constant, and
+ * because a hosting change should not need a release to fix.
+ */
+export const PANTRY_URL = 'https://pantrylist.net/';
+
+/* The configured value arrives from a synced settings event, which any device
+ * holding the key can write, and it ends up in an href. So: http(s) only.
+ * A javascript: or data: URL here would be a stored injection reachable from
+ * a screen the user did not type anything into.
+ */
+export function pantryAppUrl(configured) {
+  const raw = String(configured == null ? '' : configured).trim();
+  if (!raw) return PANTRY_URL;
+  let u;
+  try { u = new URL(raw); } catch { return PANTRY_URL; }
+  return (u.protocol === 'https:' || u.protocol === 'http:') ? u.href : PANTRY_URL;
 }

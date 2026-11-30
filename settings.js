@@ -12,7 +12,7 @@
  */
 import { reg, mergeReg, observe } from './crdt.js';
 
-export const SETTINGS_FIELDS = ['proxyUrl', 'visionModel'];
+export const SETTINGS_FIELDS = ['proxyUrl', 'visionModel', 'pantryUrl'];
 const MISSING = { v: '', t: 0, c: '' };
 
 export const EMPTY_SETTINGS = {};

@@ -260,30 +260,31 @@ section('reading the shopping list');
   }
   ok('the mark predicts what the + button will do', agreed);
 
-  const rows = ours.shoppingRows(s);
-  ok('every live item is a row', rows.length === 3);
-  ok('rows carry quantity', rows.find((r) => r.name === 'Plain flour').qty === '500g');
-  ok('and ticked state', rows.find((r) => r.name === 'Tinned tomatoes').checked === true);
-  ok('bought items sink below the rest', rows[rows.length - 1].name === 'Tinned tomatoes');
-  ok('rows are in Pantry’s own order',
-    ours.canonical(rows.map((r) => r.name))
-      === ours.canonical(ours.visibleItems(s).map((i) => i.name.v)));
-
-  const gone = ours.setFields(s, C, ours.visibleItems(s)[0].id, { deleted: true });
-  ok('a deleted item is not a row', ours.shoppingRows(gone).length === 2);
-
-  const sum = ours.shoppingSummary(s);
-  ok('the summary counts everything live', sum.total === 3);
-  ok('and what is still to buy', sum.left === 2);
-  ok('an unseen list summarises as empty',
-    ours.shoppingSummary(undefined).total === 0 && ours.shoppingSummary(undefined).left === 0);
-
   /* Reading must not write. The list belongs to Pantry and this app is a
    * guest in it; a display helper that mutated would be a sync bug that only
    * showed up on someone else's device. */
   const before = ours.canonical(s);
-  ours.shoppingRows(s); ours.listStatus(s, 'Plain flour'); ours.shoppingSummary(s);
+  ours.listStatus(s, 'Plain flour');
   ok('reading leaves the list untouched', ours.canonical(s) === before);
+}
+
+section('the way through to Pantry itself');
+{
+  const u = ours.pantryAppUrl;
+  ok('nothing configured falls back to the default', u('') === ours.PANTRY_URL);
+  ok('so does null', u(null) === ours.PANTRY_URL && u(undefined) === ours.PANTRY_URL);
+  ok('a configured https url is used', u('https://pantry.example/') === 'https://pantry.example/');
+  ok('whitespace is trimmed', u('  https://pantry.example/  ') === 'https://pantry.example/');
+  ok('plain http is allowed, for a box on the LAN', u('http://192.168.1.9:8080/') === 'http://192.168.1.9:8080/');
+
+  /* The value arrives from a settings event any device on the key can write,
+   * and it ends up in an href. A javascript: URL here would be a stored
+   * injection reachable from a screen the user typed nothing into. */
+  ok('javascript: is refused', u('javascript:alert(1)') === ours.PANTRY_URL);
+  ok('and so is data:', u('data:text/html,<script>x</script>') === ours.PANTRY_URL);
+  ok('and anything that is not a url at all', u('pantrylist.net') === ours.PANTRY_URL);
+  ok('a mixed-case scheme does not slip past',
+    u('JaVaScRiPt:alert(1)') === ours.PANTRY_URL);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

@@ -247,24 +247,13 @@
   .inglist .addbtn.got { border-style:dashed; color:var(--soft); }
   .inglist .n.onlist { color:var(--soft); }
 
-  /* The way through to the list from the recipe list. Quiet on purpose. */
-  .shoplink { display:flex; align-items:center; gap:.5rem; width:100%; margin:0 0 .9rem;
-    padding:.6rem .8rem; background:var(--card); border:1px solid var(--edge);
-    border-radius:var(--r-md); font-size:.88rem; cursor:pointer; text-align:left; }
-  .shopcount { margin-left:auto; color:var(--soft); font-size:.8rem; }
-
-  .shoplist { list-style:none; margin:0; padding:0; }
-  .shoplist li { display:flex; align-items:baseline; gap:.6rem; padding:.5rem 0;
-    border-bottom:1px solid var(--line); }
-  .shoplist li:last-child { border-bottom:0; }
-  .shoplist .tick { width:1rem; flex:none; color:var(--faint); text-align:center; }
-  .shoplist li.done { color:var(--faint); }
-  .shoplist li.done .sname { text-decoration:line-through; }
-  .shoplist li.done .tick { color:var(--good); }
-  .shoplist li.urgent .sname { font-weight:600; }
-  .shoplist li.urgent .tick { color:var(--bad); }
-  .shoplist .sname { flex:1; min-width:0; }
-  .shoplist .sqty { font-family:var(--mono); font-size:.8rem; color:var(--soft); white-space:nowrap; }
+  /* Sits beside "All to list", where you are already thinking about shopping.
+     Quieter than that button on purpose: it leaves the app. */
+  .pantrylink { display:inline-flex; align-items:center; gap:.35rem; flex:none;
+    padding:.4rem .7rem; min-height:2.2rem; border:1px solid var(--edge);
+    border-radius:var(--r-md); background:none; color:var(--soft);
+    text-decoration:none; font-size:.82rem; white-space:nowrap; }
+  .pantrylink .go { font-size:.9em; opacity:.7; }
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
@@ -384,7 +373,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.33';</script>
+<script>window.__BUILD = '2026-11-30.34';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -523,7 +512,7 @@ import {
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
-  listStatus, shoppingRows, shoppingSummary,
+  listStatus, pantryAppUrl, PANTRY_URL,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
 import { installAdvice, manualSteps, appleish } from './install.js';
@@ -1019,7 +1008,7 @@ const store = (() => {
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
-    proxyUrl: '', importBusy: false, importError: '', importNote: '',
+    proxyUrl: '', pantryUrl: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
   return {
@@ -1372,9 +1361,11 @@ async function adopt(skHex) {
       // device that has never been configured cannot blank out a good one.
       const p = settingValue(doc, 'proxyUrl');
       const m = settingValue(doc, 'visionModel');
+      const pu = settingValue(doc, 'pantryUrl');
       const patch = {};
       if (p && p !== store.get().proxyUrl) { patch.proxyUrl = p; setMeta('proxyUrl', p); }
       if (m && m !== store.get().visionModel) { patch.visionModel = m; setMeta('visionModel', m); }
+      if (pu && pu !== store.get().pantryUrl) { patch.pantryUrl = pu; setMeta('pantryUrl', pu); }
       if (Object.keys(patch).length) { store.set(patch); pushLog('settings arrived from another device'); }
     },
     onLog: pushLog,
@@ -1484,6 +1475,7 @@ async function boot() {
   setTimeout(() => store.set({ gateReady: true }), GATE_GRACE_MS);
   store.set({
     proxyUrl: (await getMeta('proxyUrl')) || '',
+    pantryUrl: (await getMeta('pantryUrl')) || '',
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
     installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
@@ -1845,6 +1837,13 @@ const actions = {
     sync?.setSetting('proxyUrl', v);       // and shared with every device on the key
     pushLog(v ? 'import proxy set and shared' : 'import proxy cleared');
   },
+  savePantryUrl: async (u) => {
+    const v = String(u || '').trim();
+    await setMeta('pantryUrl', v);
+    store.set({ pantryUrl: v });
+    sync?.setSetting('pantryUrl', v);
+    pushLog(v ? 'pantry address set and shared' : 'pantry address cleared');
+  },
   importFromUrl: async (pageUrl) => {
     const proxy = store.get().proxyUrl;
     const u = String(pageUrl || '').trim();
@@ -1939,7 +1938,6 @@ const actions = {
     }
   },
   showDiag: () => store.set({ screen: 'diag' }),
-  showShop: () => store.set({ screen: 'shop' }),
   applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
   copyAuthSecret: async () => {
     const v = store.get().authSecret;
@@ -2153,7 +2151,7 @@ const SEARCH_FROM = 8;
  * real box that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, shopping }) {
+function List({ recipes, status }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -2185,17 +2183,6 @@ function List({ recipes, status, shopping }) {
           ${q ? html`<button class="clearq" aria-label="Clear search"
             onClick=${() => setQ('')}>×</button>` : null}
         </div>` : null}
-
-      ${/* Deliberately a quiet line rather than anything in the header: it is
-           context for deciding what to cook, not a second shopping app. */''}
-      ${shopping && shopping.seen ? html`
-        <button class="shoplink" onClick=${actions.showShop}>
-          \u{1F6D2} Shopping list
-          <span class="shopcount">${(() => { const c = shoppingSummary(shopping.state);
-            return c.total === 0 ? 'empty'
-              : c.left === 0 ? `all ${c.total} ticked off`
-              : `${c.left} to get`; })()}</span>
-        </button>` : null}
 
       ${recipes.length === 0
         ? html`<div class="empty">
@@ -2237,51 +2224,24 @@ function List({ recipes, status, shopping }) {
 }
 
 
-/* The shopping list, read-only.
+/* Pantry is on its own domain, so target=_blank here can never replace the
+ * recipe app's own window — which matters more than it sounds, because being
+ * thrown out of a standalone PWA into someone else's page is exactly the
+ * white-screen-and-force-close the back button work went to stop.
  *
- * This app is a guest in data Pantry owns (see §6 of the architecture notes),
- * and the tablet it runs on lives in the kitchen. Seeing what is already on
- * the list is what helps you decide what to cook; ticking things off belongs
- * in the app that goes to the shop. So: no checkboxes, no editing, and the
- * screen says where to go for those rather than pretending they are missing.
- */
-function Shop({ shopping }) {
-  if (!shopping || !shopping.seen) {
-    return html`<div class="empty">
-      <p>The shopping list hasn\u2019t arrived yet.</p>
-      <p class="hint">It comes down on the same connection as the recipes \u2014
-        one online moment is enough.</p>
-    </div>`;
-  }
-  const rows = shoppingRows(shopping.state);
-  if (!rows.length) {
-    return html`<div class="empty">
-      <p>The shopping list is empty.</p>
-      <p class="hint">Open a recipe and tap <strong>+ list</strong> beside anything you need.</p>
-    </div>`;
-  }
-  const left = rows.filter((r) => !r.checked).length;
+ * rel="noopener" because the opened page gets window.opener otherwise, and
+ * the href is a value another device wrote. */
+function PantryLink({ pantryUrl }) {
+  const href = pantryAppUrl(pantryUrl);
   return html`
-    <div class="card">
-      <div class="row" style="margin-bottom:.5rem">
-        <strong class="grow" style="font-size:.95rem">Shopping list</strong>
-        <span class="pill">${left ? `${left} to get` : 'all ticked off'}</span>
-      </div>
-      <ul class="shoplist">
-        ${rows.map((r) => html`
-          <li class=${`${r.checked ? 'done' : ''} ${r.urgent && !r.checked ? 'urgent' : ''}`} key=${r.id}>
-            <span class="tick" aria-hidden="true">${r.checked ? '\u2713' : '\u00b7'}</span>
-            <span class="sname">${r.name}</span>
-            ${r.qty ? html`<span class="sqty">${r.qty}</span>` : null}
-          </li>`)}
-      </ul>
-      <p class="hint" style="margin:.8rem 0 0">
-        Read-only here. Tick things off in Pantry \u2014 it\u2019s the same list on the same key.
-      </p>
-    </div>`;
+    <a class="pantrylink" href=${href}
+      target="_blank" rel="noopener noreferrer">
+      Pantry
+      <span class="go" aria-hidden="true">\u2197</span>
+    </a>`;
 }
 
-function View({ recipe, scale, servings, baseServings, pantryReady, shopping }) {
+function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl }) {
   const hasPic = !!imageOf(recipe);
   const pickImage = (e) => {
     const f = e.target.files?.[0];
@@ -2351,6 +2311,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping }) 
         <div class="row" style="margin-bottom:.3rem">
           <strong class="grow" style="font-size:.95rem">Ingredients</strong>
           <button onClick=${() => actions.addAllToList(recipe, scale)}>All to list</button>
+          <${PantryLink} pantryUrl=${shoppingPantryUrl} />
         </div>
         <div class="inglist">
           ${/* The mark and the button are the same decision: listStatus runs the
@@ -2596,11 +2557,12 @@ function Edit({ editing, isNew }) {
     </div>`;
 }
 
-function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, visionError,
+function Import({ proxyUrl, pantryUrl, importBusy, importError, importNote, visionBusy, visionError,
                  visionModel, importMode }) {
   const [url, setUrl] = useState('');
   const [proxy, setProxy] = useState(proxyUrl);
   const [model, setModel] = useState(visionModel);
+  const [pantry, setPantry] = useState(pantryUrl);
   const [showSettings, setShowSettings] = useState(false);
   const pick = (e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.importPhoto(f); };
   const busy = importBusy || visionBusy;
@@ -2654,8 +2616,15 @@ function Import({ proxyUrl, importBusy, importError, importNote, visionBusy, vis
             Any id from <code>api.ppq.ai/v1/models</code> that accepts images. Some begin with a
             tilde and are rejected without it. Shared with every device on this key.
           </p>
+          <label>Pantry address</label>
+          <input placeholder=${PANTRY_URL} value=${pantry}
+            inputmode="url" autocapitalize="off" onInput=${(e) => setPantry(e.target.value)} />
+          <p class="hint">
+            Where the “Open Pantry” button goes. Only worth changing if you host Pantry
+            somewhere else — the default is right for pantrylist.net.
+          </p>
           <button style="width:100%;margin-top:.6rem"
-            onClick=${() => { actions.saveProxy(proxy); actions.setVisionModel(model); setShowSettings(false); }}>
+            onClick=${() => { actions.saveProxy(proxy); actions.setVisionModel(model); actions.savePantryUrl(pantry); setShowSettings(false); }}>
             Save
           </button>
         </div>` : null}
@@ -2826,13 +2795,12 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} shopping=${s.shopping} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
-        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping}
+        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
-    ${s.screen === 'shop' ? html`<${Shop} shopping=${s.shopping} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
-    ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} importBusy=${s.importBusy}
+    ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} pantryUrl=${s.pantryUrl} importBusy=${s.importBusy}
         importError=${s.importError} importNote=${s.importNote} visionBusy=${s.visionBusy}
         visionError=${s.visionError} visionModel=${s.visionModel} importMode=${s.importMode} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}

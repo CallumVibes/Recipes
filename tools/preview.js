@@ -69,7 +69,6 @@ const SCREENS = {
     <input type="search" placeholder="Search by name, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div>
-  <button class="shoplink">&#128722; Shopping list<span class="shopcount">6 to get</span></button>
   <div class="auto-cols">
     ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
     ${card('Easy Vegan Naan', '13 ingredients &middot; 12 steps &middot; serves 6 &middot; vegan naan, side, snack, indian-inspired, vegan')}
@@ -101,7 +100,7 @@ const SCREENS = {
   </div>
   <div class="auto-cols">
     <div class="card">
-      <div class="row" style="margin-bottom:.3rem"><strong class="grow" style="font-size:.95rem">Ingredients</strong><button>All to list</button></div>
+      <div class="row" style="margin-bottom:.3rem"><strong class="grow" style="font-size:.95rem">Ingredients</strong><button>All to list</button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a></div>
       ${rows}
     </div>
     <div class="card"><strong style="font-size:.95rem">Method</strong>
@@ -110,25 +109,6 @@ const SCREENS = {
   </div>
   <div class="row" style="margin:.8rem 0 2rem">
     <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
-  </div>`),
-
-  shop: app(header(true) + `<div class="card">
-    <div class="row" style="margin-bottom:.5rem">
-      <strong class="grow" style="font-size:.95rem">Shopping list</strong>
-      <span class="pill">6 to get</span>
-    </div>
-    <ul class="shoplist">
-      ${[['Red lentils', '500g', '', ''], ['Tinned tomatoes', '2 x 400g', '', 'urgent'],
-         ['Vegetable stock', '1.5l', '', ''], ['Smoked paprika', '', '', ''],
-         ['Plain flour', '1kg', '', ''], ['Coriander', '', '', ''],
-         ['Olive oil', '1l', 'done', ''], ['Onions', '3', 'done', '']]
-        .map(([n, q, done, urgent]) => `<li class="${done} ${urgent}">`
-          + `<span class="tick">${done ? '&#10003;' : '&middot;'}</span>`
-          + `<span class="sname">${n}</span>${q ? `<span class="sqty">${q}</span>` : ''}</li>`).join('')}
-    </ul>
-    <p class="hint" style="margin:.8rem 0 0">
-      Read-only here. Tick things off in Pantry &mdash; it&rsquo;s the same list on the same key.
-    </p>
   </div>`),
 
   edit: app(header(true) + `<div class="card editor">
