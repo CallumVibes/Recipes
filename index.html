@@ -95,6 +95,9 @@
   .rcard .meta { font-size:.8rem; color:var(--faint); margin-top:.15rem; }
   .empty { text-align:center; color:var(--soft); padding:3rem 1rem; }
 
+  .install { display:flex; align-items:center; gap:.7rem; margin-bottom:.7rem;
+             border-color:var(--ink); }
+  .install strong { font-size:.95rem; }
   .fab { position:fixed; right:max(1rem,calc(50vw - 31rem)); bottom:1.2rem; z-index:20;
     border-radius:2rem; padding:.9rem 1.4rem; box-shadow:0 .3rem 1rem #0002; }
 
@@ -259,7 +262,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.6';</script>
+<script>window.__BUILD = '2026-11-30.7';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -354,6 +357,7 @@ import {
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
+import { installAdvice, manualSteps } from './install.js';
 
 window.__booted = true;
 clearTimeout(window.__bootTimer);
@@ -826,6 +830,7 @@ const store = (() => {
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
+    joined: false, canPrompt: false, installDismissed: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
@@ -1038,17 +1043,40 @@ async function adopt(skHex) {
   }
 }
 
+/* The link this session was opened with, key and all. boot() takes it out of
+ * the address bar straight away so it never reaches history or browser sync,
+ * but someone stuck in an in-app browser needs it back to paste into a real
+ * one, so it is kept in memory for as long as the page is open. */
+let joinLink = '';
+let installPrompt = null;
+
+const shareLink = () => `${location.origin}${location.pathname}#k=${identity.nsec}`;
+
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();                       // we ask at a moment that makes sense
+  installPrompt = e;
+  store.set({ canPrompt: true });
+});
+window.addEventListener('appinstalled', () => {
+  installPrompt = null;
+  store.set({ canPrompt: false, installDismissed: true });
+  pushLog('installed to the home screen');
+});
+
 async function boot() {
   store.set({
     proxyUrl: (await getMeta('proxyUrl')) || '',
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
+    installDismissed: (await getMeta('installDismissed')) === '1',
   });
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
   if (linkKey) {
     try {
       const id = parseNsec(linkKey);
       await setMeta('sk', bytesToHex(id.sk));
+      joinLink = location.href;
       history.replaceState(null, '', location.pathname);
+      store.set({ joined: true });
       await adopt(bytesToHex(id.sk));
       pushLog('opened from a shared link');
       return;
@@ -1182,6 +1210,30 @@ const actions = {
   clearRecipeImage: (id) => {
     sync.mutate(id, (r, c) => (r ? setFields(r, c, { image: '' }) : r));
     showToast('Picture removed');
+  },
+  install: async () => {
+    if (!installPrompt) return;
+    const p = installPrompt;
+    installPrompt = null;
+    store.set({ canPrompt: false });
+    try {
+      p.prompt();
+      const { outcome } = await p.userChoice;
+      pushLog(`install prompt: ${outcome}`);
+      if (outcome !== 'accepted') store.set({ installDismissed: true });
+    } catch (e) { pushLog(`install prompt failed: ${e}`); }
+  },
+  copyJoinLink: async () => {
+    /* The link that opened this session, not a freshly built one: if they
+     * are in a webview the key is only in this container's storage, and the
+     * point is to carry it out to a browser that can install. */
+    const link = joinLink || shareLink();
+    try { await navigator.clipboard.writeText(link); showToast('Link copied \u2014 paste it into your browser'); }
+    catch { store.set({ setupError: link }); }
+  },
+  dismissInstall: async () => {
+    await setMeta('installDismissed', '1');
+    store.set({ installDismissed: true });
   },
   toggleFavourite: (id) => {
     const cur = sync.box[id];
@@ -1333,8 +1385,7 @@ const actions = {
   },
   refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
   copyLink: async () => {
-    const url = `${location.origin}${location.pathname}#k=${identity.nsec}`;
-    try { await navigator.clipboard.writeText(url); pushLog('share link copied'); }
+    try { await navigator.clipboard.writeText(shareLink()); pushLog('share link copied'); }
     catch { pushLog('clipboard refused — the link is shown in diagnostics'); }
   },
 };
@@ -1375,6 +1426,34 @@ function TimerPills({ timers }) {
       onClick=${() => actions.stopTimer(t.id)}>
       ${t.ringing ? `${t.label} \u2715` : formatClock(t.left)}
     </span>`);
+}
+
+/* Shown after someone joins from a link, and to anyone in a browser that
+ * cannot install. The second case is the one that matters: a link opened
+ * inside WhatsApp adopts the key into a webview the real browser cannot see,
+ * so without this they install from the home screen later, land on the setup
+ * screen, and conclude the link did not work. */
+function InstallBanner({ joined, canPrompt, dismissed }) {
+  const advice = installAdvice({
+    standalone: window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
+    canPrompt, joined, dismissed, ua: navigator.userAgent,
+  });
+  if (advice === 'none') return null;
+  return html`
+    <div class="card install">
+      <div class="grow">
+        <strong>${joined ? 'You\u2019re in \u2014 add it to your home screen' : 'Add Recipes to your home screen'}</strong>
+        <p class="hint" style="margin:.2rem 0 0">
+          ${advice === 'prompt'
+            ? 'It works offline once installed, and stays signed in to this box.'
+            : `${manualSteps(navigator.userAgent)}. Copy the link first \u2014 it carries the key.`}
+        </p>
+      </div>
+      ${advice === 'prompt'
+        ? html`<button class="primary" onClick=${actions.install}>Install</button>`
+        : html`<button class="primary" onClick=${actions.copyJoinLink}>Copy link</button>`}
+      <button class="ghost" aria-label="Dismiss" onClick=${actions.dismissInstall}>\u2715</button>
+    </div>`;
 }
 
 function Header({ status, screen, timers, updateReady }) {
@@ -1425,7 +1504,7 @@ const SEARCH_FROM = 8;
  * real box that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status }) {
+function List({ recipes, status, joined, canPrompt, dismissed }) {
   const [q, setQ] = useState('');
 
   useEffect(() => {
@@ -1449,6 +1528,7 @@ function List({ recipes, status }) {
   return html`
     <div>
       ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
+      <${InstallBanner} joined=${joined} canPrompt=${canPrompt} dismissed=${dismissed} />
       ${searchable ? html`
         <div class="searchbar">
           <input type="search" value=${q} placeholder="Search recipes" aria-label="Search recipes"
@@ -1911,7 +1991,8 @@ function App() {
       updateReady=${s.updateReady} />
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status}
+      joined=${s.joined} canPrompt=${s.canPrompt} dismissed=${s.installDismissed} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}

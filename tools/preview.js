@@ -52,7 +52,11 @@ const card = (title, sub, fav, nopic) => `<div class="card rcard pic">
   <button class="star ${fav ? 'on' : ''}">${fav ? '&#9733;' : '&#9734;'}</button></div>`;
 
 const SCREENS = {
-  list: app(header(false) + `<div class="searchbar">
+  list: app(header(false) + `<div class="card install">
+    <div class="grow"><strong>You&rsquo;re in &mdash; add it to your home screen</strong>
+      <p class="hint" style="margin:.2rem 0 0">It works offline once installed, and stays signed in to this box.</p></div>
+    <button class="primary">Install</button><button class="ghost">&#10005;</button>
+  </div><div class="searchbar">
     <input type="search" placeholder="Search recipes" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div><div class="auto-cols">
