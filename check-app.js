@@ -288,10 +288,20 @@ section('the header lays out the way it reads');
   /* Comments stripped: the note above names the properties this forbids
    * leaving off, and a rule that reads prose fires on its own documentation. */
   const code = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const sp = /\.hspacer \{[^}]*\}/.exec(code);
+  ok('something in the header row grows', !!sp && /flex:\s*1/.test(sp[0]));
   const btn = /\.h1btn \{[^}]*\}/.exec(code);
-  ok('the title control grows to fill the header row', !!btn && /flex:\s*1/.test(btn[0]));
-  ok('and may shrink below its text, so a long box name truncates',
+  ok('the title may shrink below its text, so a long box name truncates',
     !!btn && /min-width:\s*0/.test(btn[0]));
+
+  /* The grow has to sit between the title group and the status, or the status
+   * stops being pinned to the far end. Pin the order, not which element
+   * carries it — it has already moved once. */
+  const row = /<header>[\s\S]*?<\/header>/.exec(code);
+  ok('the header markup is findable', !!row);
+  ok('the grow comes after the title and before the status',
+    !!row && row[0].indexOf('h1btn') < row[0].indexOf('hspacer')
+      && row[0].indexOf('hspacer') < row[0].indexOf('statusbtn'));
 
   /* A dot coloured green beside the word "synced" beside a button reading
    * "Sync" said one thing three times, and the button opened diagnostics

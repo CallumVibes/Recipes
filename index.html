@@ -50,6 +50,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
   .statusbtn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
@@ -149,7 +150,7 @@
      only thing on screen. (It said var(--bg) once, which is not a variable
      this app has — so it resolved to nothing and the gate floated over the
      list instead of covering it.) */
-  .h1btn { flex:1; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
+  .h1btn { flex:0 1 auto; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
            padding:0; cursor:pointer; color:inherit; font:inherit; }
   .h1btn .caret { color:var(--faint); font-size:.8em; }
   .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
@@ -373,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-11-30.35';</script>
+<script>window.__BUILD = '2026-11-30.36';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2125,7 +2126,7 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
     </div>`;
 }
 
-function Header({ status, screen, timers, updateReady, boxName, boxCount }) {
+function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -2137,6 +2138,14 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount }) {
         <h1>${boxName || 'Recipes'}</h1>
         <span class="caret" aria-hidden="true">\u25be</span>
       </button>
+      ${/* Only on the list screen: the recipe view has its own beside "All to
+           list", and two of them on one screen is one too many. */''}
+      ${screen === 'list' ? html`<${PantryLink} pantryUrl=${pantryUrl} />` : null}
+      ${/* Whatever grows here is what keeps the status at the far end. It used
+           to be the title, until the title became a button and the grow went
+           on the text inside it, where it does nothing. A spacer of its own
+           cannot be moved onto the wrong element by accident. */''}
+      <div class="hspacer"></div>
       <button class="statusbtn" onClick=${actions.showDiag}
         aria-label=${`Sync status: ${label}. Open sync details`}>
         <span class="dot ${cls}" aria-hidden="true"></span>
@@ -2817,7 +2826,8 @@ function App() {
   }
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
-      updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length} />
+      updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
+      pantryUrl=${s.pantryUrl} />
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}

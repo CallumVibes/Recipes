@@ -39,6 +39,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
   .statusbtn:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
@@ -138,7 +139,7 @@
      only thing on screen. (It said var(--bg) once, which is not a variable
      this app has — so it resolved to nothing and the gate floated over the
      list instead of covering it.) */
-  .h1btn { flex:1; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
+  .h1btn { flex:0 1 auto; min-width:0; display:flex; align-items:center; gap:.3rem; background:none; border:0;
            padding:0; cursor:pointer; color:inherit; font:inherit; }
   .h1btn .caret { color:var(--faint); font-size:.8em; }
   .h1btn:focus-visible { outline:2px solid var(--ink); outline-offset:3px; border-radius:.4rem; }
@@ -351,7 +352,7 @@
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
-<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><button class="statusbtn"><span class="dot on"></span></button></header><div class="searchbar">
+<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a><div class="hspacer"></div><button class="statusbtn"><span class="dot on"></span></button></header><div class="searchbar">
     <input type="search" placeholder="Search by name, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div>
