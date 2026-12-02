@@ -402,7 +402,21 @@ const UNITS = [
   'clove', 'cloves', 'tin', 'tins', 'can', 'cans', 'pack', 'packs', 'packet', 'packets',
   'handful', 'handfuls', 'pinch', 'pinches', 'slice', 'slices', 'sprig', 'sprigs',
   'bunch', 'bunches', 'stick', 'sticks', 'sheet', 'sheets', 'jar', 'jars',
+  // Length, for the way ginger and chilli are written on a UK recipe:
+  // "2cm ginger" used to leave "cm ginger" as the shopping-list name.
+  'cm', 'mm', 'inch', 'inches',
 ];
+/* Amounts written as words rather than numbers. Without these, a line with no
+ * digit in it has no amount to strip, so the whole line became the item name
+ * and the shopping list read "Healthy pinch each of salt and pepper". */
+const WORD_AMOUNTS = [
+  'pinch', 'pinches', 'handful', 'handfuls', 'splash', 'splashes', 'dash', 'dashes',
+  'drizzle', 'drizzles', 'knob', 'knobs', 'squeeze', 'squeezes', 'glug', 'glugs',
+  'sprinkle', 'sprinkles', 'grating', 'gratings', 'drop', 'drops',
+];
+/* Only ever read as part of an amount phrase, never on their own, so an
+ * ingredient that happens to start "large " keeps it. */
+const AMOUNT_ADJECTIVES = 'good|healthy|generous|decent|large|small|big|little|heaped|heaping|scant';
 const UNIT_SET = new Set(UNITS);
 
 export function parseIngredientLine(line) {
@@ -417,7 +431,13 @@ export function parseIngredientLine(line) {
   const SEP = String.raw`(?:\s*[-–—]\s*|\s+to\s+)`;
   const m = s.match(new RegExp(
     `^(${NUM}${SEP}${NUM}|\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?)\\s*(.*)$`));
-  if (!m) return { q: '', u: '', n: s };
+  /* No digit on the line at all. It may still carry an amount in words —
+   * "Pinch of saffron", "Handful of coriander" — and without this the whole
+   * line, amount and all, became the shopping-list item. */
+  if (!m) {
+    const worded = stripAmountPhrase(s);
+    return worded ? { q: '', u: worded.u, n: cleanName(worded.n) } : { q: '', u: '', n: s };
+  }
   const q = m[1].replace(new RegExp(SEP), '-').replace(/\s+/g, ' ');
   let rest = m[2];
   // "1 x 400g tin chopped tomatoes" — the x is a multiplication sign, not the
@@ -431,6 +451,10 @@ export function parseIngredientLine(line) {
     if (unit === 'fl') { const oz = tail.match(/^oz\.?\s*(.*)$/i); if (oz) { unit = 'fl oz'; tail = oz[1]; } }
     return { q, u: unit, n: cleanName(tail) };
   }
+  /* A number followed by a worded amount: "2 good pinches of salt". The unit
+   * lookup above only sees the first word, which here is the adjective. */
+  const worded = stripAmountPhrase(rest);
+  if (worded) return { q, u: worded.u, n: cleanName(worded.n) };
   return { q, u: '', n: cleanName(rest) };
 }
 
@@ -447,6 +471,31 @@ export function parseIngredientLine(line) {
  * numbers to use.
  *
  * Only a recognised unit is taken, so "/ 2 large onions" keeps its "large". */
+/* Takes a leading amount written in words off the front of an ingredient, and
+ * reports the unit it found so the amount is not simply lost: "pinch of salt"
+ * becomes salt, measured in pinches.
+ *
+ * Deliberately narrow. It fires only when the line opens with a word this
+ * file already knows to be a unit or a word amount, so "cream of tartar" and
+ * "cream of coconut" are untouched — "cream" is neither. "of" is optional,
+ * because "Pinch saffron" is written both ways, but something must follow it.
+ *
+ * Returns null when there is no amount phrase, so callers can tell "found
+ * nothing" from "found an amount with no unit".
+ */
+const AMOUNT_WORD_SET = new Set([...UNITS, ...WORD_AMOUNTS]);
+export function stripAmountPhrase(text) {
+  const s = String(text == null ? '' : text).trim();
+  const m = s.match(new RegExp(
+    `^(?:an?\\s+)?(?:(?:${AMOUNT_ADJECTIVES})\\s+)?([A-Za-z]+)\\.?\\s+(?:each\\s+)?(?:of\\s+)?(?=\\S)`, 'i'));
+  if (!m) return null;
+  const word = m[1].toLowerCase();
+  if (!AMOUNT_WORD_SET.has(word)) return null;
+  const rest = s.slice(m[0].length).trim();
+  if (!rest) return null;                       // the amount was all there was
+  return { u: word, n: rest };
+}
+
 export function cleanName(text) {
   // "1/4 tsp each salt and pepper" — "each" belongs to the amount, not the
   // name, and left in place the shopping list reads "Each salt and pepper".
@@ -465,7 +514,7 @@ export function dropAltMeasure(text) {
 
 /* "200g" rather than "200 g" for the mass and volume abbreviations, which is
  * how Pantry's own vocabulary and every shopping list is written. */
-const TIGHT_UNITS = new Set(['g', 'kg', 'mg', 'ml', 'l', 'cl', 'oz', 'lb']);
+const TIGHT_UNITS = new Set(['g', 'kg', 'mg', 'ml', 'l', 'cl', 'oz', 'lb', 'cm', 'mm']);
 export function quantityLabel(ing, factor = 1) {
   const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
   if (!ing.u) return q || '';

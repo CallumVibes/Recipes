@@ -187,6 +187,45 @@ section('vulgar fractions and ranges');
   ok('range survives in a formatted ingredient', formatIngredient(p('2-3 onions'), 2) === '4-6 onions');
 }
 
+section('amounts written in words, not numbers');
+{
+  const p = parseIngredientLine;
+  /* Seen on the real shopping list as the chips "Cm Ginger" and "Healthy
+   * pinch each". A line with no digit had no amount to take off, so the whole
+   * line became the item; and a length written the UK way left its unit
+   * behind, because cm was not in UNITS. */
+  ok('a length unit comes off the name', p('2cm ginger').n === 'ginger');
+  ok('and is kept as the unit', p('2cm ginger').u === 'cm');
+  ok('spaced the same way', p('2 cm ginger').n === 'ginger');
+  ok('and renders tight, as it is written', quantityLabel(p('2cm ginger')) === '2cm');
+  ok('inches too', p('1 inch piece root ginger').u === 'inch');
+
+  ok('a worded amount comes off', p('Pinch of saffron').n === 'saffron');
+  ok('and is kept as the unit', p('Pinch of saffron').u === 'pinch');
+  ok('with an article', p('a pinch of salt').n === 'salt');
+  ok('with an adjective', p('Healthy pinch of salt').n === 'salt');
+  ok('with "each", which belongs to the amount',
+    p('Healthy pinch each of salt and pepper').n === 'salt and pepper');
+  ok('handful', p('handful of coriander').n === 'coriander');
+  ok('splash', p('Splash of soy sauce').n === 'soy sauce');
+  ok('knob', p('Knob of vegan butter').n === 'vegan butter');
+  ok('without "of"', p('Pinch saffron').n === 'saffron');
+  ok('a number in front of a worded amount', p('2 good pinches of salt').n === 'salt');
+  ok('and the amount survives it', p('2 good pinches of salt').u === 'pinches');
+  ok('the label reads as an amount when there is no number',
+    quantityLabel(p('Pinch of saffron')) === 'pinch');
+
+  /* The rule fires only on a word this file already knows as a unit, so an
+   * ingredient whose name merely contains "of" is left alone. */
+  ok('cream of tartar is an ingredient, not an amount',
+    p('Cream of tartar').n === 'Cream of tartar');
+  ok('so is cream of coconut', p('Cream of coconut').n === 'Cream of coconut');
+  ok('an adjective alone is not an amount', p('3 large onions').n === 'large onions');
+  ok('an amount with nothing after it is left alone', p('Pinch').n === 'Pinch');
+  ok('an ordinary line is untouched', p('2 tbsp olive oil').n === 'olive oil');
+  ok('and so is a tin', p('1 x 400g tin chopped tomatoes').n === '400g tin chopped tomatoes');
+}
+
 section('quantity labels for the shopping list');
 {
   const p = parseIngredientLine;

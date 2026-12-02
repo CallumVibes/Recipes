@@ -319,6 +319,34 @@ section('the way through to Pantry itself');
     u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
 }
 
+section('an amount never becomes the item name');
+{
+  const t = ours.tidyName;
+  /* The box already holds recipes imported before the parser knew these, so
+   * the fix has to land on the way to the list as well as at import time:
+   * these are the stored names, not the original recipe lines. */
+  ok('a stranded unit comes off', t('cm ginger') === 'Ginger');
+  ok('a worded amount comes off', t('Healthy pinch each of salt and pepper') === 'Salt and pepper');
+  ok('pinch of', t('pinch of saffron') === 'Saffron');
+  ok('handful of', t('handful of coriander') === 'Coriander');
+
+  /* And nothing else moves. */
+  ok('an ordinary name is untouched', t('Corn flour') === 'Corn flour');
+  ok('cream of tartar survives', t('Cream of tartar') === 'Cream of tartar');
+  ok('so does olive oil', t('Olive oil') === 'Olive oil');
+  ok('and a large onion keeps its size', t('large onions') === 'Large onions');
+  ok('brackets still come off', t('Oat milk (unsweetened)') === 'Oat milk');
+  ok('trailing prep still comes off', t('Onions, finely chopped') === 'Onions');
+
+  /* The list has one entry, not one per wording. */
+  const C = 'cafe';
+  let s = ours.EMPTY_STATE;
+  s = ours.addIngredientToList(s, C, { name: 'pinch of salt', qty: '' }).state;
+  const again = ours.addIngredientToList(s, C, { name: 'Salt', qty: '' });
+  ok('a tidied name matches the item already on the list', again.outcome === 'already');
+  ok('and no duplicate was made', ours.visibleItems(again.state).length === 1);
+}
+
 section('adopting what Pantry has pruned');
 {
   /* The failure this guards, seen live as

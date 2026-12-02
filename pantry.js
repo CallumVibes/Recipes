@@ -1,3 +1,4 @@
+import { stripAmountPhrase } from './crdt.js';
 /* Writing to the Pantry shopping list.
  *
  * This is the one place the recipe app touches data another app owns and uses
@@ -193,6 +194,14 @@ const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |w
 
 export function tidyName(name) {
   let s = String(name == null ? '' : name);
+
+  /* An amount written in words, or a unit left stranded by an older import.
+   * Done here as well as at import time so recipes already in the box are
+   * fixed on the way to the list rather than only new ones: the box holds
+   * lines whose stored name is "cm ginger" or "Healthy pinch each of salt
+   * and pepper", and those are what reach the shopping list. */
+  const stripped = stripAmountPhrase(s);
+  if (stripped) s = stripped.n;
 
   /* "(we recommend Grade A)", "[optional]" — an aside to the cook. Looped,
    * because a doubled bracket leaves an empty pair behind on the first pass
