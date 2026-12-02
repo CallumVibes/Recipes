@@ -79,6 +79,27 @@ function pruneTombstones(s, ttl = TOMBSTONE_TTL_MS) { const cutoff = Date.now() 
   }
   const hist = Object.fromEntries(Object.entries(s.history || {}).sort((a, b) => b[1].t - a[1].t).slice(0, HISTORY_CAP));
   return { v: 1, items, history: hist }; }
+const PANTRY_MAX_PLAINTEXT_BYTES = 40960;   // Pantry's own cap; the relay cliff edge
+const stateBytes = (s) => new TextEncoder().encode(JSON.stringify(s)).length;
+/* Vendored from Pantry, like the rest of this file. A delete only sets a
+ * tombstone, so it keeps the item's full cost until the TTL expires; when the
+ * payload will not fit, Pantry drops tombstones oldest-first until it does,
+ * aiming below the cap rather than at it so the next item does not trip the
+ * limit again. */
+function fitToCap(s, cap = PANTRY_MAX_PLAINTEXT_BYTES) {
+  if (stateBytes(s) <= cap) return s;
+  const target = Math.floor(cap * 0.9);
+  const oldest = Object.entries(s.items)
+    .filter(([, i]) => i.deleted.v)
+    .sort((a, b) => a[1].deleted.t - b[1].deleted.t)
+    .map(([id]) => id);
+  const items = { ...s.items };
+  for (const id of oldest) {
+    delete items[id];
+    if (stateBytes({ ...s, items }) <= target) break;
+  }
+  return { ...s, items };   // may still be over: live items alone can exceed it
+}
 function recentNames(s, cap = 40) {
   return Object.values(s.history || {}).filter((e) => !e.hidden).sort((a, b) => b.t - a.t).slice(0, cap).map((e) => e.name); }
 // Forgetting a suggestion is a hidden-tombstone (LWW by t), so the "forget"
@@ -205,7 +226,8 @@ export function tidyName(name) {
 
 
 export {
-  EMPTY_STATE, TOMBSTONE_TTL_MS, TOMBSTONE_CAP, mergeList, mergeItem, mergeReg, addItem, setFields,
+  EMPTY_STATE, TOMBSTONE_TTL_MS, TOMBSTONE_CAP, PANTRY_MAX_PLAINTEXT_BYTES,
+  fitToCap, stateBytes, mergeList, mergeItem, mergeReg, addItem, setFields,
   visibleItems, pruneTombstones, canonical, statesEqual, observe, observeItem, now, newClientId,
 };
 

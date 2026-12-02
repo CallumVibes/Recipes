@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.40';</script>
+<script>window.__BUILD = '2026-12-02.41';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -642,6 +642,16 @@ function makeCipher(sk) {
  *   3. dirty is a Set of recipe ids, and a flush publishes one event each.
  *   4. the healing republish is per recipe: if our merge differs from what a
  *      peer sent, that one recipe is re-published, not the whole box.         */
+/* Drop what Pantry has pruned. Keeps every live item, so an unsent addition
+ * survives, and keeps any tombstone Pantry still carries. */
+function adoptPrunes(theirs, merged) {
+  const items = {};
+  for (const [id, i] of Object.entries(merged.items)) {
+    if (theirs.items[id] || !i.deleted.v) items[id] = i;
+  }
+  return { ...merged, items };
+}
+
 class RecipeSync {
   constructor(opts) {
     this.opts = opts;
@@ -843,7 +853,18 @@ class RecipeSync {
   _onPantry(state, createdAt) {
     this.stats.pantryEvents++;
     observePantry(state);                     // their clock may be ahead of ours
-    const next = this.pantry.dirty ? pantryMerge(state, this.pantry.state) : state;
+    /* Merging our cache resurrects every tombstone Pantry has pruned since we
+     * cached it: a merge cannot tell "pruned away" from "never seen", so the
+     * list only grows here and eventually cannot be published at all. That is
+     * what "too large (48470 B of 40960 B)" was, and it does not recover on
+     * its own, because nothing in this app drops a tombstone.
+     *
+     * Pruning here is not ours to do — that decision belongs to Pantry, which
+     * is why pruneTombstones is not imported. Honouring Pantry's decision is
+     * different: an item Pantry no longer carries stays gone unless it is one
+     * of ours that has not gone out yet, and an unsent addition or tick is
+     * always a live item, never a tombstone. */
+    const next = this.pantry.dirty ? adoptPrunes(state, pantryMerge(state, this.pantry.state)) : state;
     const changed = !pantryEqual(next, this.pantry.state);
     this.pantry.state = next;
     this.pantry.seen = true;

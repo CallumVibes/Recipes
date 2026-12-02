@@ -347,6 +347,17 @@ section('writes to the shopping list stay inside the guest rules');
   ok('and the raw register setter is not either, so every write is a named one',
     !!imp && !/\bsetFields\b/.test(imp[1]));
 
+  /* A merge cannot tell a pruned item from an unseen one, so merging our
+   * cache into a freshly pruned list resurrects every tombstone Pantry has
+   * dropped. Nothing here drops one, so the list grows until it cannot be
+   * published at all. Declining to undo Pantry's prune is not the same as
+   * pruning, which stays Pantry's call. */
+  ok('a dirty merge does not resurrect what Pantry pruned',
+    /adoptPrunes\(state, pantryMerge\(state, this\.pantry\.state\)\)/.test(code2),
+    'the dirty branch of _onPantry merges the cache back in raw');
+  ok('and it keeps live items, so an unsent addition survives',
+    /theirs\.items\[id\] \|\| !i\.deleted\.v/.test(code2));
+
   /* Both writes must refuse to publish before the list has been read once:
    * Pantry sends the whole list in one event, so writing from an empty cache
    * would leave the relay holding a list with everything else missing. */

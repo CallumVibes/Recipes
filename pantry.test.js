@@ -319,6 +319,71 @@ section('the way through to Pantry itself');
     u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
 }
 
+section('adopting what Pantry has pruned');
+{
+  /* The failure this guards, seen live as
+   *   shopping list publish failed: too large (48470 B of 40960 B)
+   *
+   * A merge cannot tell "Pantry pruned this" from "Pantry has never seen
+   * this", so merging our cache into a freshly pruned list brings every
+   * dropped tombstone back. Nothing in this app drops one, so the list only
+   * grows, and past the cap it can never be published again.
+   *
+   * adoptPrunes is a copy of the helper in index.html. Pruning is Pantry's
+   * call, not ours; this only declines to undo it. */
+  const adoptPrunes = (theirs, merged) => {
+    const items = {};
+    for (const [id, i] of Object.entries(merged.items)) {
+      if (theirs.items[id] || !i.deleted.v) items[id] = i;
+    }
+    return { ...merged, items };
+  };
+  const C = 'cafe';
+  const bytes = (st) => new TextEncoder().encode(JSON.stringify(st)).length;
+
+  // A list Pantry has pruned hard, and our stale cache from before it did.
+  let full = ours.EMPTY_STATE;
+  for (let i = 0; i < 90; i++) full = ours.addItem(full, C, { name: `Shop item ${i}` });
+  full = ours.addItem(full, C, { name: 'Oat milk' });
+  const liveId = Object.entries(full.items).find(([, i]) => i.name.v === 'Oat milk')[0];
+  for (const id of Object.keys(full.items)) {
+    if (id !== liveId) full = ours.setFields(full, C, id, { deleted: true });
+  }
+  const stale = full;
+  // What Pantry publishes now: tombstones dropped, the live item kept.
+  const pruned = { ...full, items: { [liveId]: full.items[liveId] } };
+
+  ok('the stale cache is over Pantry\u2019s cap', bytes(stale) > ours.PANTRY_MAX_PLAINTEXT_BYTES);
+  ok('what Pantry publishes is well under it', bytes(pruned) < ours.PANTRY_MAX_PLAINTEXT_BYTES);
+
+  const naive = ours.mergeList(pruned, stale);
+  ok('a plain merge resurrects the tombstones and stays unpublishable',
+    bytes(naive) > ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(naive)} B`);
+
+  // Our unsent addition, made against the stale cache.
+  const withOurs = ours.addIngredientToList(stale, C, { name: 'Smoked paprika' }).state;
+  const next = adoptPrunes(pruned, ours.mergeList(pruned, withOurs));
+  ok('adopting the prunes brings it back under the cap',
+    bytes(next) <= ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(next)} B`);
+  ok('our unsent addition survives',
+    ours.visibleItems(next).some((i) => i.name.v === 'Smoked paprika'));
+  ok('so does everything still on Pantry\u2019s list',
+    ours.visibleItems(next).some((i) => i.name.v === 'Oat milk'));
+  ok('no resurrected tombstone came with it',
+    Object.values(next.items).filter((i) => i.deleted.v).length === 0);
+
+  /* A tombstone Pantry still carries must stay: dropping it here would let a
+   * device that has not seen the delete put the item back. */
+  let keeps = ours.addItem(ours.EMPTY_STATE, C, { name: 'Bay leaves' });
+  const bid = Object.keys(keeps.items)[0];
+  keeps = ours.setFields(keeps, C, bid, { deleted: true });
+  const kept = adoptPrunes(keeps, ours.mergeList(keeps, keeps));
+  ok('a tombstone Pantry still has is not dropped', !!kept.items[bid]);
+
+  ok('a clean cache is untouched',
+    ours.canonical(adoptPrunes(pruned, pruned)) === ours.canonical(pruned));
+}
+
 section('ticking an item off from a recipe');
 {
   const C = 'cafe';
