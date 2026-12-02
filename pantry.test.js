@@ -322,6 +322,38 @@ section('the way through to Pantry itself');
     u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
 }
 
+section('Pantry\u2019s own settings survive a round trip through here');
+{
+  /* Pantry keeps household settings — the recipes address among them — in the
+   * same event as the shopping list. This app republishes that event whenever
+   * it adds an ingredient, so a merge here that rebuilt state without the
+   * settings map would wipe them for every device on the key. Found by
+   * tools/check-pantry-drift.mjs: our copies still had Pantry's old shape. */
+  const C = 'cafe';
+  const withSetting = { ...ours.EMPTY_STATE,
+    settings: { recipesUrl: { v: 'https://example.com/r/', t: 2000, c: 'bbbb' } } };
+  const read = (st) => (st.settings || {}).recipesUrl?.v;
+
+  ok('a merge keeps them', read(ours.mergeList(ours.EMPTY_STATE, withSetting)) === 'https://example.com/r/');
+  ok('from either side', read(ours.mergeList(withSetting, ours.EMPTY_STATE)) === 'https://example.com/r/');
+  ok('adding an ingredient keeps them',
+    read(ours.addIngredientToList(withSetting, C, { name: 'Oat milk' }).state) === 'https://example.com/r/');
+  ok('ticking one off keeps them', (() => {
+    const s2 = ours.addIngredientToList(withSetting, C, { name: 'Oat milk' }).state;
+    return read(ours.toggleTicked(s2, C, 'Oat milk').state) === 'https://example.com/r/';
+  })());
+  ok('a prune keeps them', read(ours.pruneTombstones(withSetting)) === 'https://example.com/r/');
+  ok('fitting to the cap keeps them', read(ours.fitToCap(withSetting)) === 'https://example.com/r/');
+  ok('and the newer write wins, as everywhere else', (() => {
+    const older = { ...ours.EMPTY_STATE,
+      settings: { recipesUrl: { v: 'https://old.example/', t: 1000, c: 'aaaa' } } };
+    return read(ours.mergeList(older, withSetting)) === 'https://example.com/r/'
+        && read(ours.mergeList(withSetting, older)) === 'https://example.com/r/';
+  })());
+  ok('state from before settings existed still merges',
+    read(ours.mergeList({ v: 1, items: {}, history: {} }, withSetting)) === 'https://example.com/r/');
+}
+
 section('the amount is the shopper\u2019s, not the cook\u2019s');
 {
   const q = (line, f = 1) => ours.shoppingQuantity(pantryLine(line), f);

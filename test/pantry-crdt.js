@@ -11,7 +11,7 @@
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 /* --- CRDT (validated: commutative / idempotent / associative merge) -------- */
-const EMPTY_STATE = { v: 1, items: {}, history: {} };
+const EMPTY_STATE = { v: 1, items: {}, history: {}, settings: {} };
 const HISTORY_CAP = 60; // keep the payload bounded — plenty for a household
 const TOMBSTONE_CAP = 40;  // and the tombstones, for the same reason
 const NOPRIO = { v: '', t: 0 }; // default for items from before priorities existed
@@ -32,18 +32,22 @@ function observeItem(i) { for (const k of ['name','qty','note','cat','checked','
 function mergeHistory(a = {}, b = {}) { const out = { ...a };
   for (const [k, v] of Object.entries(b)) { observe(v.t); if (!out[k] || v.t > out[k].t) out[k] = v; }
   return out; }
+function mergeSettings(a = {}, b = {}) { const out = { ...a };
+  for (const [k, v] of Object.entries(b)) { observe(v.t); if (!out[k] || v.t > out[k].t) out[k] = v; }
+  return out; }
 function mergeList(a, b) { const items = { ...a.items };
   for (const [id, bi] of Object.entries(b.items)) { observeItem(bi); items[id] = items[id] ? mergeItem(items[id], bi) : bi; }
-  return { v: 1, items, history: mergeHistory(a.history, b.history) }; }
+  return { v: 1, items, history: mergeHistory(a.history, b.history),
+    settings: mergeSettings(a.settings, b.settings) }; }
 function addItem(s, c, f) { const id = newItemId(); const name = (f.name || '').trim();
   const item = { id, born: now(), name: reg(name, c), qty: reg(f.qty || '', c),
     note: reg(f.note || '', c), cat: reg(f.cat || '', c), checked: reg(false, c), deleted: reg(false, c), prio: reg('', c) };
   const history = { ...(s.history || {}) };
   if (name) history[name.toLowerCase()] = { name, t: now() }; // remember for quick re-add
-  return { v: 1, items: { ...s.items, [id]: item }, history }; }
+  return { v: 1, items: { ...s.items, [id]: item }, history, settings: s.settings || {} }; }
 function setFields(s, c, id, patch) { const cur = s.items[id]; if (!cur) return s;
   const next = { ...cur }; for (const [k, v] of Object.entries(patch)) next[k] = reg(v, c);
-  return { v: 1, items: { ...s.items, [id]: next }, history: s.history || {} }; }
+  return { v: 1, items: { ...s.items, [id]: next }, history: s.history || {}, settings: s.settings || {} }; }
 const setChecked = (s, c, id, v) => setFields(s, c, id, { checked: v });
 const setQty = (s, c, id, v) => setFields(s, c, id, { qty: v });
 const setName = (s, c, id, v) => setFields(s, c, id, { name: v.trim() });
@@ -69,7 +73,7 @@ function pruneTombstones(s, ttl = TOMBSTONE_TTL_MS) { const cutoff = Date.now() 
     for (const [id] of tombs.slice(TOMBSTONE_CAP)) delete items[id];
   }
   const hist = Object.fromEntries(Object.entries(s.history || {}).sort((a, b) => b[1].t - a[1].t).slice(0, HISTORY_CAP));
-  return { v: 1, items, history: hist }; }
+  return { v: 1, items, history: hist, settings: s.settings || {} }; }
 const PANTRY_MAX_PLAINTEXT_BYTES = 40960;   // Pantry's own cap; the relay cliff edge
 const stateBytes = (s) => new TextEncoder().encode(JSON.stringify(s)).length;
 /* Vendored from Pantry, like the rest of this file. A delete only sets a
@@ -96,16 +100,18 @@ function recentNames(s, cap = 40) {
 // Forgetting a suggestion is a hidden-tombstone (LWW by t), so the "forget"
 // wins over other devices' copies instead of being resurrected on merge.
 function forgetName(s, name) { const key = name.toLowerCase(); const cur = (s.history || {})[key];
-  return { v: 1, items: s.items, history: { ...(s.history || {}), [key]: { name: cur ? cur.name : name, t: now(), hidden: true } } }; }
+  return { v: 1, items: s.items, settings: s.settings || {},
+    history: { ...(s.history || {}), [key]: { name: cur ? cur.name : name, t: now(), hidden: true } } }; }
 function rememberName(s, name) { const key = name.toLowerCase();
-  return { v: 1, items: s.items, history: { ...(s.history || {}), [key]: { name, t: now() } } }; }
+  return { v: 1, items: s.items, settings: s.settings || {},
+    history: { ...(s.history || {}), [key]: { name, t: now() } } }; }
 function canonical(x) { if (x === null || typeof x !== 'object') return JSON.stringify(x);
   if (Array.isArray(x)) return `[${x.map(canonical).join(',')}]`;
   return `{${Object.keys(x).sort().map((k) => `${JSON.stringify(k)}:${canonical(x[k])}`).join(',')}}`; }
 const statesEqual = (a, b) => canonical(a) === canonical(b);
 
 export {
-  EMPTY_STATE, HISTORY_CAP, NOPRIO, TOMBSTONE_TTL_MS, TOMBSTONE_CAP,
+  EMPTY_STATE, HISTORY_CAP, NOPRIO, TOMBSTONE_TTL_MS, TOMBSTONE_CAP, mergeSettings,
   PANTRY_MAX_PLAINTEXT_BYTES, fitToCap, stateBytes,
   reg, mergeReg, mergeItem, observeItem, mergeHistory, mergeList,
   addItem, setFields, setChecked, setQty, setName, removeItem,
