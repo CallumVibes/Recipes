@@ -379,7 +379,14 @@ section('writes to the shopping list stay inside the guest rules');
   const link = /function PantryLink\([\s\S]*?\n\}/.exec(code2);
   ok('there is a link to Pantry', !!link);
   ok('its href is validated rather than used raw',
-    !!link && /pantryAppUrl\(pantryUrl\)/.test(link[0]));
+    !!link && /pantryAppUrl\(pantryUrl(, nsec)?\)/.test(link[0]));
+  /* Without the key Pantry opens whichever household that device last used,
+   * so a tap from this box can land on another box's shopping list. */
+  ok('it carries the household key, so Pantry opens this box\u2019s list',
+    !!link && /pantryAppUrl\(pantryUrl, nsec\)/.test(link[0]));
+  ok('both places that show the link pass the key',
+    (code2.match(/<\$\{PantryLink\}/g) || []).length
+      === (code2.match(/<\$\{PantryLink\} pantryUrl=\$\{[A-Za-z]+\} nsec=\$\{nsec\}/g) || []).length);
   ok('it opens away from the app, so it cannot replace the PWA window',
     !!link && /target="_blank"/.test(link[0]));
   ok('and hands the opened page no window.opener',

@@ -13,6 +13,7 @@ const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 /* --- CRDT (validated: commutative / idempotent / associative merge) -------- */
 const EMPTY_STATE = { v: 1, items: {}, history: {} };
 const HISTORY_CAP = 60; // keep the payload bounded — plenty for a household
+const TOMBSTONE_CAP = 40;  // and the tombstones, for the same reason
 const NOPRIO = { v: '', t: 0 }; // default for items from before priorities existed
 function randomHex(n) { const b = new Uint8Array(n); crypto.getRandomValues(b);
   return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join(''); }
@@ -59,6 +60,14 @@ function visibleItems(s) { return Object.values(s.items).filter((i) => !i.delete
   const cat = a.cat.v.localeCompare(b.cat.v); if (cat) return cat; return a.born - b.born; }); }
 function pruneTombstones(s, ttl = TOMBSTONE_TTL_MS) { const cutoff = Date.now() - ttl; const items = {};
   for (const [id, i] of Object.entries(s.items)) { if (i.deleted.v && i.deleted.t < cutoff) continue; items[id] = i; }
+  // Age alone does not bound the payload: an active household makes a
+  // tombstone per shop, so a month of use fills the budget however short the
+  // visible list is. Pantry caps the count as well; kept in step here.
+  const tombs = Object.entries(items).filter(([, i]) => i.deleted.v);
+  if (tombs.length > TOMBSTONE_CAP) {
+    tombs.sort((a, b) => b[1].deleted.t - a[1].deleted.t);
+    for (const [id] of tombs.slice(TOMBSTONE_CAP)) delete items[id];
+  }
   const hist = Object.fromEntries(Object.entries(s.history || {}).sort((a, b) => b[1].t - a[1].t).slice(0, HISTORY_CAP));
   return { v: 1, items, history: hist }; }
 function recentNames(s, cap = 40) {
@@ -75,7 +84,7 @@ function canonical(x) { if (x === null || typeof x !== 'object') return JSON.str
 const statesEqual = (a, b) => canonical(a) === canonical(b);
 
 export {
-  EMPTY_STATE, HISTORY_CAP, NOPRIO, TOMBSTONE_TTL_MS,
+  EMPTY_STATE, HISTORY_CAP, NOPRIO, TOMBSTONE_TTL_MS, TOMBSTONE_CAP,
   reg, mergeReg, mergeItem, observeItem, mergeHistory, mergeList,
   addItem, setFields, setChecked, setQty, setName, removeItem,
   visibleItems, pruneTombstones, recentNames, canonical, statesEqual,

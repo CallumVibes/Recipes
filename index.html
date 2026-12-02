@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.39';</script>
+<script>window.__BUILD = '2026-12-02.40';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -526,7 +526,7 @@ const html = htm.bind(h);
 const BUILD = window.__BUILD;   // set in the head, so the service worker URL carries it too
 const KIND = 30078;
 const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://relay.ditto.pub/'];
-/* Pantry uses 48000, which was fine while a recipe was three kilobytes of
+/* Pantry used 48000, which was fine while a recipe was three kilobytes of
  * text. Pictures made a big event possible for the first time, and the cap
  * is measured on the wrong thing: NIP-44 pads to a power of two and then
  * base64s, so 48000 bytes of plaintext leaves the device as a ~64.5 KB
@@ -549,7 +549,8 @@ const MAX_WIRE_BYTES = 56000;             // headroom under the common 65536
  *
  * So this is a cliff edge, not a guideline, and the number is the edge itself.
  * Pantry publishing a 48000-byte list would be accepted locally and dropped by
- * the relay, which is its bug to fix, not one to copy. */
+ * the relay. That was its bug, not one to copy; it has since moved its own cap
+ * to this same 40960, so the two apps now agree on the edge. */
 const MAX_PANTRY_PLAINTEXT_BYTES = 40960;
 const PANTRY_NS = 'kitchenostr/v1';       // Pantry's d-tag namespace — kept, so one key serves both apps
 const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff later
@@ -2142,7 +2143,7 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
     </div>`;
 }
 
-function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl }) {
+function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl, nsec }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -2156,7 +2157,7 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       </button>
       ${/* Only on the list screen: the recipe view has its own beside "All to
            list", and two of them on one screen is one too many. */''}
-      ${screen === 'list' ? html`<${PantryLink} pantryUrl=${pantryUrl} />` : null}
+      ${screen === 'list' ? html`<${PantryLink} pantryUrl=${pantryUrl} nsec=${nsec} />` : null}
       ${/* Whatever grows here is what keeps the status at the far end. It used
            to be the title, until the title became a button and the grow went
            on the text inside it, where it does nothing. A spacer of its own
@@ -2285,8 +2286,8 @@ function List({ recipes, status }) {
  *
  * rel="noopener" because the opened page gets window.opener otherwise, and
  * the href is a value another device wrote. */
-function PantryLink({ pantryUrl }) {
-  const href = pantryAppUrl(pantryUrl);
+function PantryLink({ pantryUrl, nsec }) {
+  const href = pantryAppUrl(pantryUrl, nsec);
   return html`
     <a class="pantrylink" href=${href}
       target="_blank" rel="noopener noreferrer">
@@ -2295,7 +2296,7 @@ function PantryLink({ pantryUrl }) {
     </a>`;
 }
 
-function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl }) {
+function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl, nsec }) {
   const hasPic = !!imageOf(recipe);
   const pickImage = (e) => {
     const f = e.target.files?.[0];
@@ -2365,7 +2366,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
         <div class="row" style="margin-bottom:.3rem">
           <strong class="grow" style="font-size:.95rem">Ingredients</strong>
           <button onClick=${() => actions.addAllToList(recipe, scale)}>All to list</button>
-          <${PantryLink} pantryUrl=${shoppingPantryUrl} />
+          <${PantryLink} pantryUrl=${shoppingPantryUrl} nsec=${nsec} />
         </div>
         <div class="inglist">
           ${/* The mark and the button are the same decision: listStatus runs the
@@ -2846,7 +2847,7 @@ function App() {
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
       updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
-      pantryUrl=${s.pantryUrl} />
+      pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} />
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
@@ -2856,7 +2857,7 @@ function App() {
       : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
-        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl}
+        scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} pantryUrl=${s.pantryUrl} importBusy=${s.importBusy}

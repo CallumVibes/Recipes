@@ -22,6 +22,7 @@ section('vendored copy matches Pantry');
 {
   ok('same empty state', eq(ours.EMPTY_STATE, pantry.EMPTY_STATE));
   ok('same tombstone TTL', ours.TOMBSTONE_TTL_MS === pantry.TOMBSTONE_TTL_MS);
+  ok('same tombstone cap', ours.TOMBSTONE_CAP === pantry.TOMBSTONE_CAP);
 
   const a = { v: 'x', t: 5, c: 'aaaa' }, b = { v: 'y', t: 5, c: 'bbbb' };
   ok('mergeReg agrees on ties', eq(ours.mergeReg(a, b), pantry.mergeReg(a, b)));
@@ -289,6 +290,33 @@ section('the way through to Pantry itself');
   ok('and anything that is not a url at all', u('pantrylist.net') === ours.PANTRY_URL);
   ok('a mixed-case scheme does not slip past',
     u('JaVaScRiPt:alert(1)') === ours.PANTRY_URL);
+
+  /* Pantry is keyed by the same nsec as this app, but the link carried
+   * nothing, so Pantry opened whichever household that device last used — a
+   * tap from the test box landed on the home shopping list. Pantry's boot
+   * reads #k= from the fragment, exactly as its own share link does. */
+  const NSEC = 'nsec1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const OTHER = 'nsec1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+  /* Pantry's own reader, so the two apps cannot drift apart silently. */
+  const pantryReadsKey = (t) => (String(t).match(/[#&?]k=([a-z0-9]+)/i) || [])[1] || null;
+
+  ok('the key rides in the fragment', u('', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
+  ok('Pantry can read it back', pantryReadsKey(u('', NSEC)) === NSEC);
+  ok('two boxes give two different links', u('', NSEC) !== u('', OTHER));
+  ok('no key means the link is unchanged', u('') === ours.PANTRY_URL
+    && u('https://pantry.example/') === 'https://pantry.example/');
+  ok('a configured address keeps its host and path',
+    u('https://pantry.example/app/', NSEC) === `https://pantry.example/app/#k=${NSEC}`);
+  ok('the key never reaches the host',
+    new URL(u('', NSEC)).search === '' && !new URL(u('', NSEC)).pathname.includes(NSEC));
+  ok('another fragment param survives',
+    new URLSearchParams(new URL(u('https://pantry.example/#tab=all', NSEC)).hash.slice(1)).get('tab') === 'all');
+  ok('switching box replaces the key rather than appending',
+    (u(u('', NSEC), OTHER).match(/k=/g) || []).length === 1
+      && pantryReadsKey(u(u('', NSEC), OTHER)) === OTHER);
+  /* The key must not be a way to smuggle a refused scheme into an href. */
+  ok('a refused scheme is still refused when a key is supplied',
+    u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
 }
 
 section('ticking an item off from a recipe');
