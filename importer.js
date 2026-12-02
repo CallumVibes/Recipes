@@ -51,13 +51,41 @@ export function clean(s) {
  * Nested brackets carry no meaning in a recipe, so the inner pair goes.
  * Empty pairs go too — they are what is left when a note was blank. */
 export function collapseBrackets(s) {
-  let out = String(s == null ? '' : s);
+  /* Structural rather than textual. The regex version turned "((" into "("
+   * and "))" into ")" wherever it found them, which is right for a doubled
+   * pair and wrong for everything else: "((roughly) chopped)" came out as
+   * "(roughly) chopped)", with a stray closer the whole point of this
+   * function was to avoid. It cannot be fixed by a better pattern, because
+   * whether "((" is one doubled bracket or two real ones depends on what
+   * closes later.
+   *
+   * So: walk it. Keep the outermost pair, drop every bracket inside it and
+   * keep their text, drop a closer that opens nothing, and close an opener
+   * that nothing closes. Flattening a genuine nest is a loss in principle;
+   * in an ingredient line it reads better than the nest did.
+   */
+  const text = String(s == null ? '' : s);
+  const CLOSE = { '(': ')', '[': ']' };
+  let out = '';
+  const stack = [];
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') {
+      if (stack.length === 0) out += ch;      // the pair we keep
+      stack.push(ch);                          // anything deeper is dropped
+    } else if (ch === ')' || ch === ']') {
+      if (stack.length === 0) continue;        // closes nothing
+      const open = stack.pop();
+      if (stack.length === 0) out += CLOSE[open];
+    } else {
+      out += ch;
+    }
+  }
+  while (stack.length) { const open = stack.pop(); if (stack.length === 0) out += CLOSE[open]; }
+
   let before;
   do {
     before = out;
     out = out
-      .replace(/\(\s*\(/g, '(').replace(/\)\s*\)/g, ')')
-      .replace(/\[\s*\[/g, '[').replace(/\]\s*\]/g, ']')
       .replace(/\(\s*\)/g, '').replace(/\[\s*\]/g, '')
       /* "vegan bacon (, chopped)". The recipe plugin wraps the author's note
          field in brackets, and the author typed the comma that would have

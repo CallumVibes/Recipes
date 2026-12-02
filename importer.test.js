@@ -319,9 +319,48 @@ section('brackets inside brackets');
   is('', '');
   ok('null does not throw', collapseBrackets(null) === '' && collapseBrackets(undefined) === '');
 
-  // Unbalanced input must not hang the loop or eat the line.
-  is('stock ((', 'stock (');
-  is('stock ))', 'stock )');
+  // Unbalanced input must not hang the loop or eat the line. A leftover
+  // bracket is now dropped rather than halved: the textual version turned
+  // "((" into "(" and left it on the line, which is not an improvement on
+  // the input. A closer that opens nothing goes the same way.
+  is('stock ((', 'stock');
+  is('stock ))', 'stock');
+  is('stock (chopped', 'stock (chopped)');
+
+  /* The reason this became structural. A textual collapse cannot tell a
+   * doubled bracket from two real ones — that depends on what closes later —
+   * so "((roughly) chopped)" came out with a stray closer on the end. */
+  is('((roughly) chopped) bacon', '(roughly chopped) bacon');
+  is('bacon ((smoked) if you can get it)', 'bacon (smoked if you can get it)');
+
+  /* The invariant the textual version broke, over random bracket soup:
+   * whatever goes in, what comes out is balanced, never nested, and has lost
+   * none of its non-bracket characters. Seeded so a failure is reproducible. */
+  let seed = 20261202;
+  const rnd = (n) => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n);
+  let unbalanced = 0, nested = 0, lost = 0;
+  const ALPHA = '()[]abc ,';
+  for (let i = 0; i < 4000; i++) {
+    let input = '';
+    for (let j = rnd(12); j > 0; j--) input += ALPHA[rnd(ALPHA.length)];
+    const got = collapseBrackets(input);
+    let depth = 0, bad = false;
+    for (const ch of got) {
+      if (ch === '(' || ch === '[') { depth++; if (depth > 1) nested++; }
+      else if (ch === ')' || ch === ']') { depth--; if (depth < 0) { bad = true; break; } }
+    }
+    if (bad || depth !== 0) { unbalanced++; continue; }
+    const strip = (t) => t.replace(/[()[\]\s,]/g, '');
+    if (strip(got) !== strip(input)) lost++;
+  }
+  ok('random bracket soup always comes out balanced', unbalanced === 0, String(unbalanced));
+  ok('and never nested', nested === 0, String(nested));
+  ok('and keeps every character that was not a bracket', lost === 0, String(lost));
+
+  // A genuine nest is flattened rather than kept. In an ingredient line that
+  // reads better than the nest did, and the text is never lost.
+  is('a (b (c) d) e', 'a (b c d) e');
+  is('mix [a (b)] c', 'mix [a b] c');
 
   ok('clean() applies it, so every import route benefits',
     clean('garlic ((crushed))') === 'garlic (crushed)');
