@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.43';</script>
+<script>window.__BUILD = '2026-12-02.44';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -513,7 +513,7 @@ import {
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
-  listStatus, toggleTicked, pantryAppUrl, PANTRY_URL,
+  listStatus, toggleTicked, pantryAppUrl, PANTRY_URL, shoppingQuantity,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
 import { installAdvice, manualSteps, appleish } from './install.js';
@@ -1674,7 +1674,7 @@ const actions = {
   /* The handoff. One ingredient, scaled to whatever the servings control is
    * set to, onto the Pantry shopping list. */
   addToList: (ing, factor) => {
-    const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+    const res = sync.addToPantry(ing.n, shoppingQuantity(ing, factor));
     if (!res.ok && res.outcome === 'unseen') {
       showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
       return;
@@ -1702,7 +1702,7 @@ const actions = {
     const ings = ingredientsOf(recipe);
     let added = 0, already = 0;
     for (const ing of ings) {
-      const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+      const res = sync.addToPantry(ing.n, shoppingQuantity(ing, factor));
       if (!res.ok && res.outcome === 'unseen') {
         showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
         return;

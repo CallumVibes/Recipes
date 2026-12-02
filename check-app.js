@@ -358,6 +358,14 @@ section('writes to the shopping list stay inside the guest rules');
   ok('and it keeps live items, so an unsent addition survives',
     /theirs\.items\[id\] \|\| !i\.deleted\.v/.test(code2));
 
+  /* A recipe amount is the cook's; the list needs the shopper's. Sending
+   * quantityLabel straight through put "3-4 tbsp" against butter. */
+  ok('the list gets a shopping amount, not the recipe one',
+    !/addToPantry\([^)]*quantityLabel/.test(code2),
+    'quantityLabel goes to the shopping list unfiltered');
+  ok('both add paths use shoppingQuantity',
+    (code2.match(/addToPantry\(ing\.n, shoppingQuantity\(ing, factor\)\)/g) || []).length === 2);
+
   /* Both writes must refuse to publish before the list has been read once:
    * Pantry sends the whole list in one event, so writing from an empty cache
    * would leave the relay holding a list with everything else missing. */

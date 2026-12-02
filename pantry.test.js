@@ -8,6 +8,7 @@
  */
 import * as ours from './pantry.js';
 import * as pantry from './test/pantry-crdt.js';
+import * as crdt from './crdt.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra) => {
@@ -16,6 +17,8 @@ const ok = (name, cond, extra) => {
 const section = (s) => console.log(`\n${s}`);
 const eq = (a, b) => pantry.canonical(a) === pantry.canonical(b);
 const names = (state) => pantry.visibleItems(state).map((i) => i.name.v).sort();
+const pantryLine = (line) => crdt.parseIngredientLine(line);
+const quantityLabelOf = (line) => crdt.quantityLabel(crdt.parseIngredientLine(line));
 
 /* --- has our vendored copy drifted from Pantry's? ------------------------ */
 section('vendored copy matches Pantry');
@@ -317,6 +320,40 @@ section('the way through to Pantry itself');
   /* The key must not be a way to smuggle a refused scheme into an href. */
   ok('a refused scheme is still refused when a key is supplied',
     u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
+}
+
+section('the amount is the shopper\u2019s, not the cook\u2019s');
+{
+  const q = (line, f = 1) => ours.shoppingQuantity(pantryLine(line), f);
+  /* "3-4 tbsp" against butter answers how much goes in the pan, not what to
+   * buy — you buy a tub either way. */
+  ok('a spoon measure does not reach the list', q('3-4 tbsp butter') === '');
+  ok('nor a teaspoon', q('1 tsp salt') === '');
+  ok('nor cups', q('2 cups plain flour') === '');
+  ok('nor a worded amount', q('Pinch of saffron') === '');
+  ok('nor cloves, since you buy a bulb', q('3 cloves garlic') === '');
+  ok('nor a length', q('2cm ginger') === '');
+  ok('nor slices, since you buy a loaf', q('2 slices bread') === '');
+
+  /* What does change the trolley survives. */
+  ok('a bare count survives', q('3 onions') === '3');
+  ok('because "2" against chopped tomatoes is the point',
+    q('2 tins chopped tomatoes') === '2 tins');
+  ok('a weight survives', q('500g plain flour') === '500g');
+  ok('a volume survives', q('1 pint oat milk') === '1 pint');
+  ok('a bunch survives', q('1 bunch coriander') === '1 bunch');
+  ok('a pack survives', q('2 packs tofu') === '2 packs');
+  ok('a fraction of a countable thing survives', q('1/2 lemon') === '1/2');
+
+  ok('a unit with no number is not worth writing down',
+    q('Tin of chopped tomatoes') === '');
+  ok('and scaling still applies to what survives', q('500g flour', 2) === '1000g');
+  ok('including counts', q('3 onions', 2) === '6');
+
+  /* The recipe keeps what the cook needs; only the list drops it. */
+  ok('the recipe still shows the spoons',
+    quantityLabelOf('3-4 tbsp butter') === '3-4 tbsp');
+  ok('and the cloves', quantityLabelOf('3 cloves garlic') === '3 cloves');
 }
 
 section('an amount never becomes the item name');

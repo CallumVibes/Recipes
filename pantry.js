@@ -1,4 +1,4 @@
-import { stripAmountPhrase } from './crdt.js';
+import { stripAmountPhrase, quantityLabel } from './crdt.js';
 /* Writing to the Pantry shopping list.
  *
  * This is the one place the recipe app touches data another app owns and uses
@@ -148,6 +148,34 @@ export function findByName(state, name) {
   if (!key) return null;
   const live = Object.values(state.items || {}).filter((i) => !i.deleted.v && norm(i.name.v) === key);
   return live.find((i) => !i.checked.v) || live[0] || null;
+}
+
+/* The same rule as the name, applied to the amount: a recipe line is written
+ * for a cook mid-recipe, a shopping list line is read while standing in a
+ * shop. "3-4 tbsp" answers how much to put in the pan, not what to buy — you
+ * buy a tub of butter either way — so it is noise on the list.
+ *
+ * A unit you buy in survives, because it does change what goes in the
+ * trolley: 500g, 2 tins, a 1l carton. A unit you measure with does not. And a
+ * bare count with no unit always survives, because "2" against chopped
+ * tomatoes is the whole point of writing it down.
+ *
+ * The recipe itself is untouched — it still reads 3-4 tbsp, where that is
+ * exactly what the cook needs.
+ */
+const BUY_UNITS = new Set([
+  'g', 'kg', 'mg', 'ml', 'l', 'litre', 'litres', 'cl',
+  'oz', 'ounce', 'ounces', 'lb', 'lbs', 'pound', 'pounds',
+  'pint', 'pints', 'fl', 'floz', 'fl oz', 'quart', 'quarts', 'gallon', 'gallons',
+  'tin', 'tins', 'can', 'cans', 'pack', 'packs', 'packet', 'packets',
+  'jar', 'jars', 'bunch', 'bunches',
+]);
+export function shoppingQuantity(ing, factor = 1) {
+  if (!ing) return '';
+  if (!ing.u) return quantityLabel(ing, factor);      // a bare count: "2" tomatoes
+  if (!BUY_UNITS.has(ing.u)) return '';               // a cook's measure
+  if (!ing.q) return '';                              // a bare "tin" helps nobody
+  return quantityLabel(ing, factor);
 }
 
 /* Adding an ingredient to the shopping list, the way a person would:
