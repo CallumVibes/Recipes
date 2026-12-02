@@ -1,0 +1,57 @@
+# Checks our vendored copy of Pantry's CRDT against Pantry's actual source.
+#
+# This app writes to a shopping list Pantry owns, so the merge here has to
+# behave exactly as Pantry's does. That code lives in three places: Pantry's
+# index.html, our pantry.js, and test/pantry-crdt.js. pantry.test.js compares
+# the last two with each other, which catches one copy going stale but not
+# both — and both is what happens, because they are updated together by hand.
+#
+# It has happened twice already. Pantry started capping the tombstone count
+# as well as their age, and both copies kept the old rule. Pantry put a
+# settings map in the list state, and both copies rebuilt state without it,
+# which would have wiped the household's recipes address on the next write
+# from this app.
+#
+# Nothing here needs a secret: Pantry is a public repo and this only reads it.
+#
+# A failure is not necessarily a bug to fix in a hurry. It means Pantry has
+# changed and someone has to decide whether this app should follow. Update
+# pantry.js and test/pantry-crdt.js together when it should, or add the name
+# to the deliberate-difference list in the checker when it should not.
+name: Pantry CRDT drift
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'pantry.js'
+      - 'test/pantry-crdt.js'
+      - 'tools/check-pantry-drift.mjs'
+      - '.github/workflows/pantry-drift.yml'
+  pull_request:
+    paths:
+      - 'pantry.js'
+      - 'test/pantry-crdt.js'
+      - 'tools/check-pantry-drift.mjs'
+  # Pantry changing is the case this exists for, and that happens in a
+  # different repo, so no push here would catch it. Weekly, on a quiet day.
+  schedule:
+    - cron: '17 7 * * 1'
+  workflow_dispatch:        # lets you check by hand from the Actions tab
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Pantry's current source
+        run: |
+          curl -fsSL -o /tmp/pantry-index.html \
+            https://raw.githubusercontent.com/CallumVibes/Pantry/main/index.html
+          # A redirect to a login page or a 404 body would otherwise be
+          # compared as if it were the app, and every name would read as
+          # "not found in Pantry" rather than as a failed download.
+          grep -q 'MAX_PLAINTEXT_BYTES' /tmp/pantry-index.html \
+            || { echo "That does not look like Pantry's index.html"; exit 1; }
+      - name: Compare the vendored copies against it
+        run: node tools/check-pantry-drift.mjs /tmp/pantry-index.html
