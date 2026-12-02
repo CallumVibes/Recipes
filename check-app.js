@@ -404,6 +404,31 @@ section('writes to the shopping list stay inside the guest rules');
     !!link && /rel="noopener noreferrer"/.test(link[0]));
 }
 
+section('a save waits for one relay, not all of them');
+{
+  /* A relay that is down answers after its own socket timeout, so waiting for
+   * every one of them put the slowest in charge of how long "syncing" lasted.
+   * One relay holding the event is saved; the rest are redundancy.
+   *
+   * Comments stripped, as above: firstAck's own note names allSettled to
+   * explain why it is gone, and a rule that reads prose fires on its own
+   * documentation. */
+  const code2 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  ok('no publish waits on every relay', !/allSettled\(this\.pool\.publish/.test(code2),
+    'a publish still gates on the slowest relay');
+  ok('publishes go through firstAck', (code2.match(/firstAck\(this\.pool\.publish/g) || []).length === 3,
+    'every one of the three publish sites should use it');
+  ok('firstAck rejects only when all relays do',
+    /Promise\.any\(pubs\)\.catch\(\(\) => \{ throw new Error\('all relays rejected'\); \}\)/.test(code2));
+  ok('and it is bounded, so hung sockets cannot wedge a flush',
+    /PUBLISH_ACK_MS/.test(code2) && /clearTimeout\(timer\)/.test(code2));
+  ok('late rejections are absorbed', /pubs\.forEach\(\(p\) => p\.catch\(\(\) => \{\}\)\)/.test(code2));
+  /* The relay tally is worth keeping; it just does not belong in front of the
+   * user's save. */
+  ok('the relay tally still reaches the log',
+    (code2.match(/countOk\(rs\)/g) || []).length === 2);
+}
+
 section('the shopping list cap is the real cliff edge');
 {
   /* NIP-44 pads to a multiple of a chunk — 8192 in this range — so the event

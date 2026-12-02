@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.41';</script>
+<script>window.__BUILD = '2026-12-02.42';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -552,6 +552,29 @@ const MAX_WIRE_BYTES = 56000;             // headroom under the common 65536
  * the relay. That was its bug, not one to copy; it has since moved its own cap
  * to this same 40960, so the two apps now agree on the edge. */
 const MAX_PANTRY_PLAINTEXT_BYTES = 40960;
+/* One relay holding the event means it is saved; the others are redundancy,
+ * not a condition. Waiting for all of them hands the timing to the slowest,
+ * and a relay that is down answers after its own socket timeout rather than
+ * quickly — which is what made a save take seven or eight seconds.
+ *
+ * Rejects only when every relay rejects, exactly as the old check did, or when
+ * nothing confirms inside the bound: without one, four hung sockets would
+ * leave a publish flag set and wedge every later flush. The stragglers carry
+ * on in the background, so `settled` still yields the full tally for the log.
+ */
+const PUBLISH_ACK_MS = 5000;
+function firstAck(pubs) {
+  pubs.forEach((p) => p.catch(() => {}));      // absorb late rejections
+  let timer;
+  const ack = Promise.race([
+    Promise.any(pubs).catch(() => { throw new Error('all relays rejected'); }),
+    new Promise((_, rej) => { timer = setTimeout(
+      () => rej(new Error('no relay confirmed in time')), PUBLISH_ACK_MS); }),
+  ]).finally(() => clearTimeout(timer));
+  return { ack, settled: Promise.allSettled(pubs) };
+}
+const countOk = (rs) => rs.filter((x) => x.status === 'fulfilled').length;
+
 const PANTRY_NS = 'kitchenostr/v1';       // Pantry's d-tag namespace — kept, so one key serves both apps
 const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff later
 
@@ -828,8 +851,7 @@ class RecipeSync {
       };
       const signed = finalizeEvent(tmpl, this.sk);
       this.seen.add(signed.id);
-      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-      if (!results.some((x) => x.status === 'fulfilled')) throw new Error('all relays rejected');
+      await firstAck(this.pool.publish(this.relays, signed)).ack;
       this.settings.at = signed.created_at;
       this.settings.dirty = false;
       this.log(`published household settings (${bytes} B)`);
@@ -920,15 +942,16 @@ class RecipeSync {
       };
       const signed = finalizeEvent(tmpl, this.sk);
       this.seen.add(signed.id);
-      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-      const okCount = results.filter((x) => x.status === 'fulfilled').length;
-      if (!okCount) throw new Error('all relays rejected');
+      const { ack, settled } = firstAck(this.pool.publish(this.relays, signed));
+      await ack;
+      // The full tally still reaches the log, just not on the critical path.
+      settled.then((rs) => this.log(
+        `published shopping list (${bytes} B, ${countOk(rs)}/${this.relays.length} relays)`));
       this.pantry.at = signed.created_at;
       this.pantry.bytes = bytes;
       this.pantry.dirty = false;
       this.stats.pantryPublished++;
       this.status({ error: '' });        // nothing else clears it; it used to stick forever
-      this.log(`published shopping list (${bytes} B, ${okCount}/${this.relays.length} relays)`);
       return true;
     } catch (e) {
       this.log(`shopping list publish failed: ${e}`);
@@ -976,14 +999,14 @@ class RecipeSync {
         };
         const signed = finalizeEvent(tmpl, this.sk);
         this.seen.add(signed.id);
-        const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-        const okCount = results.filter((x) => x.status === 'fulfilled').length;
-        if (!okCount) throw new Error('all relays rejected');
+        const { ack, settled } = firstAck(this.pool.publish(this.relays, signed));
+        await ack;
+        settled.then((rs) => this.log(
+          `published ${id} (${bytes} B, ${countOk(rs)}/${this.relays.length} relays)`));
         this.at[id] = signed.created_at;
         this.bytes[id] = bytes;
         this.dirty.delete(id);
         this.stats.published++;
-        this.log(`published ${id} (${bytes} B, ${okCount}/${this.relays.length} relays)`);
       } catch (e) {
         anyFailed = true;
         if (String(e).includes('too large')) {
