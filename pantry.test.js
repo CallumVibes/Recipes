@@ -8,6 +8,7 @@
  */
 import * as ours from './pantry.js';
 import * as pantry from './test/pantry-crdt.js';
+import * as crdt from './crdt.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra) => {
@@ -16,6 +17,8 @@ const ok = (name, cond, extra) => {
 const section = (s) => console.log(`\n${s}`);
 const eq = (a, b) => pantry.canonical(a) === pantry.canonical(b);
 const names = (state) => pantry.visibleItems(state).map((i) => i.name.v).sort();
+const pantryLine = (line) => crdt.parseIngredientLine(line);
+const quantityLabelOf = (line) => crdt.quantityLabel(crdt.parseIngredientLine(line));
 
 /* --- has our vendored copy drifted from Pantry's? ------------------------ */
 section('vendored copy matches Pantry');
@@ -317,6 +320,133 @@ section('the way through to Pantry itself');
   /* The key must not be a way to smuggle a refused scheme into an href. */
   ok('a refused scheme is still refused when a key is supplied',
     u('javascript:alert(1)', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
+}
+
+section('the amount is the shopper\u2019s, not the cook\u2019s');
+{
+  const q = (line, f = 1) => ours.shoppingQuantity(pantryLine(line), f);
+  /* "3-4 tbsp" against butter answers how much goes in the pan, not what to
+   * buy — you buy a tub either way. */
+  ok('a spoon measure does not reach the list', q('3-4 tbsp butter') === '');
+  ok('nor a teaspoon', q('1 tsp salt') === '');
+  ok('nor cups', q('2 cups plain flour') === '');
+  ok('nor a worded amount', q('Pinch of saffron') === '');
+  ok('nor cloves, since you buy a bulb', q('3 cloves garlic') === '');
+  ok('nor a length', q('2cm ginger') === '');
+  ok('nor slices, since you buy a loaf', q('2 slices bread') === '');
+
+  /* What does change the trolley survives. */
+  ok('a bare count survives', q('3 onions') === '3');
+  ok('because "2" against chopped tomatoes is the point',
+    q('2 tins chopped tomatoes') === '2 tins');
+  ok('a weight survives', q('500g plain flour') === '500g');
+  ok('a volume survives', q('1 pint oat milk') === '1 pint');
+  ok('a bunch survives', q('1 bunch coriander') === '1 bunch');
+  ok('a pack survives', q('2 packs tofu') === '2 packs');
+  ok('a fraction of a countable thing survives', q('1/2 lemon') === '1/2');
+
+  ok('a unit with no number is not worth writing down',
+    q('Tin of chopped tomatoes') === '');
+  ok('and scaling still applies to what survives', q('500g flour', 2) === '1000g');
+  ok('including counts', q('3 onions', 2) === '6');
+
+  /* The recipe keeps what the cook needs; only the list drops it. */
+  ok('the recipe still shows the spoons',
+    quantityLabelOf('3-4 tbsp butter') === '3-4 tbsp');
+  ok('and the cloves', quantityLabelOf('3 cloves garlic') === '3 cloves');
+}
+
+section('an amount never becomes the item name');
+{
+  const t = ours.tidyName;
+  /* The box already holds recipes imported before the parser knew these, so
+   * the fix has to land on the way to the list as well as at import time:
+   * these are the stored names, not the original recipe lines. */
+  ok('a stranded unit comes off', t('cm ginger') === 'Ginger');
+  ok('a worded amount comes off', t('Healthy pinch each of salt and pepper') === 'Salt and pepper');
+  ok('pinch of', t('pinch of saffron') === 'Saffron');
+  ok('handful of', t('handful of coriander') === 'Coriander');
+
+  /* And nothing else moves. */
+  ok('an ordinary name is untouched', t('Corn flour') === 'Corn flour');
+  ok('cream of tartar survives', t('Cream of tartar') === 'Cream of tartar');
+  ok('so does olive oil', t('Olive oil') === 'Olive oil');
+  ok('and a large onion keeps its size', t('large onions') === 'Large onions');
+  ok('brackets still come off', t('Oat milk (unsweetened)') === 'Oat milk');
+  ok('trailing prep still comes off', t('Onions, finely chopped') === 'Onions');
+
+  /* The list has one entry, not one per wording. */
+  const C = 'cafe';
+  let s = ours.EMPTY_STATE;
+  s = ours.addIngredientToList(s, C, { name: 'pinch of salt', qty: '' }).state;
+  const again = ours.addIngredientToList(s, C, { name: 'Salt', qty: '' });
+  ok('a tidied name matches the item already on the list', again.outcome === 'already');
+  ok('and no duplicate was made', ours.visibleItems(again.state).length === 1);
+}
+
+section('adopting what Pantry has pruned');
+{
+  /* The failure this guards, seen live as
+   *   shopping list publish failed: too large (48470 B of 40960 B)
+   *
+   * A merge cannot tell "Pantry pruned this" from "Pantry has never seen
+   * this", so merging our cache into a freshly pruned list brings every
+   * dropped tombstone back. Nothing in this app drops one, so the list only
+   * grows, and past the cap it can never be published again.
+   *
+   * adoptPrunes is a copy of the helper in index.html. Pruning is Pantry's
+   * call, not ours; this only declines to undo it. */
+  const adoptPrunes = (theirs, merged) => {
+    const items = {};
+    for (const [id, i] of Object.entries(merged.items)) {
+      if (theirs.items[id] || !i.deleted.v) items[id] = i;
+    }
+    return { ...merged, items };
+  };
+  const C = 'cafe';
+  const bytes = (st) => new TextEncoder().encode(JSON.stringify(st)).length;
+
+  // A list Pantry has pruned hard, and our stale cache from before it did.
+  let full = ours.EMPTY_STATE;
+  for (let i = 0; i < 90; i++) full = ours.addItem(full, C, { name: `Shop item ${i}` });
+  full = ours.addItem(full, C, { name: 'Oat milk' });
+  const liveId = Object.entries(full.items).find(([, i]) => i.name.v === 'Oat milk')[0];
+  for (const id of Object.keys(full.items)) {
+    if (id !== liveId) full = ours.setFields(full, C, id, { deleted: true });
+  }
+  const stale = full;
+  // What Pantry publishes now: tombstones dropped, the live item kept.
+  const pruned = { ...full, items: { [liveId]: full.items[liveId] } };
+
+  ok('the stale cache is over Pantry\u2019s cap', bytes(stale) > ours.PANTRY_MAX_PLAINTEXT_BYTES);
+  ok('what Pantry publishes is well under it', bytes(pruned) < ours.PANTRY_MAX_PLAINTEXT_BYTES);
+
+  const naive = ours.mergeList(pruned, stale);
+  ok('a plain merge resurrects the tombstones and stays unpublishable',
+    bytes(naive) > ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(naive)} B`);
+
+  // Our unsent addition, made against the stale cache.
+  const withOurs = ours.addIngredientToList(stale, C, { name: 'Smoked paprika' }).state;
+  const next = adoptPrunes(pruned, ours.mergeList(pruned, withOurs));
+  ok('adopting the prunes brings it back under the cap',
+    bytes(next) <= ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(next)} B`);
+  ok('our unsent addition survives',
+    ours.visibleItems(next).some((i) => i.name.v === 'Smoked paprika'));
+  ok('so does everything still on Pantry\u2019s list',
+    ours.visibleItems(next).some((i) => i.name.v === 'Oat milk'));
+  ok('no resurrected tombstone came with it',
+    Object.values(next.items).filter((i) => i.deleted.v).length === 0);
+
+  /* A tombstone Pantry still carries must stay: dropping it here would let a
+   * device that has not seen the delete put the item back. */
+  let keeps = ours.addItem(ours.EMPTY_STATE, C, { name: 'Bay leaves' });
+  const bid = Object.keys(keeps.items)[0];
+  keeps = ours.setFields(keeps, C, bid, { deleted: true });
+  const kept = adoptPrunes(keeps, ours.mergeList(keeps, keeps));
+  ok('a tombstone Pantry still has is not dropped', !!kept.items[bid]);
+
+  ok('a clean cache is untouched',
+    ours.canonical(adoptPrunes(pruned, pruned)) === ours.canonical(pruned));
 }
 
 section('ticking an item off from a recipe');

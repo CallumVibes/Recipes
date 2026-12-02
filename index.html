@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.40';</script>
+<script>window.__BUILD = '2026-12-02.45';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -513,7 +513,7 @@ import {
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
   visibleItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
-  listStatus, toggleTicked, pantryAppUrl, PANTRY_URL,
+  listStatus, toggleTicked, pantryAppUrl, PANTRY_URL, shoppingQuantity,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
 import { installAdvice, manualSteps, appleish } from './install.js';
@@ -552,6 +552,29 @@ const MAX_WIRE_BYTES = 56000;             // headroom under the common 65536
  * the relay. That was its bug, not one to copy; it has since moved its own cap
  * to this same 40960, so the two apps now agree on the edge. */
 const MAX_PANTRY_PLAINTEXT_BYTES = 40960;
+/* One relay holding the event means it is saved; the others are redundancy,
+ * not a condition. Waiting for all of them hands the timing to the slowest,
+ * and a relay that is down answers after its own socket timeout rather than
+ * quickly — which is what made a save take seven or eight seconds.
+ *
+ * Rejects only when every relay rejects, exactly as the old check did, or when
+ * nothing confirms inside the bound: without one, four hung sockets would
+ * leave a publish flag set and wedge every later flush. The stragglers carry
+ * on in the background, so `settled` still yields the full tally for the log.
+ */
+const PUBLISH_ACK_MS = 5000;
+function firstAck(pubs) {
+  pubs.forEach((p) => p.catch(() => {}));      // absorb late rejections
+  let timer;
+  const ack = Promise.race([
+    Promise.any(pubs).catch(() => { throw new Error('all relays rejected'); }),
+    new Promise((_, rej) => { timer = setTimeout(
+      () => rej(new Error('no relay confirmed in time')), PUBLISH_ACK_MS); }),
+  ]).finally(() => clearTimeout(timer));
+  return { ack, settled: Promise.allSettled(pubs) };
+}
+const countOk = (rs) => rs.filter((x) => x.status === 'fulfilled').length;
+
 const PANTRY_NS = 'kitchenostr/v1';       // Pantry's d-tag namespace — kept, so one key serves both apps
 const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff later
 
@@ -642,6 +665,16 @@ function makeCipher(sk) {
  *   3. dirty is a Set of recipe ids, and a flush publishes one event each.
  *   4. the healing republish is per recipe: if our merge differs from what a
  *      peer sent, that one recipe is re-published, not the whole box.         */
+/* Drop what Pantry has pruned. Keeps every live item, so an unsent addition
+ * survives, and keeps any tombstone Pantry still carries. */
+function adoptPrunes(theirs, merged) {
+  const items = {};
+  for (const [id, i] of Object.entries(merged.items)) {
+    if (theirs.items[id] || !i.deleted.v) items[id] = i;
+  }
+  return { ...merged, items };
+}
+
 class RecipeSync {
   constructor(opts) {
     this.opts = opts;
@@ -818,8 +851,7 @@ class RecipeSync {
       };
       const signed = finalizeEvent(tmpl, this.sk);
       this.seen.add(signed.id);
-      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-      if (!results.some((x) => x.status === 'fulfilled')) throw new Error('all relays rejected');
+      await firstAck(this.pool.publish(this.relays, signed)).ack;
       this.settings.at = signed.created_at;
       this.settings.dirty = false;
       this.log(`published household settings (${bytes} B)`);
@@ -843,7 +875,18 @@ class RecipeSync {
   _onPantry(state, createdAt) {
     this.stats.pantryEvents++;
     observePantry(state);                     // their clock may be ahead of ours
-    const next = this.pantry.dirty ? pantryMerge(state, this.pantry.state) : state;
+    /* Merging our cache resurrects every tombstone Pantry has pruned since we
+     * cached it: a merge cannot tell "pruned away" from "never seen", so the
+     * list only grows here and eventually cannot be published at all. That is
+     * what "too large (48470 B of 40960 B)" was, and it does not recover on
+     * its own, because nothing in this app drops a tombstone.
+     *
+     * Pruning here is not ours to do — that decision belongs to Pantry, which
+     * is why pruneTombstones is not imported. Honouring Pantry's decision is
+     * different: an item Pantry no longer carries stays gone unless it is one
+     * of ours that has not gone out yet, and an unsent addition or tick is
+     * always a live item, never a tombstone. */
+    const next = this.pantry.dirty ? adoptPrunes(state, pantryMerge(state, this.pantry.state)) : state;
     const changed = !pantryEqual(next, this.pantry.state);
     this.pantry.state = next;
     this.pantry.seen = true;
@@ -899,20 +942,26 @@ class RecipeSync {
       };
       const signed = finalizeEvent(tmpl, this.sk);
       this.seen.add(signed.id);
-      const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-      const okCount = results.filter((x) => x.status === 'fulfilled').length;
-      if (!okCount) throw new Error('all relays rejected');
+      const { ack, settled } = firstAck(this.pool.publish(this.relays, signed));
+      await ack;
+      // The full tally still reaches the log, just not on the critical path.
+      settled.then((rs) => this.log(
+        `published shopping list (${bytes} B, ${countOk(rs)}/${this.relays.length} relays)`));
       this.pantry.at = signed.created_at;
       this.pantry.bytes = bytes;
       this.pantry.dirty = false;
       this.stats.pantryPublished++;
       this.status({ error: '' });        // nothing else clears it; it used to stick forever
-      this.log(`published shopping list (${bytes} B, ${okCount}/${this.relays.length} relays)`);
       return true;
     } catch (e) {
       this.log(`shopping list publish failed: ${e}`);
+      /* "Clear the ticked items" was the wrong thing to ask for: clearing
+       * leaves tombstones that cost what the items did, so it freed nothing.
+       * Pantry bounds its own tombstones now and tidies on its next publish,
+       * and adoptPrunes keeps this app from undoing that — so the honest
+       * instruction is simply to open Pantry once. */
       this.status({ error: String(e).includes('too large')
-        ? 'The shopping list has grown too big for one event \u2014 clear the ticked items in Pantry'
+        ? 'The shopping list is too big to send \u2014 open Pantry once and it will tidy itself'
         : '' });
       return false;
     }
@@ -955,14 +1004,14 @@ class RecipeSync {
         };
         const signed = finalizeEvent(tmpl, this.sk);
         this.seen.add(signed.id);
-        const results = await Promise.allSettled(this.pool.publish(this.relays, signed));
-        const okCount = results.filter((x) => x.status === 'fulfilled').length;
-        if (!okCount) throw new Error('all relays rejected');
+        const { ack, settled } = firstAck(this.pool.publish(this.relays, signed));
+        await ack;
+        settled.then((rs) => this.log(
+          `published ${id} (${bytes} B, ${countOk(rs)}/${this.relays.length} relays)`));
         this.at[id] = signed.created_at;
         this.bytes[id] = bytes;
         this.dirty.delete(id);
         this.stats.published++;
-        this.log(`published ${id} (${bytes} B, ${okCount}/${this.relays.length} relays)`);
       } catch (e) {
         anyFailed = true;
         if (String(e).includes('too large')) {
@@ -1630,7 +1679,7 @@ const actions = {
   /* The handoff. One ingredient, scaled to whatever the servings control is
    * set to, onto the Pantry shopping list. */
   addToList: (ing, factor) => {
-    const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+    const res = sync.addToPantry(ing.n, shoppingQuantity(ing, factor));
     if (!res.ok && res.outcome === 'unseen') {
       showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
       return;
@@ -1658,7 +1707,7 @@ const actions = {
     const ings = ingredientsOf(recipe);
     let added = 0, already = 0;
     for (const ing of ings) {
-      const res = sync.addToPantry(ing.n, quantityLabel(ing, factor));
+      const res = sync.addToPantry(ing.n, shoppingQuantity(ing, factor));
       if (!res.ok && res.outcome === 'unseen') {
         showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
         return;

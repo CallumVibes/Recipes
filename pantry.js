@@ -1,3 +1,4 @@
+import { stripAmountPhrase, quantityLabel } from './crdt.js';
 /* Writing to the Pantry shopping list.
  *
  * This is the one place the recipe app touches data another app owns and uses
@@ -79,6 +80,27 @@ function pruneTombstones(s, ttl = TOMBSTONE_TTL_MS) { const cutoff = Date.now() 
   }
   const hist = Object.fromEntries(Object.entries(s.history || {}).sort((a, b) => b[1].t - a[1].t).slice(0, HISTORY_CAP));
   return { v: 1, items, history: hist }; }
+const PANTRY_MAX_PLAINTEXT_BYTES = 40960;   // Pantry's own cap; the relay cliff edge
+const stateBytes = (s) => new TextEncoder().encode(JSON.stringify(s)).length;
+/* Vendored from Pantry, like the rest of this file. A delete only sets a
+ * tombstone, so it keeps the item's full cost until the TTL expires; when the
+ * payload will not fit, Pantry drops tombstones oldest-first until it does,
+ * aiming below the cap rather than at it so the next item does not trip the
+ * limit again. */
+function fitToCap(s, cap = PANTRY_MAX_PLAINTEXT_BYTES) {
+  if (stateBytes(s) <= cap) return s;
+  const target = Math.floor(cap * 0.9);
+  const oldest = Object.entries(s.items)
+    .filter(([, i]) => i.deleted.v)
+    .sort((a, b) => a[1].deleted.t - b[1].deleted.t)
+    .map(([id]) => id);
+  const items = { ...s.items };
+  for (const id of oldest) {
+    delete items[id];
+    if (stateBytes({ ...s, items }) <= target) break;
+  }
+  return { ...s, items };   // may still be over: live items alone can exceed it
+}
 function recentNames(s, cap = 40) {
   return Object.values(s.history || {}).filter((e) => !e.hidden).sort((a, b) => b.t - a.t).slice(0, cap).map((e) => e.name); }
 // Forgetting a suggestion is a hidden-tombstone (LWW by t), so the "forget"
@@ -128,6 +150,34 @@ export function findByName(state, name) {
   return live.find((i) => !i.checked.v) || live[0] || null;
 }
 
+/* The same rule as the name, applied to the amount: a recipe line is written
+ * for a cook mid-recipe, a shopping list line is read while standing in a
+ * shop. "3-4 tbsp" answers how much to put in the pan, not what to buy — you
+ * buy a tub of butter either way — so it is noise on the list.
+ *
+ * A unit you buy in survives, because it does change what goes in the
+ * trolley: 500g, 2 tins, a 1l carton. A unit you measure with does not. And a
+ * bare count with no unit always survives, because "2" against chopped
+ * tomatoes is the whole point of writing it down.
+ *
+ * The recipe itself is untouched — it still reads 3-4 tbsp, where that is
+ * exactly what the cook needs.
+ */
+const BUY_UNITS = new Set([
+  'g', 'kg', 'mg', 'ml', 'l', 'litre', 'litres', 'cl',
+  'oz', 'ounce', 'ounces', 'lb', 'lbs', 'pound', 'pounds',
+  'pint', 'pints', 'fl', 'floz', 'fl oz', 'quart', 'quarts', 'gallon', 'gallons',
+  'tin', 'tins', 'can', 'cans', 'pack', 'packs', 'packet', 'packets',
+  'jar', 'jars', 'bunch', 'bunches',
+]);
+export function shoppingQuantity(ing, factor = 1) {
+  if (!ing) return '';
+  if (!ing.u) return quantityLabel(ing, factor);      // a bare count: "2" tomatoes
+  if (!BUY_UNITS.has(ing.u)) return '';               // a cook's measure
+  if (!ing.q) return '';                              // a bare "tin" helps nobody
+  return quantityLabel(ing, factor);
+}
+
 /* Adding an ingredient to the shopping list, the way a person would:
  *   - not on the list      -> add it
  *   - on it, not ticked    -> leave it alone, say so. A second "Flour" is noise
@@ -173,6 +223,14 @@ const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |w
 export function tidyName(name) {
   let s = String(name == null ? '' : name);
 
+  /* An amount written in words, or a unit left stranded by an older import.
+   * Done here as well as at import time so recipes already in the box are
+   * fixed on the way to the list rather than only new ones: the box holds
+   * lines whose stored name is "cm ginger" or "Healthy pinch each of salt
+   * and pepper", and those are what reach the shopping list. */
+  const stripped = stripAmountPhrase(s);
+  if (stripped) s = stripped.n;
+
   /* "(we recommend Grade A)", "[optional]" — an aside to the cook. Looped,
    * because a doubled bracket leaves an empty pair behind on the first pass
    * and the unclosed-bracket rule below would then eat the rest of the line.
@@ -205,7 +263,8 @@ export function tidyName(name) {
 
 
 export {
-  EMPTY_STATE, TOMBSTONE_TTL_MS, TOMBSTONE_CAP, mergeList, mergeItem, mergeReg, addItem, setFields,
+  EMPTY_STATE, TOMBSTONE_TTL_MS, TOMBSTONE_CAP, PANTRY_MAX_PLAINTEXT_BYTES,
+  fitToCap, stateBytes, mergeList, mergeItem, mergeReg, addItem, setFields,
   visibleItems, pruneTombstones, canonical, statesEqual, observe, observeItem, now, newClientId,
 };
 

@@ -347,6 +347,25 @@ section('writes to the shopping list stay inside the guest rules');
   ok('and the raw register setter is not either, so every write is a named one',
     !!imp && !/\bsetFields\b/.test(imp[1]));
 
+  /* A merge cannot tell a pruned item from an unseen one, so merging our
+   * cache into a freshly pruned list resurrects every tombstone Pantry has
+   * dropped. Nothing here drops one, so the list grows until it cannot be
+   * published at all. Declining to undo Pantry's prune is not the same as
+   * pruning, which stays Pantry's call. */
+  ok('a dirty merge does not resurrect what Pantry pruned',
+    /adoptPrunes\(state, pantryMerge\(state, this\.pantry\.state\)\)/.test(code2),
+    'the dirty branch of _onPantry merges the cache back in raw');
+  ok('and it keeps live items, so an unsent addition survives',
+    /theirs\.items\[id\] \|\| !i\.deleted\.v/.test(code2));
+
+  /* A recipe amount is the cook's; the list needs the shopper's. Sending
+   * quantityLabel straight through put "3-4 tbsp" against butter. */
+  ok('the list gets a shopping amount, not the recipe one',
+    !/addToPantry\([^)]*quantityLabel/.test(code2),
+    'quantityLabel goes to the shopping list unfiltered');
+  ok('both add paths use shoppingQuantity',
+    (code2.match(/addToPantry\(ing\.n, shoppingQuantity\(ing, factor\)\)/g) || []).length === 2);
+
   /* Both writes must refuse to publish before the list has been read once:
    * Pantry sends the whole list in one event, so writing from an empty cache
    * would leave the relay holding a list with everything else missing. */
@@ -391,6 +410,31 @@ section('writes to the shopping list stay inside the guest rules');
     !!link && /target="_blank"/.test(link[0]));
   ok('and hands the opened page no window.opener',
     !!link && /rel="noopener noreferrer"/.test(link[0]));
+}
+
+section('a save waits for one relay, not all of them');
+{
+  /* A relay that is down answers after its own socket timeout, so waiting for
+   * every one of them put the slowest in charge of how long "syncing" lasted.
+   * One relay holding the event is saved; the rest are redundancy.
+   *
+   * Comments stripped, as above: firstAck's own note names allSettled to
+   * explain why it is gone, and a rule that reads prose fires on its own
+   * documentation. */
+  const code2 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  ok('no publish waits on every relay', !/allSettled\(this\.pool\.publish/.test(code2),
+    'a publish still gates on the slowest relay');
+  ok('publishes go through firstAck', (code2.match(/firstAck\(this\.pool\.publish/g) || []).length === 3,
+    'every one of the three publish sites should use it');
+  ok('firstAck rejects only when all relays do',
+    /Promise\.any\(pubs\)\.catch\(\(\) => \{ throw new Error\('all relays rejected'\); \}\)/.test(code2));
+  ok('and it is bounded, so hung sockets cannot wedge a flush',
+    /PUBLISH_ACK_MS/.test(code2) && /clearTimeout\(timer\)/.test(code2));
+  ok('late rejections are absorbed', /pubs\.forEach\(\(p\) => p\.catch\(\(\) => \{\}\)\)/.test(code2));
+  /* The relay tally is worth keeping; it just does not belong in front of the
+   * user's save. */
+  ok('the relay tally still reaches the log',
+    (code2.match(/countOk\(rs\)/g) || []).length === 2);
 }
 
 section('the shopping list cap is the real cliff edge');
