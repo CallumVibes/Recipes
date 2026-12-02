@@ -374,7 +374,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.44';</script>
+<script>window.__BUILD = '2026-12-02.45';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -955,8 +955,13 @@ class RecipeSync {
       return true;
     } catch (e) {
       this.log(`shopping list publish failed: ${e}`);
+      /* "Clear the ticked items" was the wrong thing to ask for: clearing
+       * leaves tombstones that cost what the items did, so it freed nothing.
+       * Pantry bounds its own tombstones now and tidies on its next publish,
+       * and adoptPrunes keeps this app from undoing that — so the honest
+       * instruction is simply to open Pantry once. */
       this.status({ error: String(e).includes('too large')
-        ? 'The shopping list has grown too big for one event \u2014 clear the ticked items in Pantry'
+        ? 'The shopping list is too big to send \u2014 open Pantry once and it will tidy itself'
         : '' });
       return false;
     }
