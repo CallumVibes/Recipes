@@ -39,6 +39,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .rcount { flex:none; font-size:.78rem; color:var(--soft); white-space:nowrap; }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -352,7 +353,7 @@
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
-<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a><div class="hspacer"></div><button class="statusbtn"><span class="dot on"></span></button></header>
+<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a><span class="rcount">24 recipes</span><div class="hspacer"></div><button class="statusbtn"><span class="dot on"></span></button></header>
     <div class="sheet-overlay"><div class="sheet">
       <h2>Your recipe boxes</h2>
       <div class="boxrow active"><span class="tick">&#10003;</span>

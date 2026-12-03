@@ -50,6 +50,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
+  .rcount { flex:none; font-size:.78rem; color:var(--soft); white-space:nowrap; }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -374,7 +375,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-02.46';</script>
+<script>window.__BUILD = '2026-12-03.47';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1090,7 +1091,7 @@ const store = (() => {
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
-    proxyUrl: '', pantryUrl: '', importBusy: false, importError: '', importNote: '',
+    proxyUrl: '', pantryUrl: '', query: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
   return {
@@ -1549,7 +1550,9 @@ async function useBox(id) {
   activeBoxId = id;
   await persistBoxes();
   publishBoxes();
-  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null });
+  /* query too: it lives in the store now, and carrying a search into another
+   * box would show "0 of 12" over what looks like an empty box. */
+  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null, query: '' });
   await adopt(box.sk);
 }
 
@@ -2034,6 +2037,10 @@ const actions = {
     }
   },
   showDiag: () => store.set({ screen: 'diag' }),
+  /* The search lives in the store rather than in List so the header can
+   * report how many of the box you are looking at. It also means the search
+   * survives opening a recipe and coming back, which local state did not. */
+  setQuery: (v) => store.set({ query: v }),
   applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
   copyAuthSecret: async () => {
     const v = store.get().authSecret;
@@ -2192,7 +2199,17 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
     </div>`;
 }
 
-function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl, nsec }) {
+/* How much of the box is on screen. While a search is running the total on
+ * its own would be a lie next to three visible cards, so say both. */
+function countLabel(recipes, query) {
+  const total = recipes.length;
+  const searching = total >= SEARCH_FROM && String(query || '').trim();
+  if (!searching) return `${total} recipe${total === 1 ? '' : 's'}`;
+  return `${filterRecipes(recipes, query).length} of ${total}`;
+}
+
+function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl, nsec,
+                 recipes, query }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -2207,6 +2224,7 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       ${/* Only on the list screen: the recipe view has its own beside "All to
            list", and two of them on one screen is one too many. */''}
       ${screen === 'list' ? html`<${PantryLink} pantryUrl=${pantryUrl} nsec=${nsec} />` : null}
+      ${screen === 'list' && recipes.length ? html`<span class="rcount">${countLabel(recipes, query)}</span>` : null}
       ${/* Whatever grows here is what keeps the status at the far end. It used
            to be the title, until the title became a button and the grow went
            on the text inside it, where it does nothing. A spacer of its own
@@ -2255,8 +2273,9 @@ const SEARCH_FROM = 8;
  * real box that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status }) {
-  const [q, setQ] = useState('');
+function List({ recipes, status, query }) {
+  const q = query;
+  const setQ = actions.setQuery;
 
   useEffect(() => {
     if (listScroll) window.scrollTo(0, listScroll);
@@ -2896,7 +2915,8 @@ function App() {
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
       updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
-      pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} />
+      pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
+      recipes=${s.recipes} query=${s.query} />
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
@@ -2904,7 +2924,7 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}

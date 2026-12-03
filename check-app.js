@@ -475,5 +475,19 @@ section('the shopping list cap is the real cliff edge');
     /this\.stats\.pantryPublished\+\+;\s*\n\s*this\.status\(\{ error: '' \}\)/.test(code3));
 }
 
+section('the search belongs to the box it was typed in');
+{
+  /* The search moved from List's own state into the store so the header can
+   * say "3 of 24" and so it survives opening a recipe. That makes it outlive
+   * a box switch too, which would show a count of 0 over what looks like an
+   * empty box. Pin the reset on the switch, not just the field. */
+  const code4 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const at = code4.indexOf('async function useBox(');
+  ok('useBox exists', at > -1);
+  const body = at > -1 ? code4.slice(at, code4.indexOf('\n}', at)) : '';
+  ok('switching box clears the search', /query: ''/.test(body));
+  ok('and the list it was filtering', /recipes: \[\]/.test(body));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

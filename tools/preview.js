@@ -49,6 +49,7 @@ const rows = '<div class="inglist">' + INGS.map(([q, n], i) => {
 const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">&lsaquo; Back</button>' : ''}` +
   `<button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button>` +
   `${back ? '' : '<a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a>'}` +
+  `${back ? '' : '<span class="rcount">24 recipes</span>'}` +
   `<div class="hspacer"></div>` +
   `<button class="statusbtn"><span class="dot ${state}"></span>` +
   `${state === 'on' ? '' : `<span class="statusword">${state === 'pending' ? 'syncing' : 'offline'}</span>`}` +
