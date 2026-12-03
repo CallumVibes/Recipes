@@ -375,7 +375,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-03.47';</script>
+<script>window.__BUILD = '2026-12-03.48';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2301,7 +2301,7 @@ function List({ recipes, status, query }) {
       ${searchable ? html`
         <div class="searchbar">
           <input type="search" value=${q} aria-label="Search recipes"
-            placeholder="Search by name, tag or ingredient"
+            placeholder="Search by name, meal, tag or ingredient"
             autocapitalize="off" autocomplete="off" onInput=${(e) => setQ(e.target.value)} />
           ${q ? html`<button class="clearq" aria-label="Clear search"
             onClick=${() => setQ('')}>×</button>` : null}

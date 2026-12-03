@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
+  parseServings, servingsFactor, filterRecipes, fold, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -561,6 +561,65 @@ section('a line carrying both measures of one amount');
   ok('pounds is a unit', n('3 pounds yukon gold potatoes').u === 'pounds');
   ok('and so is ounces', n('8 ounces mushrooms').u === 'ounces');
   ok('the name survives it', n('3 pounds yukon gold potatoes').n === 'yukon gold potatoes');
+}
+
+section('searching by meal, and without the accents');
+{
+  const mk = (title, tags, ings = []) => ({
+    title: { v: title }, tags: { v: tags },
+    ingredients: { v: ings.map((n) => ({ n, q: '' })) },
+  });
+  const box = [
+    mk("Shepherd's Pie", 'vegan, entr\u00e9e, british-inspired'),
+    mk('Creamy Sausage Pasta', 'vegan, italian, dinner'),
+    mk('Chocolate Cake', 'dessert, vegan'),
+    mk('Sweet potato soup', 'soup, lunch', ['sweet potato', 'jalape\u00f1o']),
+    mk('Pancakes', 'brunch, sweet'),
+    mk('Pea pur\u00e9e', 'side'),
+    mk('Creamy chick*n Pasta', 'creamy chicken bacon pasta'),
+  ];
+  const find = (q) => filterRecipes(box, q).map((r) => r.title.v).sort();
+  const is = (q, titles) => ok(`"${q}" finds ${titles.join(', ') || 'nothing'}`,
+    JSON.stringify(find(q)) === JSON.stringify([...titles].sort()), JSON.stringify(find(q)));
+
+  /* The tag says "entrée", which on an American recipe site is the main
+   * course. Typing "dinner" has to reach it. */
+  is('dinner', ["Shepherd's Pie", 'Creamy Sausage Pasta']);
+  is('supper', ["Shepherd's Pie", 'Creamy Sausage Pasta']);
+  is('breakfast', ['Pancakes']);
+  is('dessert', ['Chocolate Cake']);
+
+  /* The case that keeps the list short: "sweet" is tagged on Pancakes and is
+   * half of "sweet potato", so it must not be a synonym for dessert. A wrong
+   * match puts a recipe in front of you that has no business there, which is
+   * worse than finding nothing. */
+  ok('"dessert" does not drag in a sweet potato', !find('dessert').includes('Sweet potato soup'));
+  ok('nor anything merely tagged sweet', !find('dessert').includes('Pancakes'));
+
+  /* Accents are folded on both sides, and nobody types them into a search. */
+  is('entree', ["Shepherd's Pie"]);
+  is('entr\u00e9e', ["Shepherd's Pie"]);
+  is('puree', ['Pea pur\u00e9e']);
+  is('jalapeno', ['Sweet potato soup']);
+
+  // Partial typing still matches anywhere, which is why only synonyms are
+  // held to a word boundary.
+  is('choc', ['Chocolate Cake']);
+  is('past', ['Creamy Sausage Pasta', 'Creamy chick*n Pasta']);
+
+  // Several words still have to all match.
+  is('creamy pasta', ['Creamy Sausage Pasta', 'Creamy chick*n Pasta']);
+  is('dinner pasta', ['Creamy Sausage Pasta']);
+
+  /* The honest limit: a recipe with no meal tag is not found by meal. The
+   * search reports what the box says, and does not guess that a pasta is
+   * dinner. */
+  ok('a recipe with no meal tag is not guessed at',
+    !find('dinner').includes('Creamy chick*n Pasta'));
+
+  ok('an empty query returns everything', filterRecipes(box, '').length === box.length);
+  ok('null does not throw', filterRecipes(box, null).length === box.length);
+  ok('fold is exported for reuse', fold('Entr\u00e9E') === 'entree');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

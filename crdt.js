@@ -267,16 +267,53 @@ export function recipesFromBackup(obj, existingTitles) {
   return { ok: true, fields, skipped };
 }
 
+/* Accents folded on both sides, so "entree" finds "entrée", "puree" finds
+ * "purée" and "jalapeno" finds "jalapeño". Recipe sites are inconsistent
+ * about these and nobody reaches for the accent while searching. */
+export function fold(s) {
+  return String(s == null ? '' : s)
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+/* Typing a meal should find the recipes that are that meal, even when the
+ * site that wrote them chose a different word. These are the words American
+ * recipe sites actually use — "entrée" there means the main course, which is
+ * what the tags in this box say.
+ *
+ * Deliberately short. Every entry is a guess about what someone meant, and a
+ * wrong guess puts a recipe in front of you that has no business there, which
+ * is worse than the search finding nothing. "sweet" is the one that makes the
+ * case: it would turn every sweet potato into a dessert. */
+const MEAL_WORDS = {
+  breakfast: ['brunch'],
+  brunch: ['breakfast'],
+  dinner: ['entree', 'supper', 'main course', 'mains'],
+  supper: ['dinner', 'entree', 'main course', 'mains'],
+  dessert: ['pudding', 'afters'],
+  pudding: ['dessert'],
+  starter: ['appetizer', 'appetiser'],
+  appetizer: ['starter', 'appetiser'],
+  appetiser: ['starter', 'appetizer'],
+};
+
+/* A synonym matches on a word boundary where the typed word matches anywhere.
+ * Partial typing has to keep working — "choc" should still find chocolate —
+ * but a synonym the user did not type has to earn its match, or "pudding"
+ * starts dragging in black pudding. */
+const wholeWord = (hay, w) =>
+  new RegExp(`(^|[^a-z0-9])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`).test(hay);
+
 export function filterRecipes(list, query) {
-  const words = String(query == null ? '' : query).toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query).split(/\s+/).filter(Boolean);
   if (!words.length) return list;
   return list.filter((r) => {
-    const hay = [
+    const hay = fold([
       field(r, 'title').v,
       field(r, 'tags').v,
       (field(r, 'ingredients').v || []).map((i) => (i && i.n) || '').join(' '),
-    ].join(' ').toLowerCase();
-    return words.every((w) => hay.includes(w));
+    ].join(' '));
+    return words.every((w) =>
+      hay.includes(w) || (MEAL_WORDS[w] || []).some((syn) => wholeWord(hay, syn)));
   });
 }
 
