@@ -33,6 +33,7 @@ export function backFrom(state) {
 
     case 'list':
     case 'setup':
+    case 'recover':
     case 'loading':
     default:
       return null;                    // nothing above us; do not leave the app

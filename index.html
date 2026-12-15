@@ -375,7 +375,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-03.48';</script>
+<script>window.__BUILD = '2026-12-15.49';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -608,6 +608,32 @@ async function idb(store, mode, fn) {
   } catch (e) { console.warn('[idb]', e); return undefined; }
 }
 const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
+
+/* idb() answers undefined whether the record is missing or the whole store
+ * failed to open, and for most reads that is fine. For the boxes it is not:
+ * "no boxes" sends you to the setup screen, so a browser that cleared its
+ * site data, ran out of quota or refused to open the database at all looks
+ * exactly like a first run — the app asks for a key as though it had never
+ * had one. This read says which of the two happened. */
+async function readMeta(k) {
+  try {
+    const d = await db();
+    const value = await new Promise((res, rej) => {
+      const rq = d.transaction('meta', 'readonly').objectStore('meta').get(k);
+      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
+    });
+    return { ok: true, value };
+  } catch (e) { console.warn('[idb:read]', k, e); return { ok: false, error: String(e && e.message || e) }; }
+}
+
+/* A breadcrumb outside IndexedDB, so the app can tell "never set up" from
+ * "set up once and the data is gone". It holds no key — just the fact that
+ * there was one. localStorage and IndexedDB are usually evicted together,
+ * but not always, and when they are not this is the difference between an
+ * honest explanation and a screen that quietly invites you to start over. */
+const HAD_BOXES = 'recipes-had-boxes';
+const markHadBoxes = () => { try { localStorage.setItem(HAD_BOXES, '1'); } catch {} };
+const everHadBoxes = () => { try { return localStorage.getItem(HAD_BOXES) === '1'; } catch { return false; } };
 const setMeta = (k, v) => idb('meta', 'readwrite', (s) => s.put(v, k));
 const delMeta = (k) => idb('meta', 'readwrite', (s) => s.delete(k));
 const loadSnap = (id) => idb('boxes', 'readonly', (s) => s.get(id));
@@ -1084,7 +1110,7 @@ const store = (() => {
   let s = {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
-    persisted: null, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    persisted: null, recoverReason: '', recoverDetail: '', scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
@@ -1513,7 +1539,10 @@ const GATE_GRACE_MS = 1200;
 let boxes = [];          // [{ id: npub, name, sk: hex }]
 let activeBoxId = null;
 
-const persistBoxes = () => Promise.all([setMeta('boxes', boxes), setMeta('activeBoxId', activeBoxId)]);
+const persistBoxes = () => {
+  if (boxes.length) markHadBoxes();
+  return Promise.all([setMeta('boxes', boxes), setMeta('activeBoxId', activeBoxId)]);
+};
 
 function publishBoxes() {
   const active = boxes.find((b) => b.id === activeBoxId);
@@ -1564,7 +1593,16 @@ async function boot() {
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
     installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
-  boxes = (await getMeta('boxes')) || [];
+  const boxRead = await readMeta('boxes');
+  if (!boxRead.ok) {
+    /* Never fall through to setup on a failed read: that screen asks for a
+     * key, and answering it would write a fresh box list over whatever is
+     * still down there once the store comes back. */
+    store.set({ screen: 'recover', recoverReason: 'unreadable', recoverDetail: boxRead.error });
+    pushLog(`could not read saved boxes: ${boxRead.error}`);
+    return;
+  }
+  boxes = boxRead.value || [];
   activeBoxId = await getMeta('activeBoxId');
 
   /* Everything before boxes existed kept one key under 'sk'. Carry it in as
@@ -1598,6 +1636,11 @@ async function boot() {
     if (!boxes.find((b) => b.id === activeBoxId)) activeBoxId = boxes[0].id;
     publishBoxes();
     await adopt(boxes.find((b) => b.id === activeBoxId).sk);
+    return;
+  }
+  if (everHadBoxes()) {
+    store.set({ screen: 'recover', recoverReason: 'cleared', recoverDetail: '' });
+    pushLog('storage read fine but the boxes are gone');
     return;
   }
   store.set({ screen: 'setup' });
@@ -2036,7 +2079,18 @@ const actions = {
       pushLog(`photo import error: ${e}`);
     }
   },
-  showDiag: () => store.set({ screen: 'diag' }),
+  showDiag: () => {
+    store.set({ screen: 'diag' });
+    /* Usage against the cap is the thing that explains an eviction after the
+     * fact, and it is cheap enough to read on the way in. */
+    try {
+      navigator.storage?.estimate?.().then((e) => {
+        const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
+        const d = store.get().diag;
+        if (d) store.set({ diag: { ...d, quota: `${mb(e.usage || 0)} of ${mb(e.quota || 0)}` } });
+      }).catch(() => {});
+    } catch {}
+  },
   /* The search lives in the store rather than in List so the header can
    * report how many of the box you are looking at. It also means the search
    * survives opening a recipe and coming back, which local state did not. */
@@ -2238,6 +2292,47 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       <${TimerPills} timers=${timers} />
     </header>`;
+}
+
+/* Shown instead of Setup when the box list should have been there and was
+ * not. Setup would ask for a key as though this were a new device, which is
+ * both wrong and destructive: answering it writes a fresh list over whatever
+ * is still in a store that only failed to open.
+ *
+ * Nothing here is lost in the sense that matters — recipes live on the relays
+ * under a key Pantry also holds — so this screen's job is to say that
+ * plainly, offer a retry before anything is written, and only then offer the
+ * way back in. */
+function Recover({ reason, detail }) {
+  return html`
+    <div class="card">
+      <h2 style="margin-top:0">${reason === 'unreadable'
+        ? 'Can\u2019t read this device\u2019s saved recipes'
+        : 'This device\u2019s saved recipes are gone'}</h2>
+      ${reason === 'unreadable' ? html`
+        <p>The app stores your recipe boxes on this device, and the browser
+          refused to open that store just now. Your recipes are safe: they
+          live on the relays, under the same key Pantry uses.</p>
+        <p class="hint">The browser said: ${detail || 'no reason given'}</p>
+        <p>Reloading usually clears it. Don\u2019t re-enter your key until
+          you\u2019ve tried \u2014 it would be written over the copy that may
+          still be down there.</p>
+      ` : html`
+        <p>The store opened fine, but the boxes this device had are no longer
+          in it. That normally means the browser cleared its site data \u2014
+          through a setting that clears on exit, a storage cleanup, or
+          \u201cclear browsing data\u201d.</p>
+        <p>Your recipes are safe: they live on the relays, under the same key
+          Pantry uses. Paste the Pantry share link again and they all come
+          back.</p>
+      `}
+      <button style="width:100%;margin-top:.6rem" onClick=${() => location.reload()}>Reload and try again</button>
+      <button class="ghost" style="width:100%;margin-top:.5rem"
+        onClick=${() => store.set({ screen: 'setup' })}>Enter a key instead</button>
+      <p class="hint" style="margin-bottom:0">
+        Diagnostics are still readable from the setup screen if you want the detail.
+      </p>
+    </div>`;
 }
 
 function Setup({ setupError }) {
@@ -2853,6 +2948,7 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           <tr><td>client id</td><td>${diag.clientId}</td></tr>
           <tr><td>clock</td><td>${diag.clock}</td></tr>
           <tr><td>storage persisted</td><td>${persisted === null ? 'unknown' : String(persisted)}</td></tr>
+          <tr><td>storage used</td><td>${diag.quota || '\u2014'}</td></tr>
           ${/* If back ever blanks the app again, this is the row to read:
                unarmed means the sentinel is missing and a press will leave. */''}
           <tr><td>back button</td><td>${backState()}</td></tr>
@@ -2919,6 +3015,7 @@ function App() {
       recipes=${s.recipes} query=${s.query} />
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
+    ${s.screen === 'recover' ? html`<${Recover} reason=${s.recoverReason} detail=${s.recoverDetail} />` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
     ${s.screen !== 'setup'
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}

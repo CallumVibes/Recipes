@@ -89,5 +89,10 @@ ok('and clears whatever was being viewed',
   backFrom({ screen: 'shop', viewing: 'abc' }).viewing === null);
 
 
+/* The recovery screen is terminal like setup: there is nothing above it, and
+ * walking off the end of the stack is what blanked the app in a PWA. */
+ok('back from the recovery screen stays put', backFrom({ screen: 'recover' }) === null);
+
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

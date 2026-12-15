@@ -489,5 +489,49 @@ section('the search belongs to the box it was typed in');
   ok('and the list it was filtering', /recipes: \[\]/.test(body));
 }
 
+section('an unreadable store is not mistaken for a new device');
+{
+  /* idb() answers undefined whether a record is missing or the database
+   * never opened. For the box list those two mean opposite things: "missing"
+   * is a first run, and "could not open" is a browser that cleared its data
+   * or refused the store. Falling through to setup on the second one asks
+   * for a key and then writes a fresh box list over whatever is still down
+   * there, so the read has to report which happened and boot has to branch
+   * on it.
+   *
+   * Comments stripped: the note above names the screens it forbids, and a
+   * rule that reads prose fires on its own documentation. */
+  const code5 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  ok('there is a read that reports failure', /async function readMeta\(/.test(code5));
+  ok('and it answers ok plus value, not just a value',
+    /return \{ ok: true, value \}/.test(code5) && /return \{ ok: false/.test(code5));
+
+  const at = code5.indexOf('async function boot()');
+  ok('boot exists', at > -1);
+  const body = at > -1 ? code5.slice(at, code5.indexOf('\n}\n', at)) : '';
+  ok('boot reads the boxes through it', /readMeta\('boxes'\)/.test(body));
+  ok('and does not read them through the forgiving one',
+    !/getMeta\('boxes'\)/.test(body));
+  ok('a failed read goes to the recovery screen',
+    /if \(!boxRead\.ok\)[\s\S]{0,200}screen: 'recover'/.test(body));
+  ok('and returns before anything can be written',
+    /screen: 'recover'[\s\S]{0,200}return;/.test(body));
+
+  /* The other half: the store opened and the boxes are genuinely gone. That
+   * is only distinguishable from a first run by something kept outside
+   * IndexedDB, which is what the breadcrumb is for. */
+  ok('a device that had boxes is told so rather than shown setup',
+    /everHadBoxes\(\)[\s\S]{0,160}screen: 'recover'/.test(body));
+  ok('the breadcrumb is set when boxes are saved',
+    /if \(boxes\.length\) markHadBoxes\(\)/.test(code5));
+  ok('and it holds no key, only the fact there was one',
+    /localStorage\.setItem\(HAD_BOXES, '1'\)/.test(code5));
+
+  ok('the recovery screen exists', /function Recover\(/.test(code5));
+  ok('and offers a reload before it offers to take a key',
+    code5.indexOf('Reload and try again') < code5.indexOf('Enter a key instead'));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

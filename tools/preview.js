@@ -114,6 +114,20 @@ const SCREENS = {
     <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
   </div>`),
 
+  recover: app(header(false) + `<div class="card">
+    <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
+    <p>The store opened fine, but the boxes this device had are no longer in it.
+      That normally means the browser cleared its site data &mdash; through a
+      setting that clears on exit, a storage cleanup, or &ldquo;clear browsing
+      data&rdquo;.</p>
+    <p>Your recipes are safe: they live on the relays, under the same key Pantry
+      uses. Paste the Pantry share link again and they all come back.</p>
+    <button style="width:100%;margin-top:.6rem">Reload and try again</button>
+    <button class="ghost" style="width:100%;margin-top:.5rem">Enter a key instead</button>
+    <p class="hint" style="margin-bottom:0">Diagnostics are still readable from the
+      setup screen if you want the detail.</p>
+  </div>`),
+
   edit: app(header(true) + `<div class="card editor">
     <div class="startrow"><button class="primary grow">Import from a link or photo</button>
       <span class="hint">or write it out</span></div>
