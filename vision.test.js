@@ -2,7 +2,7 @@
 import {
   visionRequest, recipeResponseFormat, extractContent, extractJson, readVisionResponse,
   deriveAuthSecret, signRequest, timestampFresh, AUTH_WINDOW_SECONDS, DEFAULT_VISION_MODEL,
-  repairTruncatedJson, compactToSchema,
+  repairTruncatedJson, compactToSchema, MAX_PAGES, RECIPE_PROMPT, multiPagePrompt,
 } from './vision.js';
 
 let pass = 0, fail = 0;
@@ -226,6 +226,54 @@ section('the compact shape the model is asked for');
   ok('a non-recipe object is still rejected', !readVisionResponse(reply('{"colour":"blue"}')).ok);
   ok('compactToSchema ignores something that is not the compact shape',
     compactToSchema({ foo: 1 }) === null && compactToSchema(null) === null);
+}
+
+section('a recipe photographed across more than one page');
+{
+  const A = 'data:image/webp;base64,AAA';
+  const B = 'data:image/webp;base64,BBB';
+  const C = 'data:image/webp;base64,CCC';
+  const parts = (b) => b.messages[0].content;
+  const images = (b) => parts(b).filter((p) => p.type === 'image_url').map((p) => p.image_url.url);
+
+  /* One page keeps the single-page prompt exactly as it was: the multi-page
+   * wording would be a lie about a single photograph, and this path is the
+   * one that already works. */
+  const one = visionRequest(A);
+  ok('a single image still sends one image', images(one).length === 1);
+  ok('and the unchanged prompt', parts(one)[0].text === RECIPE_PROMPT);
+  ok('a bare string is accepted as before', images(one)[0] === A);
+
+  const two = visionRequest([A, B]);
+  ok('two pages send two images', images(two).length === 2);
+  ok('in the order given', images(two)[0] === A && images(two)[1] === B);
+  ok('the text part comes first', parts(two)[0].type === 'text');
+
+  /* The failure this prevents is a confident one: handed a second page with
+   * no explanation, a model transcribes the first and stops, and the answer
+   * looks complete. */
+  const p = parts(two)[0].text;
+  ok('the prompt says how many pages there are', p.includes('2 photographs are 2 pages'));
+  ok('and that they are one recipe', /ONE recipe/.test(p));
+  ok('and warns off one-recipe-per-page', /not return one recipe per page/i.test(p));
+  ok('and keeps the original instructions', p.includes(RECIPE_PROMPT));
+
+  ok('three pages are counted correctly',
+    parts(visionRequest([A, B, C]))[0].text.includes('3 photographs are 3 pages'));
+
+  /* Each page costs its own image tokens, and the output budget is shared. */
+  ok('there is a page cap', MAX_PAGES >= 2 && MAX_PAGES <= 6);
+  ok('and it is enforced rather than advisory',
+    images(visionRequest(Array(MAX_PAGES + 3).fill(A))).length === MAX_PAGES);
+
+  ok('empty entries are dropped', images(visionRequest([A, '', null, B])).length === 2);
+  ok('an empty list sends no images', images(visionRequest([])).length === 0);
+  ok('and still sends the single-page prompt there',
+    parts(visionRequest([]))[0].text === RECIPE_PROMPT);
+
+  // The rest of the body must not drift with the page count.
+  ok('temperature stays at zero', visionRequest([A, B]).temperature === 0);
+  ok('the budget is unchanged', visionRequest([A, B]).max_tokens === visionRequest(A).max_tokens);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

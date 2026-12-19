@@ -50,6 +50,24 @@ export const RECIPE_PROMPT = [
   'No markdown, no commentary, no explanation. JSON only, starting with {.',
 ].join('\n');
 
+/* Said plainly, because the failure it prevents is a confident one: handed
+ * two pages without being told, a model will sometimes transcribe the first
+ * and stop, and the answer looks complete. Naming the count and saying the
+ * continuation carries no title of its own are the two things that stop a
+ * second page being read as a second recipe. */
+export function multiPagePrompt(count) {
+  return [
+    `The next ${count} photographs are ${count} pages of ONE recipe, in order.`,
+    'Read them together and return a single recipe covering all of them.',
+    'A later page usually continues the steps and carries no title or',
+    'ingredient list of its own; a heading like "RECIPE CONTINUED" is not a',
+    'step. Do not return one recipe per page, and do not repeat a step that',
+    'appears on more than one page.',
+    '',
+    RECIPE_PROMPT,
+  ].join('\n');
+}
+
 /* The shape above is deliberately not schema.org. The same recipe in JSON-LD
  * costs roughly twice the output tokens — every step wrapped in its own
  * {"@type":"HowToStep","text":...} — and two different models ran out of
@@ -101,8 +119,21 @@ export function recipeResponseFormat() {
   };
 }
 
-/* The request body, OpenAI-compatible, for a data: URL image. */
+/* How many pages one recipe may be photographed across.
+ *
+ * A cookbook spread is routinely two pages, and this one was three. The limit
+ * is about the token budget rather than the interface: each page costs its
+ * own image tokens on the way in, and the 6000 output tokens are shared by
+ * whatever comes back. Four pages of a dense recipe is already a lot to
+ * transcribe in one answer. */
+export const MAX_PAGES = 4;
+
+/* The request body, OpenAI-compatible. Takes one data: URL or several, in
+ * page order: a recipe that runs over a spread is still one recipe, and
+ * sending the pages separately would produce two half-recipes that nothing
+ * downstream could join back together. */
 export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL, { jsonMode = false } = {}) {
+  const pages = (Array.isArray(dataUrl) ? dataUrl : [dataUrl]).filter(Boolean).slice(0, MAX_PAGES);
   return {
     model,
     max_tokens: 6000,
@@ -116,8 +147,8 @@ export function visionRequest(dataUrl, model = DEFAULT_VISION_MODEL, { jsonMode 
     messages: [{
       role: 'user',
       content: [
-        { type: 'text', text: RECIPE_PROMPT },
-        { type: 'image_url', image_url: { url: dataUrl } },
+        { type: 'text', text: pages.length > 1 ? multiPagePrompt(pages.length) : RECIPE_PROMPT },
+        ...pages.map((url) => ({ type: 'image_url', image_url: { url } })),
       ],
     }],
   };

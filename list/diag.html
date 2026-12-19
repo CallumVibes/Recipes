@@ -262,6 +262,19 @@
 
   /* Sits beside "All to list", where you are already thinking about shopping.
      Quieter than that button on purpose: it leaves the app. */
+  /* Page thumbnails, numbered: with three of them the order is the thing you
+     need to be able to see, since a continuation page read first would put
+     the method before the ingredients. */
+  .pages { display:flex; flex-wrap:wrap; gap:.5rem; margin-bottom:.7rem; }
+  .page { position:relative; width:5.2rem; }
+  .page img { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:var(--r-sm);
+    border:1px solid var(--edge); display:block; }
+  .page .num { position:absolute; left:.25rem; bottom:.25rem; min-width:1.15rem; height:1.15rem;
+    border-radius:50%; background:var(--ink); color:var(--paper); font-size:.7rem;
+    display:flex; align-items:center; justify-content:center; }
+  .page .drop { position:absolute; top:-.4rem; right:-.4rem; width:1.5rem; height:1.5rem;
+    min-height:0; padding:0; border-radius:50%; background:var(--paper);
+    border:1px solid var(--edge); font-size:.95rem; line-height:1; }
   .pantrylink { display:inline-flex; align-items:center; gap:.35rem; flex:none;
     padding:.4rem .7rem; min-height:2.2rem; border:1px solid var(--edge);
     border-radius:var(--r-md); background:none; color:var(--soft);

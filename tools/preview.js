@@ -151,6 +151,25 @@ const SCREENS = {
       <button type="button">on-chain</button></p>
   </div>`),
 
+  pages: app(header(true) + `<div class="seg">
+    <button>Link</button><button aria-pressed="true">Photo</button></div>
+  <div class="card">
+    <div class="pages">
+      ${[1, 2, 3].map((n) => `<div class="page">
+        <img src="data:image/svg+xml;utf8,${encodeURIComponent(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="120">'
+          + '<rect width="90" height="120" fill="%23efece3"/></svg>')}" alt="" />
+        <span class="num">${n}</span><button class="drop">&times;</button></div>`).join('')}
+    </div>
+    <div class="row">
+      <label class="filebtn grow">&#128247; Add a page</label>
+      <label class="filebtn grow">Add from gallery</label>
+    </div>
+    <button class="primary" style="width:100%;margin-top:.6rem">Read 3 pages</button>
+    <button class="ghost" style="width:100%;margin-top:.4rem">Start again</button>
+    <p class="hint">All of these are read together as one recipe, in this order.</p>
+  </div>`),
+
   recover: app(header(false) + `<div class="card">
     <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
     <p>The store opened fine, but the boxes this device had are no longer in it.

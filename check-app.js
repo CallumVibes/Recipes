@@ -603,5 +603,37 @@ section('the tip addresses are the ones Pantry uses');
     /by <a href=\$\{PROFILE_URL\}/.test(sc));
 }
 
+section('photographed pages go up together');
+{
+  /* A cookbook recipe routinely runs over a spread. The pages have to reach
+   * the model in one request: sent one at a time they come back as two half
+   * recipes, and nothing downstream could join them — the second page has no
+   * title and no ingredients, so it would not even look like a failure.
+   *
+   * Comments stripped: the note above names what it forbids. */
+  const code7 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  ok('pages are collected before anything is sent', /photoPages: \[\]/.test(code7));
+  ok('adding a page does not call the model',
+    /addPhotoPage[\s\S]{0,600}?\n  \},/.test(code7)
+      && !/addPhotoPage[\s\S]{0,600}?visionRequest/.test(code7));
+  ok('the whole set is sent in one request',
+    /visionRequest\(photoPages, visionModel\)/.test(code7));
+  ok('and cleared once it lands, so the next recipe starts empty',
+    /visionBusy: false, photoPages: \[\]/.test(code7));
+
+  /* The cap lives in vision.js with the budget reasoning; the screen has to
+   * respect it rather than keep its own number. */
+  ok('the screen uses the shared cap', /photoPages\.length < MAX_PAGES/.test(code7));
+  ok('and does not invent one of its own',
+    !/photoPages\.length < [0-9]/.test(code7));
+
+  /* Order is the thing you cannot check from thumbnails alone if they are
+   * not numbered: a continuation page read first puts method before
+   * ingredients. */
+  ok('each page is numbered on screen', /class="num">\$\{i \+ 1\}/.test(code7));
+  ok('and can be removed individually', /dropPhotoPage\(i\)/.test(code7));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

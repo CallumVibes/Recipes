@@ -205,7 +205,7 @@ async function handleVision(request, env, origin) {
   }
   const raw = await request.text();
   if (raw.length > MAX_VISION_BYTES) {
-    return json({ ok: false, reason: 'that image is too large' }, 413, origin);
+    return json({ ok: false, reason: 'those photos are too large together' }, 413, origin);
   }
   const bad = await checkSignature(env, request, raw);
   if (bad) return json({ ok: false, reason: bad }, 401, origin);
