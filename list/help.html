@@ -163,7 +163,10 @@
   .tech[open] > summary { margin-bottom:.8rem; }
   .tech > .card { margin:0 0 .8rem; }
   .tech > .card:last-child { margin-bottom:0; }
-  .help-credit { text-align:center; color:var(--faint); font-size:.88rem; margin:1.5rem 0 .3rem; }
+  /* Below every card, not inside one — in the guide it read as another
+     paragraph of the guide. */
+  .credit { grid-column:1/-1; margin:.4rem 0 1.2rem; }
+  .help-credit { text-align:center; color:var(--faint); font-size:.88rem; margin:0 0 .2rem; }
   .help-credit a { color:var(--ink); font-weight:600; text-decoration:none; }
   .help-credit a:hover { text-decoration:underline; }
   .help-tip { text-align:center; color:var(--faint); font-size:.82rem; margin:.15rem 0 0; }
@@ -401,8 +404,10 @@
       own device, and the <strong>+ list</strong> buttons on a recipe keep working
       either way.</p>
     <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
+  </div>
+  <details class="card tech"><summary>Technical details</summary></details>
+  <div class="credit">
     <p class="help-credit">Vibed with 🧡 by <a href="#">Callum</a></p>
     <p class="help-tip">Free, no accounts. <button type="button">Tip cal@cake.cash</button> &middot;
       <button type="button">on-chain</button></p>
-  </div>
-  <details class="card tech"><summary>Technical details</summary></details></div></body></html>
+  </div></div></body></html>

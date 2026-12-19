@@ -586,6 +586,21 @@ section('the tip addresses are the ones Pantry uses');
     (code6.match(/bc1q[a-z0-9]+/g) || []).length === 1);
   ok('the credit links out of the app safely',
     /PROFILE_URL[\s\S]{0,120}rel="noopener noreferrer"/.test(code6));
+
+  /* Last thing on the page, below the disclosure. Inside the guide card it
+   * read as one more paragraph of the guide. */
+  const dAt = html.indexOf('function Diag(');
+  const sc = dAt > -1 ? html.slice(dAt, html.indexOf('\n}\n', dAt)) : '';
+  ok('the help screen was found', sc.length > 0);
+  ok('the credit sits below the technical disclosure',
+    sc.indexOf('</details>') > -1 && sc.indexOf('</details>') < sc.indexOf('help-credit'));
+  ok('and outside the guide card',
+    sc.indexOf('class="card guide"') < sc.indexOf('</details>'));
+
+  /* Shipped once as "byCallum": htm drops a newline between the text and the
+   * link, so the space has to be on the same line as both. */
+  ok('there is a space before the name',
+    /by <a href=\$\{PROFILE_URL\}/.test(sc));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

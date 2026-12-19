@@ -174,7 +174,10 @@
   .tech[open] > summary { margin-bottom:.8rem; }
   .tech > .card { margin:0 0 .8rem; }
   .tech > .card:last-child { margin-bottom:0; }
-  .help-credit { text-align:center; color:var(--faint); font-size:.88rem; margin:1.5rem 0 .3rem; }
+  /* Below every card, not inside one — in the guide it read as another
+     paragraph of the guide. */
+  .credit { grid-column:1/-1; margin:.4rem 0 1.2rem; }
+  .help-credit { text-align:center; color:var(--faint); font-size:.88rem; margin:0 0 .2rem; }
   .help-credit a { color:var(--ink); font-weight:600; text-decoration:none; }
   .help-credit a:hover { text-decoration:underline; }
   .help-tip { text-align:center; color:var(--faint); font-size:.82rem; margin:.15rem 0 0; }
@@ -394,7 +397,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-19.53';</script>
+<script>window.__BUILD = '2026-12-19.54';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -3005,16 +3008,6 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           as long as you have the key, the recipes come back. Take a backup
           anyway — it is the one copy that does not depend on anything else
           still working.</p>
-
-        <p class="help-credit">Vibed with 🧡 by
-          <a href=${PROFILE_URL} target="_blank" rel="noopener noreferrer">Callum</a></p>
-        <p class="help-tip">
-          Free, no accounts.
-          <button type="button" onClick=${() => actions.copyAddress(LIGHTNING_ADDRESS, 'Lightning address')}
-            >Tip ${LIGHTNING_ADDRESS}</button> ·
-          <button type="button" title="Copy the on-chain address"
-            onClick=${() => actions.copyAddress(ONCHAIN_ADDRESS, 'Bitcoin address')}>on-chain</button>
-        </p>
       </div>
 
       <details class="card tech">
@@ -3105,6 +3098,17 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
         </div>
       </div>
       </details>
+
+      <div class="credit">
+        ${/* One line, no card. The space before the name is written out:
+             a newline between the text and the link is collapsed away and
+             it shipped once as "byCallum". */''}
+        <p class="help-credit">Vibed with 🧡 by <a href=${PROFILE_URL}
+          target="_blank" rel="noopener noreferrer">Callum</a></p>
+        <p class="help-tip">Free, no accounts. <button type="button"
+          onClick=${() => actions.copyAddress(LIGHTNING_ADDRESS, 'Lightning address')}>Tip ${LIGHTNING_ADDRESS}</button> · <button type="button" title="Copy the on-chain address"
+          onClick=${() => actions.copyAddress(ONCHAIN_ADDRESS, 'Bitcoin address')}>on-chain</button></p>
+      </div>
     </div>`;
 }
 
