@@ -163,6 +163,9 @@
   .tech[open] > summary { margin-bottom:.8rem; }
   .tech > .card { margin:0 0 .8rem; }
   .tech > .card:last-child { margin-bottom:0; }
+  .toggle { display:flex; align-items:center; gap:.6rem; cursor:pointer; font-size:.9rem;
+    margin-top:.55rem; color:var(--ink); font-weight:500; }
+  .toggle input { width:1.15rem; height:1.15rem; flex:none; margin:.1rem 0 0; accent-color:var(--ink); }
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
@@ -385,5 +388,11 @@
     <h5>The shopping list</h5>
     <p>Each ingredient says whether it is already on your Pantry list.
       <strong>+ list</strong> adds it; tap it again when you already have it.</p>
+    <h5>Pantry</h5>
+    <p>The <strong>Pantry &#8599;</strong> link at the top opens your shopping list in
+      a new tab. Turn it off if you don&rsquo;t use it &mdash; this only changes your
+      own device, and the <strong>+ list</strong> buttons on a recipe keep working
+      either way.</p>
+    <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
   </div>
   <details class="card tech"><summary>Technical details</summary></details></div></body></html>

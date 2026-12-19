@@ -174,6 +174,9 @@
   .tech[open] > summary { margin-bottom:.8rem; }
   .tech > .card { margin:0 0 .8rem; }
   .tech > .card:last-child { margin-bottom:0; }
+  .toggle { display:flex; align-items:center; gap:.6rem; cursor:pointer; font-size:.9rem;
+    margin-top:.55rem; color:var(--ink); font-weight:500; }
+  .toggle input { width:1.15rem; height:1.15rem; flex:none; margin:.1rem 0 0; accent-color:var(--ink); }
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
@@ -384,7 +387,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-19.51';</script>
+<script>window.__BUILD = '2026-12-19.52';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1119,7 +1122,7 @@ const store = (() => {
   let s = {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
-    persisted: null, recoverReason: '', recoverDetail: '', scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
@@ -1599,6 +1602,11 @@ async function boot() {
   store.set({
     proxyUrl: (await getMeta('proxyUrl')) || '',
     pantryUrl: (await getMeta('pantryUrl')) || '',
+    /* Device-local, unlike the other settings. Whether you want a way through
+     * to the shopping list on your own screen is not a fact about the
+     * household, and syncing it would hide the link on everyone's phone
+     * because one person turned it off on the kitchen tablet. */
+    showPantryLink: (await getMeta('showPantryLink')) !== false,
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
     installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
@@ -2104,6 +2112,10 @@ const actions = {
    * report how many of the box you are looking at. It also means the search
    * survives opening a recipe and coming back, which local state did not. */
   setQuery: (v) => store.set({ query: v }),
+  setShowPantryLink: async (v) => {
+    store.set({ showPantryLink: !!v });
+    await setMeta('showPantryLink', !!v);
+  },
   applyUpdate: () => { pushLog('applying update'); window.__applyUpdate?.(); },
   copyAuthSecret: async () => {
     const v = store.get().authSecret;
@@ -2276,7 +2288,7 @@ function countLabel(recipes, query) {
 }
 
 function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl, nsec,
-                 recipes, query }) {
+                 recipes, query, showPantryLink }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -2290,7 +2302,7 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       </button>
       ${/* Only on the list screen: the recipe view has its own beside "All to
            list", and two of them on one screen is one too many. */''}
-      ${screen === 'list' ? html`<${PantryLink} pantryUrl=${pantryUrl} nsec=${nsec} />` : null}
+      ${screen === 'list' && showPantryLink ? html`<${PantryLink} pantryUrl=${pantryUrl} nsec=${nsec} />` : null}
       ${screen === 'list' && recipes.length ? html`<span class="rcount">${countLabel(recipes, query)}</span>` : null}
       ${/* Whatever grows here is what keeps the status at the far end. It used
            to be the title, until the title became a button and the grow went
@@ -2872,7 +2884,7 @@ const backState = () => {
   } catch { return 'history unavailable'; }
 };
 
-function Diag({ diag, logs, status, identity, persisted, updateReady, visionModel, authSecret }) {
+function Diag({ diag, logs, status, identity, persisted, updateReady, visionModel, authSecret, showPantryLink }) {
   // Measured, not assumed. An installed app and a browser tab on the same
   // device can report different widths, and a tablet's CSS pixel count
   // depends on its density — which is what decides whether columns appear.
@@ -2954,6 +2966,17 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           on public relays. Sharing a box means sharing its key — everyone
           who has it can read and edit everything in that box, and its shopping
           list too.</p>
+
+        <h5>Pantry</h5>
+        <p>The <strong>Pantry \u2197</strong> link at the top opens your shopping
+          list in a new tab. Turn it off if you don\u2019t use it \u2014 this only
+          changes your own device, and the <strong>+ list</strong> buttons on a
+          recipe keep working either way.</p>
+        <label class="toggle">
+          <input type="checkbox" checked=${showPantryLink}
+            onChange=${(e) => actions.setShowPantryLink(e.target.checked)} />
+          <span>Show the Pantry link</span>
+        </label>
 
         <h5>If something looks wrong</h5>
         <p>Recipes sync through relays, so a device that has been offline
@@ -3076,7 +3099,7 @@ function App() {
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
       updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
-      pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
+      pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} />
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
@@ -3096,6 +3119,7 @@ function App() {
         visionError=${s.visionError} visionModel=${s.visionModel} importMode=${s.importMode} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
         identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady}
+        showPantryLink=${s.showPantryLink}
         visionModel=${s.visionModel} authSecret=${s.authSecret} />` : null}
     ${s.toast ? html`<div class="toast">
         ${s.toast}

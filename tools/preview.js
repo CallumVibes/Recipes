@@ -137,6 +137,12 @@ const SCREENS = {
     <h5>The shopping list</h5>
     <p>Each ingredient says whether it is already on your Pantry list.
       <strong>+ list</strong> adds it; tap it again when you already have it.</p>
+    <h5>Pantry</h5>
+    <p>The <strong>Pantry &#8599;</strong> link at the top opens your shopping list in
+      a new tab. Turn it off if you don&rsquo;t use it &mdash; this only changes your
+      own device, and the <strong>+ list</strong> buttons on a recipe keep working
+      either way.</p>
+    <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
   </div>
   <details class="card tech"><summary>Technical details</summary></details>`),
 

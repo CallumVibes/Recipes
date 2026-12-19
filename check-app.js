@@ -558,6 +558,12 @@ section('the help screen is in the order it reads');
   ok('and the guide is not inside the disclosure', guide < tech,
     `guide at ${guide}, details at ${tech}`);
   ok('the disclosure is shut until it is opened', !/<details class="card tech" open/.test(screen));
+
+  /* The one setting on this screen sits inside the guide, beside the text
+   * explaining what it does, which is where Pantry puts the mirror of it. */
+  const toggle = screen.indexOf('setShowPantryLink');
+  ok('the Pantry toggle is on this screen', toggle > -1);
+  ok('and inside the guide rather than out on its own', toggle > guide && toggle < tech);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
