@@ -168,6 +168,15 @@
   .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
              color:inherit; cursor:pointer; }
   .boxrow.active .boxname { font-weight:600; }
+  /* The technical half of the help screen. A disclosure rather than a
+     delete: these numbers are how every awkward bug this month was found. */
+  .tech > summary { cursor:pointer; font-weight:600; font-size:.95rem; padding:.2rem 0; }
+  .tech[open] > summary { margin-bottom:.8rem; }
+  .tech > .card { margin:0 0 .8rem; }
+  .tech > .card:last-child { margin-bottom:0; }
+  .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
+  .guide h5:first-of-type { margin-top:.4rem; }
+  .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
   .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
   .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
           padding:1.2rem; background:#231f1af2; overflow:auto;
@@ -375,7 +384,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-15.49';</script>
+<script>window.__BUILD = '2026-12-19.50';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2244,6 +2253,10 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
                 <button class="primary" onClick=${() => actions.joinBoxWith(joinText)}>Join</button>
               </div>`
             : html`<button class="ghost" onClick=${() => setJoinOpen(true)}>Join with a link</button>`}
+          ${/* Was the "Copy share link" button on the diagnostics screen,
+               which is where nobody would look for it and which is now behind
+               a disclosure. Inviting someone is not a diagnostic. */''}
+          <button class="ghost" onClick=${actions.copyLink}>Share this box</button>
           <button class="primary" onClick=${actions.addBoxNew}>Add a new box</button>
           <p class="hint" style="margin:.6rem 0 0">
             A new box gets its own key, so nothing in it reaches anyone until you share that box's link.
@@ -2901,10 +2914,61 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
         </p>
       </div>
 
+      ${/* Kept, not deleted. Every awkward bug this month — the oversized
+           shopping list, the back button, the stale service worker — was
+           found by reading these numbers, and none of them could have been
+           found without. They are simply not what this screen is for, so
+           they sit behind one tap. */''}
+      <details class="card tech">
+        <summary>Technical details</summary>
+
+      <div class="card guide">
+        <h4>How to use Recipes</h4>
+
+        <h5>Adding a recipe</h5>
+        <p>Tap <strong>+ Recipe</strong>. Paste a link to a recipe page and it
+          reads the ingredients and steps off it. Or photograph a cookbook page
+          and it reads those instead. Either way you get a draft you can edit
+          before saving, and anything it got wrong you can fix by hand.</p>
+
+        <h5>Cooking from it</h5>
+        <p>Open a recipe and change <strong>serves</strong> — every quantity
+          moves with it. <strong>Start cooking</strong> gives you the steps one
+          at a time, keeps the screen awake, and turns any time mentioned in a
+          step into a timer you can start. Several can run at once.</p>
+
+        <h5>The shopping list</h5>
+        <p>Each ingredient says whether it is already on your Pantry list.
+          <strong>+ list</strong> adds it, scaled to the servings you picked.
+          Once it is on, tap it again when you already have it — that ticks
+          it off in Pantry. <strong>All to list</strong> does the whole recipe.
+          <strong>Pantry ↗</strong> opens the list itself.</p>
+
+        <h5>Finding things</h5>
+        <p>Search by name, ingredient, tag, or meal — typing
+          <em>dinner</em> finds mains even when the site that wrote the recipe
+          called it something else. The star marks a favourite, and favourites
+          sort to the top.</p>
+
+        <h5>Boxes</h5>
+        <p>Tap <strong>Recipes ▾</strong> at the top to switch between
+          boxes, rename one, or start another. Each box is a separate key, so a
+          box you keep to yourself stays private even though everything lives
+          on public relays. Sharing a box means sharing its key — everyone
+          who has it can read and edit everything in that box, and its shopping
+          list too.</p>
+
+        <h5>If something looks wrong</h5>
+        <p>Recipes sync through relays, so a device that has been offline
+          catches up when it reconnects. Nothing is stored only on this phone:
+          as long as you have the key, the recipes come back. Take a backup
+          anyway — it is the one copy that does not depend on anything else
+          still working.</p>
+      </div>
+
       <div class="card">
         <div class="row" style="margin-bottom:.6rem">
           <button onClick=${actions.refresh}>Pull now</button>
-          <button onClick=${actions.copyLink}>Copy share link</button>
           <button onClick=${actions.forceUpdate}>Force update</button>
           <button onClick=${actions.copyAuthSecret}>Copy auth secret</button>
         </div>
@@ -2986,6 +3050,7 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           ${logs.length === 0 ? 'nothing logged yet' : null}
         </div>
       </div>
+      </details>
     </div>`;
 }
 

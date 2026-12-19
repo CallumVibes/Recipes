@@ -157,6 +157,15 @@
   .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
              color:inherit; cursor:pointer; }
   .boxrow.active .boxname { font-weight:600; }
+  /* The technical half of the help screen. A disclosure rather than a
+     delete: these numbers are how every awkward bug this month was found. */
+  .tech > summary { cursor:pointer; font-weight:600; font-size:.95rem; padding:.2rem 0; }
+  .tech[open] > summary { margin-bottom:.8rem; }
+  .tech > .card { margin:0 0 .8rem; }
+  .tech > .card:last-child { margin-bottom:0; }
+  .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
+  .guide h5:first-of-type { margin-top:.4rem; }
+  .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
   .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
   .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
           padding:1.2rem; background:#231f1af2; overflow:auto;

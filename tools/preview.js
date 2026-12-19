@@ -114,6 +114,32 @@ const SCREENS = {
     <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
   </div>`),
 
+  help: app(header(true) + `<div class="card">
+    <h4>Backup</h4>
+    <p class="hint" style="margin:0 0 .6rem">24 recipes, saved as one file. Plain
+      JSON &mdash; readable without this app, and it carries no key, so keep it
+      wherever you keep anything else of yours.</p>
+    <div class="row"><button class="primary">Save a backup</button>
+      <label class="filebtn">Restore</label></div>
+    <p class="hint" style="margin:.5rem 0 0">Restoring adds what is missing and
+      leaves alone anything already here.</p>
+  </div>
+  <div class="card guide">
+    <h4>How to use Recipes</h4>
+    <h5>Adding a recipe</h5>
+    <p>Tap <strong>+ Recipe</strong>. Paste a link to a recipe page and it reads
+      the ingredients and steps off it. Or photograph a cookbook page and it reads
+      those instead.</p>
+    <h5>Cooking from it</h5>
+    <p>Open a recipe and change <strong>serves</strong> &mdash; every quantity moves
+      with it. <strong>Start cooking</strong> keeps the screen awake and turns any
+      time mentioned in a step into a timer.</p>
+    <h5>The shopping list</h5>
+    <p>Each ingredient says whether it is already on your Pantry list.
+      <strong>+ list</strong> adds it; tap it again when you already have it.</p>
+  </div>
+  <details class="card tech"><summary>Technical details</summary></details>`),
+
   recover: app(header(false) + `<div class="card">
     <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
     <p>The store opened fine, but the boxes this device had are no longer in it.
