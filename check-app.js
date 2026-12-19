@@ -533,5 +533,32 @@ section('an unreadable store is not mistaken for a new device');
     code5.indexOf('Reload and try again') < code5.indexOf('Enter a key instead'));
 }
 
+section('the help screen is in the order it reads');
+{
+  /* Shipped with the how-to tucked inside "Technical details", because the
+   * <details> wrapper was inserted ahead of the guide rather than after it.
+   * The preview fixture had the order right while the app had it wrong, so
+   * rendering it looked correct — the fixture is hand-written markup against
+   * a live stylesheet and can only ever confirm the stylesheet.
+   *
+   * Pin the order in the source instead: backup first, guide second, numbers
+   * behind the disclosure, guide not inside it. */
+  const diagAt = html.indexOf('function Diag(');
+  ok('the help screen exists', diagAt > -1);
+  const screen = diagAt > -1 ? html.slice(diagAt, html.indexOf('\n}\n', diagAt)) : '';
+
+  const backup = screen.indexOf('<h4>Backup</h4>');
+  const guide = screen.indexOf('class="card guide"');
+  const tech = screen.indexOf('<details class="card tech">');
+  const close = screen.indexOf('</details>');
+
+  ok('backup comes first', backup > -1 && backup < guide);
+  ok('then the guide', guide > -1 && guide < tech);
+  ok('then the technical disclosure', tech > -1 && tech < close);
+  ok('and the guide is not inside the disclosure', guide < tech,
+    `guide at ${guide}, details at ${tech}`);
+  ok('the disclosure is shut until it is opened', !/<details class="card tech" open/.test(screen));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
