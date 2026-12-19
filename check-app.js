@@ -566,5 +566,27 @@ section('the help screen is in the order it reads');
   ok('and inside the guide rather than out on its own', toggle > guide && toggle < tech);
 }
 
+section('the tip addresses are the ones Pantry uses');
+{
+  /* Pinned by value on purpose. These are payment addresses: a typo sends
+   * someone's money to nobody, or to somebody else, and nothing else in the
+   * app would notice. Copied from Pantry's source rather than read off a
+   * screenshot, and a change to either should be deliberate enough to come
+   * with a change here. */
+  ok('the lightning address is unchanged',
+    /const LIGHTNING_ADDRESS = 'cal@cake\.cash';/.test(html));
+  ok('the on-chain address is unchanged',
+    /const ONCHAIN_ADDRESS = 'bc1qhnvyhlkznnswsptf6vdxuynvszgj8ksx3hy5jg';/.test(html));
+
+  /* And used by name, so there is one copy of each to get wrong. */
+  const code6 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  ok('the lightning address appears once, as a constant',
+    (code6.match(/cal@cake\.cash/g) || []).length === 1);
+  ok('and the on-chain address once',
+    (code6.match(/bc1q[a-z0-9]+/g) || []).length === 1);
+  ok('the credit links out of the app safely',
+    /PROFILE_URL[\s\S]{0,120}rel="noopener noreferrer"/.test(code6));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);

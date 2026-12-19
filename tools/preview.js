@@ -143,6 +143,9 @@ const SCREENS = {
       own device, and the <strong>+ list</strong> buttons on a recipe keep working
       either way.</p>
     <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
+    <p class="help-credit">Vibed with 🧡 by <a href="#">Callum</a></p>
+    <p class="help-tip">Free, no accounts. <button type="button">Tip cal@cake.cash</button> &middot;
+      <button type="button">on-chain</button></p>
   </div>
   <details class="card tech"><summary>Technical details</summary></details>`),
 
