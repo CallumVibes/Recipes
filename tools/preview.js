@@ -89,11 +89,6 @@ const SCREENS = {
         <button class="star on">&#9733;</button>
       </div>
     </div>
-    <div class="picrow">
-      <label class="filebtn">&#128247; Retake</label>
-      <label class="filebtn">Choose another</label>
-      <button class="ghost">Remove</button>
-    </div>
     <div class="meta" style="font-size:.82rem;color:var(--faint)">soup, vegan, batch</div>
     <div class="servings"><span class="slabel">How many does this make?</span>
       <button class="step">&minus;</button><span class="scount">4</span><button class="step">+</button>

@@ -410,7 +410,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-19.55';</script>
+<script>window.__BUILD = '2026-12-20.56';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1838,23 +1838,6 @@ const actions = {
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
   },
-  setRecipeImage: async (id, file) => {
-    if (!file) return;
-    try {
-      const dataUrl = await recipeThumbnail(file);
-      if (!dataUrl) { showToast('That picture would not compress small enough'); return; }
-      sync.mutate(id, (r, c) => (r ? setFields(r, c, { image: dataUrl }) : r));
-      pushLog(`picture set on ${id} (${Math.round(dataUrl.length / 1024)} KB)`);
-      showToast('Picture added');
-    } catch (e) {
-      showToast('Could not read that picture');
-      pushLog(`picture failed: ${e}`);
-    }
-  },
-  clearRecipeImage: (id) => {
-    sync.mutate(id, (r, c) => (r ? setFields(r, c, { image: '' }) : r));
-    showToast('Picture removed');
-  },
   install: async () => {
     if (!installPrompt) return;
     const p = installPrompt;
@@ -2543,12 +2526,6 @@ function PantryLink({ pantryUrl, nsec }) {
 }
 
 function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl, nsec }) {
-  const hasPic = !!imageOf(recipe);
-  const pickImage = (e) => {
-    const f = e.target.files?.[0];
-    e.target.value = '';            // so the same file can be picked twice
-    actions.setRecipeImage(recipe.id, f);
-  };
   if (!recipe) return html`<div class="empty">Gone.</div>`;
   const ings = ingredientsOf(recipe);
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
@@ -2570,21 +2547,6 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
         </div>
       </div>
 
-      ${/* On the recipe rather than in the editor: the picture is of the
-          dinner you just made, and writing it straight through means it is
-          on the other devices before the plates are cleared.
-
-          Two inputs rather than one, as on the import screen. capture=
-          sends Android straight to the camera, which is right for a dish
-          in front of you and no use at all for one photographed last
-          week. */''}
-      <div class="picrow">
-        <label class="filebtn">\u{1F4F7} ${hasPic ? 'Retake' : 'Take a photo'}
-          <input type="file" accept="image/*" capture="environment" onChange=${pickImage} /></label>
-        <label class="filebtn">${hasPic ? 'Choose another' : 'Choose an image'}
-          <input type="file" accept="image/*" onChange=${pickImage} /></label>
-        ${hasPic ? html`<button class="ghost" onClick=${() => actions.clearRecipeImage(recipe.id)}>Remove</button>` : null}
-      </div>
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${ings.length ? html`
         <div class="servings">

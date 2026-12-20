@@ -635,5 +635,31 @@ section('photographed pages go up together');
   ok('and can be removed individually', /dropPhotoPage\(i\)/.test(code7));
 }
 
+section('changing a recipe happens in the editor');
+{
+  /* The view screen had its own Retake / Choose another / Remove row, on the
+   * reasoning that a picture of the dinner you just made should go straight
+   * through without opening the editor. In practice it sat under every
+   * recipe you merely opened to read, three buttons wide, offering to
+   * replace a picture nobody was editing. The editor has the same controls
+   * and is where changing a recipe already happens.
+   *
+   * The two actions behind it went with it rather than being left for
+   * something to call later: nothing else used them. */
+  const vAt = html.indexOf('function View(');
+  ok('the view screen exists', vAt > -1);
+  const view = vAt > -1 ? html.slice(vAt, html.indexOf('\nfunction ', vAt + 10)) : '';
+  ok('it takes no file input', !/<input type="file"/.test(view));
+  ok('and offers no way to change the picture',
+    !/setRecipeImage|clearRecipeImage|picrow/.test(view));
+
+  /* The editor still does both, or this moved the feature rather than the
+   * buttons. */
+  const eAt = html.indexOf('function Edit(');
+  const editor = eAt > -1 ? html.slice(eAt, html.indexOf('\nfunction ', eAt + 10)) : '';
+  ok('the editor can add a picture', /<input type="file"/.test(editor));
+  ok('and remove one', /dropPic/.test(editor));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
