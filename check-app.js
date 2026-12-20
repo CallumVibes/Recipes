@@ -827,5 +827,43 @@ section('stored names survived the rename');
   ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
+section('everything the page calls, the page can reach');
+{
+  /* This file is a static audit of index.html and it let a ReferenceError
+   * ship. difficultyOf was added to crdt.js, called from a recipe card, and
+   * never added to the import list — every rule here passed, every suite
+   * passed, and the app would not boot.
+   *
+   * Nothing caught it because nothing was looking. Rules that check for the
+   * presence of things cannot see an absence nobody named. So: read what the
+   * local modules export, and require that anything index.html calls by one
+   * of those names is actually imported from the module that has it. */
+  const localImports = {};
+  for (const m of html.matchAll(/import \{([^}]*)\} from '\.\/([\w.-]+\.js)';/g)) {
+    const names = m[1].split(',').map((x) => x.trim().split(/\s+as\s+/)[0].trim()).filter(Boolean);
+    localImports[m[2]] = new Set(names);
+  }
+  ok('the local module imports were found', Object.keys(localImports).length >= 3);
+
+  const missing = [];
+  for (const file of Object.keys(localImports)) {
+    let src = '';
+    try { src = readFileSync(file, 'utf8'); } catch { continue; }
+    const exported = new Set();
+    for (const e of src.matchAll(/^export (?:async )?function (\w+)/gm)) exported.add(e[1]);
+    for (const e of src.matchAll(/^export const (\w+)/gm)) exported.add(e[1]);
+    for (const name of exported) {
+      if (localImports[file].has(name)) continue;
+      // Imported under another name from this module? Then it is reachable.
+      if (new RegExp(`\\b${name} as \\w+`).test(html)) continue;
+      // Defined in the page itself under the same name? Also reachable.
+      if (new RegExp(`(?:function|const|let|var|class) ${name}\\b`).test(html)) continue;
+      // Not preceded by a dot: Date.now() is not a call to crdt's now().
+      if (new RegExp(`(?<![.\\w$])${name}\\s*\\(`).test(html)) missing.push(`${name} (${file})`);
+    }
+  }
+  ok('nothing is called that was never imported', missing.length === 0, missing.join(', '));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
