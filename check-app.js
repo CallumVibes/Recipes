@@ -633,6 +633,33 @@ section('photographed pages go up together');
    * ingredients. */
   ok('each page is numbered on screen', /class="num">\$\{i \+ 1\}/.test(code7));
   ok('and can be removed individually', /dropPhotoPage\(i\)/.test(code7));
+
+  /* The picture of the dish is deliberately not one of the pages. Sending it
+   * would spend image tokens on a photograph with no text and invite the
+   * model to describe a cake it cannot read, and a page of ingredients makes
+   * a poor thumbnail in the other direction. */
+  ok('the dish photo is held apart from the pages', /dishPhoto: ''/.test(code7));
+  ok('and is not sent to the model',
+    !/visionRequest\([^)]*dishPhoto/.test(code7));
+  ok('it reaches the draft through the parking slot the link import uses',
+    /if \(dishPhoto\) pendingPicture = \{ id: draft\.id, dataUrl: dishPhoto \}/.test(code7));
+  /* Anchored on the success path, not just on the string: the same pair
+   * appears in clearPhotoPages, and the first version of this rule matched
+   * there and passed while the import kept the photo for the next recipe. */
+  ok('and is cleared with the pages once it lands',
+    /visionBusy: false, photoPages: \[\], dishPhoto: ''/.test(code7));
+  ok('starting again drops it too',
+    /clearPhotoPages: \(\) => store\.set\(\{ photoPages: \[\], dishPhoto: ''/.test(code7));
+
+  /* It is compressed when picked, not at save: "it will not fit" is worth
+   * hearing while you still have the book open. */
+  ok('the dish photo goes through the same ladder as the editor\u2019s',
+    /setDishPhoto[\s\S]{0,400}?recipeThumbnail\(file\)/.test(code7));
+
+  /* A parked picture used to appear only after Save, because the editor
+   * seeded its state from the saved recipe alone. */
+  ok('the editor shows a parked picture before it is saved',
+    /const \[pic, setPic\] = useState\(parked\)/.test(code7));
 }
 
 section('changing a recipe happens in the editor');

@@ -160,6 +160,15 @@ const SCREENS = {
       <label class="filebtn grow">&#128247; Add a page</label>
       <label class="filebtn grow">Add from gallery</label>
     </div>
+    <div class="dish">
+      <div class="dishtext"><strong>Picture of the dish</strong>
+        <span class="hint">Optional. In a cookbook it is usually the facing page.
+          It becomes the recipe&rsquo;s picture and is not read for text.</span></div>
+    </div>
+    <div class="row">
+      <label class="filebtn grow">&#128247; Take a photo</label>
+      <label class="filebtn grow">Choose an image</label>
+    </div>
     <button class="primary" style="width:100%;margin-top:.6rem">Read 3 pages</button>
     <button class="ghost" style="width:100%;margin-top:.4rem">Start again</button>
     <p class="hint">All of these are read together as one recipe, in this order.</p>
