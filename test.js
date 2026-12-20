@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeCookbook, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
+  parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -668,6 +668,63 @@ section('how hard a recipe looks');
 
   ok('there are three levels and no more',
     new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);
+}
+
+section('overriding how hard a recipe looks');
+{
+  /* One easy recipe by the count, so any Hard below can only have come from
+   * the stored field, and one hard one for the reverse. */
+  const easy = { ingredients: { v: [{ n: 'salt', q: '' }] }, steps: { v: ['Stir.'] } };
+  const hard = {
+    ingredients: { v: Array.from({ length: 20 }, (_, i) => ({ n: `ing${i}`, q: '' })) },
+    steps: { v: Array.from({ length: 14 }, () => 'Temper the chocolate carefully and well.') },
+  };
+  const with_ = (r, v) => ({ ...r, difficulty: { v, t: 1, c: 'a' } });
+
+  ok('the count stands when nothing is set', difficultyOf(easy).level === 1);
+  ok('and is marked as not set', difficultyOf(easy).set === false);
+
+  ok('a stored level overrules a low count', difficultyOf(with_(easy, '3')).label === 'Hard');
+  ok('and overrules a high one', difficultyOf(with_(hard, '1')).label === 'Easy');
+  ok('an overridden recipe says it was set', difficultyOf(with_(easy, '3')).set === true);
+
+  ok('empty means Auto, not Easy', difficultyOf(with_(hard, '')).level === difficultyOf(hard).level);
+
+  /* The field is a string in a register that syncs and round-trips through a
+   * JSON file somebody may have edited. Anything that is not 1, 2 or 3 has to
+   * fall back to counting rather than crash or invent a fourth level. */
+  for (const junk of [null, undefined, 0, 4, -1, '2.5', 'Hard', ' ', [], {}, NaN, '03']) {
+    ok(`junk (${JSON.stringify(junk)}) falls back to the count`,
+      difficultyOf(with_(hard, junk)).level === difficultyOf(hard).level, String(junk));
+  }
+  ok('except that a padded number is still a number', asLevel(' 2 ') === '2');
+  ok('and a real number works as well as a string', asLevel(3) === '3');
+
+  /* A set level is no use if it does not survive the trip to the tablet. */
+  {
+    const a = setFields(newRecipe('a', { title: 'Pie' }), 'a', { difficulty: '3' });
+    const b = JSON.parse(JSON.stringify(a));
+    ok('an override survives a merge with an untouched copy',
+      difficultyOf(mergeRecipe(a, b)).label === 'Hard');
+
+    const later = setFields(a, 'b', { difficulty: '' });
+    ok('and clearing it on one device clears it on both',
+      difficultyOf(mergeRecipe(a, later)).set === false);
+  }
+
+  /* And no use if a restore quietly drops it. */
+  {
+    const r = setFields(newRecipe('a', { title: 'Choux buns' }), 'a', { difficulty: '1' });
+    const file = exportRecipes([r]);
+    ok('a backup carries the override', file.recipes[0].difficulty === '1');
+    const back = recipesFromBackup(file, []);
+    ok('and a restore puts it back', back.fields[0].difficulty === '1');
+    ok('so the restored recipe reads the same',
+      difficultyOf(newRecipe('b', back.fields[0])).label === 'Easy');
+  }
+
+  ok('a backup of a counted recipe carries no override',
+    exportRecipes([newRecipe('a', { title: 'Toast' })]).recipes[0].difficulty === '');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

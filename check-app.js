@@ -850,6 +850,35 @@ section('stored names survived the rename');
   ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
+section('a difficulty you pick is a difficulty that gets saved');
+{
+  /* The failure this guards is a control that renders, highlights on tap,
+   * and is dropped on the way to the recipe — the form looks right and the
+   * card never changes. Four links in that chain, each pinned by what it
+   * must carry rather than by how it is written.
+   *
+   * Pin the chain, not the widget: the row could become a <select> or a
+   * slider tomorrow and every rule here should still hold. */
+  ok('the editor can set a level',
+    /difficulty: String\(i \+ 1\)/.test(html));
+  ok('and can put it back to Auto',
+    /difficulty: ''/.test(html));
+  ok('what is saved comes from the draft, not from the count',
+    /difficulty: asLevel\(draft\.difficulty\)/.test(html));
+  ok('and reopening the editor shows what was saved',
+    /difficulty: asLevel\(r\.difficulty\?\.v\)/.test(html));
+
+  /* The Auto button names the counted level. If it ever read the draft's own
+   * difficulty it would echo the override back as the thing being overridden,
+   * and Auto would look like it had been chosen already. */
+  const counted = html.match(/const counted = useMemo\([\s\S]*?\}\), \[[^\]]*\]\);/);
+  ok('the Auto label is computed', !!counted);
+  ok('and never from the field it is offering to replace',
+    // `difficultyOf` contains the word, so match the field's own uses:
+    // reading it off the draft, or passing it into the derivation.
+    !!counted && !/d\.difficulty|difficulty\s*:/.test(counted[0]));
+}
+
 section('everything the page calls, the page can reach');
 {
   /* This file is a static audit of index.html and it let a ReferenceError

@@ -49,12 +49,13 @@ export function mergeReg(a, b) {
  * That is the deliberate trade — element-wise would need a sequence CRDT, and
  * in a household the realistic conflict is "two people opened the same recipe",
  * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
-export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'deleted'];
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'difficulty', 'deleted'];
 const EMPTY_REG = { v: '', t: 0, c: '' };
 const MISSING = {
   ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' },
   image: { v: '', t: 0, c: '' },
-  favourite: { v: false, t: 0, c: '' }, deleted: { v: false, t: 0, c: '' },
+  favourite: { v: false, t: 0, c: '' }, difficulty: { v: '', t: 0, c: '' },
+  deleted: { v: false, t: 0, c: '' },
 };
 const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
 
@@ -70,6 +71,7 @@ export function newRecipe(c, f = {}, rng) {
     steps: reg(f.steps || [], c),
     image: reg(f.image || '', c),
     favourite: reg(f.favourite || false, c),
+    difficulty: reg(asLevel(f.difficulty) || '', c),
     deleted: reg(false, c),
   };
 }
@@ -218,6 +220,7 @@ export function exportRecipes(cookbook) {
       ingredients: ingredientsOf(r),
       steps: stepsOf(r),
       favourite: !!field(r, 'favourite').v,
+      difficulty: field(r, 'difficulty').v || '',
       image: imageOf(r),
     })),
   };
@@ -261,6 +264,7 @@ export function recipesFromBackup(obj, existingTitles) {
       ingredients,
       steps,
       favourite: !!r.favourite,
+      difficulty: asLevel(r.difficulty),
       image: typeof r.image === 'string' ? r.image : '',
     });
   }
@@ -569,14 +573,33 @@ export function formatIngredient(ing, factor = 1) {
 /* Cookbooks print a difficulty and recipe sites almost never do, so for the
  * 24 recipes already here there is nothing to read — it has to be derived.
  *
- * Derived, not stored. An estimate written into the recipe would be wrong
- * once and then wrong forever, surviving every edit that should have changed
- * it; computed on read it follows the recipe. It is also why this says
- * "looks" rather than "is": it is counting, not judging.
+ * Derived by default, and the derivation follows the recipe: an estimate
+ * written in at import would be wrong once and then wrong forever, surviving
+ * every edit that should have changed it.
+ *
+ * But counting is not judging, and the cook knows which it is. So there is
+ * one stored field, written only when somebody picks a level in the editor,
+ * and cleared back to derived by picking Auto. The staleness argument above
+ * still applies to it — an override does survive later edits — and that is
+ * the point: it is the cook overruling the count, not a second guess at it.
  *
  * Three levels, because the honest resolution of counting ingredients is not
  * ten. A number out of ten implies the app knows something it does not.
  */
+
+/* The only shape the stored field may take: '', '1', '2' or '3'. Anything
+ * else — a number, a stray label, whatever a hand-edited backup carries —
+ * folds to '' and the recipe goes back to being counted. */
+export function asLevel(v) {
+  /* Exact match, not parseInt: parseInt('2.5') is 2 and parseInt('03') is 3,
+   * and silently rounding somebody's hand-edited backup into a level it does
+   * not say is worse than ignoring it and counting instead. */
+  if (typeof v === 'number') return v === 1 || v === 2 || v === 3 ? String(v) : '';
+  const t = String(v == null ? '' : v).trim();
+  return t === '1' || t === '2' || t === '3' ? t : '';
+}
+
+export const LEVEL_LABELS = ['Easy', 'Medium', 'Hard'];
 const FIDDLY = new RegExp([
   // Techniques that go wrong rather than just take time. A long braise is
   // easy and slow; caramel is quick and unforgiving.
@@ -593,6 +616,14 @@ const FIDDLY = new RegExp([
 ].join('|'), 'i');
 
 export function difficultyOf(recipe) {
+  /* Set by hand wins outright, and says so, so the card can mark it and the
+   * editor can show which one is selected. */
+  const chosen = asLevel(field(recipe, 'difficulty').v);
+  if (chosen) {
+    const level = Number(chosen);
+    return { level, label: LEVEL_LABELS[level - 1], fiddly: false, set: true };
+  }
+
   const ings = ingredientsOf(recipe).length;
   const steps = stepsOf(recipe);
   // steps are plain strings, not objects — stepsOf filters to strings
@@ -612,5 +643,5 @@ export function difficultyOf(recipe) {
   if (fiddly) score += 2;
 
   const level = score >= 5 ? 3 : score >= 2 ? 2 : 1;
-  return { level, label: ['Easy', 'Medium', 'Hard'][level - 1], fiddly };
+  return { level, label: LEVEL_LABELS[level - 1], fiddly, set: false };
 }

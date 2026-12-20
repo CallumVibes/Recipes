@@ -143,6 +143,13 @@
           display:block; background:var(--line); }
   @media (max-width:26rem) { .hero { width:7.5rem; height:5.6rem; } }
   .picrow { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
+  /* Buttons, not a <select>: this gets used on a tablet with wet hands, and a
+     native picker on Android is a full-screen modal for a four-way choice.
+     Wraps rather than shrinks — below about 330px the four sit two-by-two
+     instead of turning into unreadable slivers. */
+  .levelrow { display:flex; gap:.4rem; flex-wrap:wrap; margin:.5rem 0 .2rem; }
+  .levelrow button { flex:1 1 4.5rem; min-height:2.9rem; padding:.4rem .5rem; font-size:.92rem; }
+  .levelrow button.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
   .editor label .hint { font-weight:400; }
   .startrow { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; flex-wrap:wrap; }
   /* Save follows the page rather than sitting under the fold: the two long
@@ -468,7 +475,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.67';</script>
+<script>window.__BUILD = '2026-12-20.68';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -594,6 +601,7 @@ import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
   ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup, tileFor, difficultyOf,
+  asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
@@ -1896,6 +1904,8 @@ const actions = {
       notes: draft.notes,
       ingredients: draft.ingredients.split('\n').map(parseIngredientLine).filter(Boolean),
       steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
+      // '' puts the recipe back to being counted; see difficultyOf.
+      difficulty: asLevel(draft.difficulty),
     };
     // A picture fetched during the import, which landed while this was
     // still a draft and so could not be written anywhere else.
@@ -2310,6 +2320,7 @@ function draftFromFields(f) {
     notes: f.notes || '',
     ingredients: (f.ingredients || []).map((i) => formatIngredient(i)).join('\n'),
     steps: (f.steps || []).join('\n'),
+    difficulty: asLevel(f.difficulty),
   };
 }
 
@@ -2322,6 +2333,7 @@ function draftFrom(r) {
     notes: r.notes?.v || '',
     ingredients: ingredientsOf(r).map((i) => formatIngredient(i)).join('\n'),
     steps: stepsOf(r).join('\n'),
+    difficulty: asLevel(r.difficulty?.v),
   };
 }
 
@@ -2874,12 +2886,16 @@ function List({ recipes, status, query }) {
                 onClick=${(e) => { e.stopPropagation(); actions.toggleFavourite(r.id); }}>
                 ${r.favourite?.v ? '★' : '☆'}
               </button>
-              ${/* Derived on read, never stored — see difficultyOf. The dots
-                   carry the level for a glance; the word carries it for
-                   anyone who cannot tell three greys apart. */''}
-              <span class=${`hard h${hard.level}`} title=${hard.fiddly
-                ? `${hard.label} \u2014 there is a step that needs watching`
-                : hard.label}>
+              ${/* Counted on read unless somebody set it in the editor — see
+                   difficultyOf. The dots carry the level for a glance; the
+                   word carries it for anyone who cannot tell three greys
+                   apart. Both look the same whichever way the level was
+                   arrived at: the cook's answer is not a second-class one. */''}
+              <span class=${`hard h${hard.level}`} title=${hard.set
+                ? `${hard.label} \u2014 you set this`
+                : hard.fiddly
+                  ? `${hard.label} \u2014 there is a step that needs watching`
+                  : hard.label}>
                 <span class="pips" aria-hidden="true">
                   ${[1, 2, 3].map((n) => html`<i class=${n <= hard.level ? 'on' : ''}></i>`)}
                 </span>
@@ -3124,6 +3140,15 @@ function Edit({ editing, isNew }) {
   }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
 
+  /* What Auto would give for the form as it stands right now, not for the
+   * saved recipe — paste in ten more ingredients and the Auto button moves
+   * while you watch. Built from the draft's own text, with difficulty left
+   * out so this can never read back its own answer. */
+  const counted = useMemo(() => difficultyOf({
+    ingredients: { v: d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean) },
+    steps: { v: d.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean) },
+  }), [d.ingredients, d.steps]);
+
   const saved = imageOf(sync.cookbook[d.id]);
   const shown = pic === null ? saved : pic;
   const pickPic = async (e) => {
@@ -3159,6 +3184,19 @@ function Edit({ editing, isNew }) {
           <input value=${d.servings} onInput=${set('servings')} placeholder="4" /></div>
         <div class="grow"><label>Tags</label>
           <input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
+      </div>
+
+      ${/* Auto names what the counting arrived at, so picking a level is a
+           visible disagreement with something rather than a guess into
+           space — and so the label on the card is never a surprise. */''}
+      <label>Difficulty</label>
+      <div class="levelrow" role="group" aria-label="Difficulty">
+        <button class=${d.difficulty ? '' : 'on'} aria-pressed=${!d.difficulty}
+          onClick=${() => setD({ ...d, difficulty: '' })}>Auto — ${counted.label}</button>
+        ${LEVEL_LABELS.map((label, i) => html`
+          <button key=${label} class=${d.difficulty === String(i + 1) ? 'on' : ''}
+            aria-pressed=${d.difficulty === String(i + 1)}
+            onClick=${() => setD({ ...d, difficulty: String(i + 1) })}>${label}</button>`)}
       </div>
 
       ${/* Near the top, where it is a quick decision, rather than buried
