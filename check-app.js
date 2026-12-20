@@ -533,37 +533,38 @@ section('an unreadable store is not mistaken for a new device');
     code5.indexOf('Reload and try again') < code5.indexOf('Enter a key instead'));
 }
 
-section('the help screen is in the order it reads');
+section('the two screens have one job each');
 {
-  /* Shipped with the how-to tucked inside "Technical details", because the
-   * <details> wrapper was inserted ahead of the guide rather than after it.
-   * The preview fixture had the order right while the app had it wrong, so
-   * rendering it looked correct — the fixture is hand-written markup against
-   * a live stylesheet and can only ever confirm the stylesheet.
+  /* Help moved to a sheet behind a "?" in the header, which is where Pantry
+   * keeps its own. Two apps that sit beside each other should not make you
+   * learn where help lives twice.
    *
-   * Pin the order in the source instead: backup first, guide second, numbers
-   * behind the disclosure, guide not inside it. */
+   * What is left on the screen behind the status dot is the state of things:
+   * your backup, and the numbers. */
   const diagAt = html.indexOf('function Diag(');
-  ok('the help screen exists', diagAt > -1);
+  ok('the status screen exists', diagAt > -1);
   const screen = diagAt > -1 ? html.slice(diagAt, html.indexOf('\n}\n', diagAt)) : '';
 
   const backup = screen.indexOf('<h4>Backup</h4>');
-  const guide = screen.indexOf('class="card guide"');
   const tech = screen.indexOf('<details class="card tech">');
-  const close = screen.indexOf('</details>');
+  ok('backup comes first', backup > -1 && backup < tech);
+  ok('then the technical disclosure', tech > -1);
+  ok('which is shut until it is opened',
+    !/<details class="card tech" open/.test(screen));
+  ok('and the guide is no longer on it', !/class="card guide"/.test(screen));
 
-  ok('backup comes first', backup > -1 && backup < guide);
-  ok('then the guide', guide > -1 && guide < tech);
-  ok('then the technical disclosure', tech > -1 && tech < close);
-  ok('and the guide is not inside the disclosure', guide < tech,
-    `guide at ${guide}, details at ${tech}`);
-  ok('the disclosure is shut until it is opened', !/<details class="card tech" open/.test(screen));
+  const helpAt = html.indexOf('function HelpSheet(');
+  ok('there is a help sheet', helpAt > -1);
+  const sheet = helpAt > -1 ? html.slice(helpAt, html.indexOf('\n}\n', helpAt)) : '';
+  ok('reachable from the header rather than buried',
+    /function Header\([\s\S]*?openHelp/.test(html));
+  ok('it holds the Pantry toggle', /setShowPantryLink/.test(sheet));
+  ok('and the credit line', /help-credit/.test(sheet));
 
-  /* The one setting on this screen sits inside the guide, beside the text
-   * explaining what it does, which is where Pantry puts the mirror of it. */
-  const toggle = screen.indexOf('setShowPantryLink');
-  ok('the Pantry toggle is on this screen', toggle > -1);
-  ok('and inside the guide rather than out on its own', toggle > guide && toggle < tech);
+  /* Shipped once as "byCallum": htm drops a newline between the text and the
+   * link, so the space has to sit on the same line as both. */
+  ok('there is a space before the name',
+    /by <a href=\$\{PROFILE_URL\}/.test(sheet));
 }
 
 section('the tip addresses are the ones Pantry uses');
@@ -587,20 +588,6 @@ section('the tip addresses are the ones Pantry uses');
   ok('the credit links out of the app safely',
     /PROFILE_URL[\s\S]{0,120}rel="noopener noreferrer"/.test(code6));
 
-  /* Last thing on the page, below the disclosure. Inside the guide card it
-   * read as one more paragraph of the guide. */
-  const dAt = html.indexOf('function Diag(');
-  const sc = dAt > -1 ? html.slice(dAt, html.indexOf('\n}\n', dAt)) : '';
-  ok('the help screen was found', sc.length > 0);
-  ok('the credit sits below the technical disclosure',
-    sc.indexOf('</details>') > -1 && sc.indexOf('</details>') < sc.indexOf('help-credit'));
-  ok('and outside the guide card',
-    sc.indexOf('class="card guide"') < sc.indexOf('</details>'));
-
-  /* Shipped once as "byCallum": htm drops a newline between the text and the
-   * link, so the space has to be on the same line as both. */
-  ok('there is a space before the name',
-    /by <a href=\$\{PROFILE_URL\}/.test(sc));
 }
 
 section('photographed pages go up together');

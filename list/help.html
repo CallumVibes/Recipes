@@ -39,7 +39,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
-  .rcount { flex:none; font-size:.78rem; color:var(--soft); white-space:nowrap; }
+  .rcount { margin:-.1rem 0 .7rem; font-size:.78rem; color:var(--soft); }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -179,6 +179,18 @@
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
+  .sharebtn { flex:none; padding:.35rem .7rem; min-height:1.9rem; font-size:.82rem; }
+  .helpbtn { flex:none; width:1.9rem; height:1.9rem; min-height:0; padding:0;
+    border-radius:50%; border:1px solid var(--edge); background:none;
+    color:var(--soft); font-size:.95rem; line-height:1; }
+  /* Bold lead-in, ruled off, scanned rather than read from the top. */
+  .help-sheet p { margin:0; padding:.7rem 0; border-top:1px solid var(--line);
+    font-size:.92rem; line-height:1.5; }
+  .help-sheet p:first-of-type { border-top:0; padding-top:.2rem; }
+  .help-sheet .toggle { margin:.1rem 0 .2rem; }
+  .help-sheet .credit { margin:1.1rem 0 0; }
+  .scan-video { width:100%; max-height:60vh; border-radius:var(--r-md); background:#000;
+    display:block; object-fit:cover; }
   .share-sheet { text-align:left; }
   .qr { margin:0 0 1rem; display:grid; justify-items:center; }
   .qr img, .qr-ph { width:240px; height:240px; border-radius:var(--r-md); background:#fff;
@@ -410,36 +422,8 @@
 <body><div id="app"><header><button class="ghost">&lsaquo; Back</button><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><div class="hspacer"></div><button class="statusbtn"><span class="dot on"></span></button></header><div class="card">
     <h4>Backup</h4>
     <p class="hint" style="margin:0 0 .6rem">24 recipes, saved as one file. Plain
-      JSON &mdash; readable without this app, and it carries no key, so keep it
-      wherever you keep anything else of yours.</p>
+      JSON &mdash; readable without this app, and it carries no key.</p>
     <div class="row"><button class="primary">Save a backup</button>
       <label class="filebtn">Restore</label></div>
-    <p class="hint" style="margin:.5rem 0 0">Restoring adds what is missing and
-      leaves alone anything already here.</p>
   </div>
-  <div class="card guide">
-    <h4>How to use Recipes</h4>
-    <h5>Adding a recipe</h5>
-    <p>Tap <strong>+ Recipe</strong>. Paste a link to a recipe page and it reads
-      the ingredients and steps off it. Or photograph a cookbook page and it reads
-      those instead.</p>
-    <h5>Cooking from it</h5>
-    <p>Open a recipe and change <strong>serves</strong> &mdash; every quantity moves
-      with it. <strong>Start cooking</strong> keeps the screen awake and turns any
-      time mentioned in a step into a timer.</p>
-    <h5>The shopping list</h5>
-    <p>Each ingredient says whether it is already on your Pantry list.
-      <strong>+ list</strong> adds it; tap it again when you already have it.</p>
-    <h5>Pantry</h5>
-    <p>The <strong>Pantry &#8599;</strong> link at the top opens your shopping list in
-      a new tab. Turn it off if you don&rsquo;t use it &mdash; this only changes your
-      own device, and the <strong>+ list</strong> buttons on a recipe keep working
-      either way.</p>
-    <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
-  </div>
-  <details class="card tech"><summary>Technical details</summary></details>
-  <div class="credit">
-    <p class="help-credit">Vibed with 🧡 by <a href="#">Callum</a></p>
-    <p class="help-tip">Free, no accounts. <button type="button">Tip cal@cake.cash</button> &middot;
-      <button type="button">on-chain</button></p>
-  </div></div></body></html>
+  <details class="card tech"><summary>Technical details</summary></details></div></body></html>

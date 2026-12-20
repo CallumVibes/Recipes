@@ -49,11 +49,13 @@ const rows = '<div class="inglist">' + INGS.map(([q, n], i) => {
 const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">&lsaquo; Back</button>' : ''}` +
   `<button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button>` +
   `${back ? '' : '<a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a>'}` +
-  `${back ? '' : '<span class="rcount">24 recipes</span>'}` +
+
   `<div class="hspacer"></div>` +
+  `${back ? '' : '<button class="helpbtn">?</button>'}` +
+  `${back ? '' : '<button class="ghost sharebtn">Share</button>'}` +
   `<button class="statusbtn"><span class="dot ${state}"></span>` +
   `${state === 'on' ? '' : `<span class="statusword">${state === 'pending' ? 'syncing' : 'offline'}</span>`}` +
-  `</button></header>`;
+  `</button></header>${back ? '' : '<p class="rcount">24 recipes</p>'}`;
 const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
@@ -112,80 +114,36 @@ const SCREENS = {
   help: app(header(true) + `<div class="card">
     <h4>Backup</h4>
     <p class="hint" style="margin:0 0 .6rem">24 recipes, saved as one file. Plain
-      JSON &mdash; readable without this app, and it carries no key, so keep it
-      wherever you keep anything else of yours.</p>
+      JSON &mdash; readable without this app, and it carries no key.</p>
     <div class="row"><button class="primary">Save a backup</button>
       <label class="filebtn">Restore</label></div>
-    <p class="hint" style="margin:.5rem 0 0">Restoring adds what is missing and
-      leaves alone anything already here.</p>
   </div>
-  <div class="card guide">
-    <h4>How to use Recipes</h4>
-    <h5>Adding a recipe</h5>
-    <p>Tap <strong>+ Recipe</strong>. Paste a link to a recipe page and it reads
-      the ingredients and steps off it. Or photograph a cookbook page and it reads
-      those instead.</p>
-    <h5>Cooking from it</h5>
-    <p>Open a recipe and change <strong>serves</strong> &mdash; every quantity moves
-      with it. <strong>Start cooking</strong> keeps the screen awake and turns any
-      time mentioned in a step into a timer.</p>
-    <h5>The shopping list</h5>
-    <p>Each ingredient says whether it is already on your Pantry list.
-      <strong>+ list</strong> adds it; tap it again when you already have it.</p>
-    <h5>Pantry</h5>
-    <p>The <strong>Pantry &#8599;</strong> link at the top opens your shopping list in
-      a new tab. Turn it off if you don&rsquo;t use it &mdash; this only changes your
-      own device, and the <strong>+ list</strong> buttons on a recipe keep working
-      either way.</p>
-    <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
-  </div>
-  <details class="card tech"><summary>Technical details</summary></details>
-  <div class="credit">
-    <p class="help-credit">Vibed with 🧡 by <a href="#">Callum</a></p>
-    <p class="help-tip">Free, no accounts. <button type="button">Tip cal@cake.cash</button> &middot;
-      <button type="button">on-chain</button></p>
-  </div>`),
+  <details class="card tech"><summary>Technical details</summary></details>`),
 
-  pages: app(header(true) + `<div class="seg">
-    <button>Link</button><button aria-pressed="true">Photo</button></div>
-  <div class="card">
-    <div class="pages">
-      ${[1, 2, 3].map((n) => `<div class="page">
-        <img src="data:image/svg+xml;utf8,${encodeURIComponent(
-          '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="120">'
-          + '<rect width="90" height="120" fill="%23efece3"/></svg>')}" alt="" />
-        <span class="num">${n}</span><button class="drop">&times;</button></div>`).join('')}
-    </div>
-    <div class="row">
-      <label class="filebtn grow">&#128247; Add a page</label>
-      <label class="filebtn grow">Add from gallery</label>
-    </div>
-    <div class="dish">
-      <div class="dishtext"><strong>Picture of the dish</strong>
-        <span class="hint">Optional. In a cookbook it is usually the facing page.
-          It becomes the recipe&rsquo;s picture and is not read for text.</span></div>
-    </div>
-    <div class="row">
-      <label class="filebtn grow">&#128247; Take a photo</label>
-      <label class="filebtn grow">Choose an image</label>
-    </div>
-    <button class="primary" style="width:100%;margin-top:.6rem">Read 3 pages</button>
-    <button class="ghost" style="width:100%;margin-top:.4rem">Start again</button>
-    <p class="hint">All of these are read together as one recipe, in this order.</p>
-  </div>`),
-
-  share: app(header(false) + `<div class="sheet-overlay"><div class="sheet share-sheet">
-    <div class="row" style="margin-bottom:.2rem">
-      <h2 class="grow" style="margin:0;font-size:1.05rem">Share this box</h2>
+  howto: app(header(false) + `<div class="sheet-overlay"><div class="sheet help-sheet">
+    <div class="row" style="margin-bottom:.4rem">
+      <h2 class="grow" style="margin:0;font-size:1.15rem">How to use Recipes</h2>
       <button class="ghost">&times;</button>
     </div>
-    <p class="hint" style="margin:.2rem 0 1rem">Point a phone camera at this, or send the
-      link. Either way they get these recipes and can add to them.</p>
-    <figure class="qr"><div class="qr-ph" aria-hidden="true"></div></figure>
-    <button class="primary" style="width:100%">Copy link</button>
-    <p class="hint" style="margin:.9rem 0 0">Anyone who scans this can read and change every
-      recipe in this box, and its shopping list. It is the key itself on screen, so
-      don&rsquo;t leave it up in a room you wouldn&rsquo;t hand the key to.</p>
+    <p><strong>Add a recipe.</strong> Tap <strong>+ Recipe</strong>. Paste a link to a
+      recipe page, or photograph a cookbook page &mdash; several pages if it runs over
+      a spread. You get a draft to check before anything is saved.</p>
+    <p><strong>Scale it.</strong> Change <strong>serves</strong> on a recipe and every
+      quantity moves with it.</p>
+    <p><strong>Cook from it.</strong> <strong>Start cooking</strong> gives you one step
+      at a time, keeps the screen awake, and turns any time mentioned in a step into a
+      timer.</p>
+    <p><strong>Shopping list.</strong> Each ingredient says whether it is already on
+      your Pantry list. <strong>+ list</strong> adds it, scaled to the servings you
+      picked.</p>
+    <p><strong>Pantry link.</strong> The <strong>Pantry &#8599;</strong> button at the
+      top opens your shopping list. Turn it off if you don&rsquo;t use it.</p>
+    <label class="toggle"><input type="checkbox" checked /><span>Show the Pantry link</span></label>
+    <div class="credit">
+      <p class="help-credit">Vibed with \u{1F9E1} by <a href="#">Callum</a></p>
+      <p class="help-tip">Free, no accounts. <button type="button">Tip cal@cake.cash</button>
+        &middot; <button type="button">on-chain</button></p>
+    </div>
   </div></div>`),
 
   recover: app(header(false) + `<div class="card">

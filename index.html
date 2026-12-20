@@ -68,7 +68,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
-  .rcount { flex:none; font-size:.78rem; color:var(--soft); white-space:nowrap; }
+  .rcount { margin:-.1rem 0 .7rem; font-size:.78rem; color:var(--soft); }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -208,6 +208,16 @@
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
+  .sharebtn { flex:none; padding:.35rem .7rem; min-height:1.9rem; font-size:.82rem; }
+  .helpbtn { flex:none; width:1.9rem; height:1.9rem; min-height:0; padding:0;
+    border-radius:50%; border:1px solid var(--edge); background:none;
+    color:var(--soft); font-size:.95rem; line-height:1; }
+  /* Bold lead-in, ruled off, scanned rather than read from the top. */
+  .help-sheet p { margin:0; padding:.7rem 0; border-top:1px solid var(--line);
+    font-size:.92rem; line-height:1.5; }
+  .help-sheet p:first-of-type { border-top:0; padding-top:.2rem; }
+  .help-sheet .toggle { margin:.1rem 0 .2rem; }
+  .help-sheet .credit { margin:1.1rem 0 0; }
   .scan-video { width:100%; max-height:60vh; border-radius:var(--r-md); background:#000;
     display:block; object-fit:cover; }
   .share-sheet { text-align:left; }
@@ -449,7 +459,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.62';</script>
+<script>window.__BUILD = '2026-12-20.63';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1195,7 +1205,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true,
-    photoPages: [], dishPhoto: '', shareOpen: false, scanOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    photoPages: [], dishPhoto: '', shareOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
@@ -2266,6 +2276,8 @@ const actions = {
       try { await navigator.clipboard.writeText(url); showToast('Link copied'); } catch {}
     }
   },
+  openHelp: () => store.set({ helpOpen: true }),
+  closeHelp: () => store.set({ helpOpen: false }),
   openShare: () => store.set({ shareOpen: true }),
   closeShare: () => store.set({ shareOpen: false }),
   copyLink: async () => {
@@ -2436,12 +2448,16 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       ${/* Only on the list screen: the recipe view has its own beside "All to
            list", and two of them on one screen is one too many. */''}
       ${screen === 'list' && showPantryLink ? html`<${PantryLink} pantryUrl=${pantryUrl} nsec=${nsec} />` : null}
-      ${screen === 'list' && recipes.length ? html`<span class="rcount">${countLabel(recipes, query)}</span>` : null}
+
       ${/* Whatever grows here is what keeps the status at the far end. It used
            to be the title, until the title became a button and the grow went
            on the text inside it, where it does nothing. A spacer of its own
            cannot be moved onto the wrong element by accident. */''}
       <div class="hspacer"></div>
+      <button class="helpbtn" aria-label="How to use Recipes"
+        onClick=${actions.openHelp}>?</button>
+      ${screen === 'list' ? html`<button class="ghost sharebtn"
+        onClick=${actions.openShare}>Share</button>` : null}
       <button class="statusbtn" onClick=${actions.showDiag}
         aria-label=${`Sync status: ${label}. Open sync details`}>
         <span class="dot ${cls}" aria-hidden="true"></span>
@@ -2449,7 +2465,12 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       </button>
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       <${TimerPills} timers=${timers} />
-    </header>`;
+    </header>
+    ${/* On its own line: the header fits a title, two destinations, help and
+         share, and not also a count — at 360px the title was crushed to "R".
+         Down here it has room to say "3 of 24" while a search is running. */''}
+    ${screen === 'list' && recipes.length
+      ? html`<p class="rcount">${countLabel(recipes, query)}</p>` : null}`;
 }
 
 /* Shown instead of Setup when the box list should have been there and was
@@ -2490,6 +2511,79 @@ function Recover({ reason, detail }) {
       <p class="hint" style="margin-bottom:0">
         Diagnostics are still readable from the setup screen if you want the detail.
       </p>
+    </div>`;
+}
+
+/* The same shape as Pantry's: a sheet from a "?" in the header, not a screen
+ * of its own. Two apps that sit beside each other should not make you learn
+ * where help lives twice.
+ *
+ * Bold lead-in and a sentence, ruled off, rather than headings — it is read
+ * by scanning for the one line you need, not from the top.
+ */
+function HelpSheet({ showPantryLink, onClose }) {
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) onClose();
+    }}>
+      <div class="sheet help-sheet">
+        <div class="row" style="margin-bottom:.4rem">
+          <h2 class="grow" style="margin:0;font-size:1.15rem">How to use Recipes</h2>
+          <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
+        </div>
+
+        <p><strong>Add a recipe.</strong> Tap <strong>+ Recipe</strong>. Paste a
+          link to a recipe page, or photograph a cookbook page \u2014 several
+          pages if it runs over a spread. You get a draft to check before
+          anything is saved.</p>
+
+        <p><strong>Scale it.</strong> Change <strong>serves</strong> on a recipe
+          and every quantity moves with it.</p>
+
+        <p><strong>Cook from it.</strong> <strong>Start cooking</strong> gives
+          you one step at a time, keeps the screen awake, and turns any time
+          mentioned in a step into a timer. Several can run at once.</p>
+
+        <p><strong>Shopping list.</strong> Each ingredient says whether it is
+          already on your Pantry list. <strong>+ list</strong> adds it, scaled
+          to the servings you picked. Tap it again once you have it and it
+          ticks off in Pantry. <strong>All to list</strong> does the lot.</p>
+
+        <p><strong>Find things.</strong> Search by name, ingredient, tag or
+          meal \u2014 typing <em>dinner</em> finds mains even when the recipe
+          calls itself something else. The star marks a favourite, and
+          favourites sort to the top.</p>
+
+        <p><strong>Boxes.</strong> Tap the name at the top to switch between
+          boxes, rename one, or start another. Each box is separate, so one you
+          keep to yourself stays private. Sharing a box shares everything in
+          it, and its shopping list.</p>
+
+        <p><strong>Share.</strong> <strong>Share this box</strong> shows a code
+          to scan, or sends a link. Whoever opens it joins the same box.</p>
+
+        <p><strong>Backup.</strong> Recipes sync through relays, so a device
+          that has been offline catches up when it reconnects. Nothing lives
+          only on this phone. Take a backup anyway \u2014 it is the one copy
+          that does not depend on anything else still working.</p>
+
+        <p><strong>Pantry link.</strong> The <strong>Pantry \u2197</strong>
+          button at the top opens your shopping list. Turn it off if you
+          don\u2019t use it \u2014 this changes your own device only.</p>
+        <label class="toggle">
+          <input type="checkbox" checked=${showPantryLink}
+            onChange=${(e) => actions.setShowPantryLink(e.target.checked)} />
+          <span>Show the Pantry link</span>
+        </label>
+
+        <div class="credit">
+          <p class="help-credit">Vibed with \u{1F9E1} by <a href=${PROFILE_URL}
+            target="_blank" rel="noopener noreferrer">Callum</a></p>
+          <p class="help-tip">Free, no accounts. <button type="button"
+            onClick=${() => actions.copyAddress(LIGHTNING_ADDRESS, 'Lightning address')}>Tip ${LIGHTNING_ADDRESS}</button> \u00b7 <button type="button" title="Copy the on-chain address"
+            onClick=${() => actions.copyAddress(ONCHAIN_ADDRESS, 'Bitcoin address')}>on-chain</button></p>
+        </div>
+      </div>
     </div>`;
 }
 
@@ -3279,61 +3373,6 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
            found by reading these numbers, and none of them could have been
            found without. They are simply not what this screen is for, so
            they sit behind one tap. */''}
-      <div class="card guide">
-        <h4>How to use Recipes</h4>
-
-        <h5>Adding a recipe</h5>
-        <p>Tap <strong>+ Recipe</strong>. Paste a link to a recipe page and it
-          reads the ingredients and steps off it. Or photograph a cookbook page
-          and it reads those instead. Either way you get a draft you can edit
-          before saving, and anything it got wrong you can fix by hand.</p>
-
-        <h5>Cooking from it</h5>
-        <p>Open a recipe and change <strong>serves</strong> — every quantity
-          moves with it. <strong>Start cooking</strong> gives you the steps one
-          at a time, keeps the screen awake, and turns any time mentioned in a
-          step into a timer you can start. Several can run at once.</p>
-
-        <h5>The shopping list</h5>
-        <p>Each ingredient says whether it is already on your Pantry list.
-          <strong>+ list</strong> adds it, scaled to the servings you picked.
-          Once it is on, tap it again when you already have it — that ticks
-          it off in Pantry. <strong>All to list</strong> does the whole recipe.
-          <strong>Pantry ↗</strong> opens the list itself.</p>
-
-        <h5>Finding things</h5>
-        <p>Search by name, ingredient, tag, or meal — typing
-          <em>dinner</em> finds mains even when the site that wrote the recipe
-          called it something else. The star marks a favourite, and favourites
-          sort to the top.</p>
-
-        <h5>Boxes</h5>
-        <p>Tap <strong>Recipes ▾</strong> at the top to switch between
-          boxes, rename one, or start another. Each box is a separate key, so a
-          box you keep to yourself stays private even though everything lives
-          on public relays. Sharing a box means sharing its key — everyone
-          who has it can read and edit everything in that box, and its shopping
-          list too.</p>
-
-        <h5>Pantry</h5>
-        <p>The <strong>Pantry \u2197</strong> link at the top opens your shopping
-          list in a new tab. Turn it off if you don\u2019t use it \u2014 this only
-          changes your own device, and the <strong>+ list</strong> buttons on a
-          recipe keep working either way.</p>
-        <label class="toggle">
-          <input type="checkbox" checked=${showPantryLink}
-            onChange=${(e) => actions.setShowPantryLink(e.target.checked)} />
-          <span>Show the Pantry link</span>
-        </label>
-
-        <h5>If something looks wrong</h5>
-        <p>Recipes sync through relays, so a device that has been offline
-          catches up when it reconnects. Nothing is stored only on this phone:
-          as long as you have the key, the recipes come back. Take a backup
-          anyway — it is the one copy that does not depend on anything else
-          still working.</p>
-      </div>
-
       <details class="card tech">
         <summary>Technical details</summary>
 
@@ -3423,16 +3462,6 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
       </div>
       </details>
 
-      <div class="credit">
-        ${/* One line, no card. The space before the name is written out:
-             a newline between the text and the link is collapsed away and
-             it shipped once as "byCallum". */''}
-        <p class="help-credit">Vibed with 🧡 by <a href=${PROFILE_URL}
-          target="_blank" rel="noopener noreferrer">Callum</a></p>
-        <p class="help-tip">Free, no accounts. <button type="button"
-          onClick=${() => actions.copyAddress(LIGHTNING_ADDRESS, 'Lightning address')}>Tip ${LIGHTNING_ADDRESS}</button> · <button type="button" title="Copy the on-chain address"
-          onClick=${() => actions.copyAddress(ONCHAIN_ADDRESS, 'Bitcoin address')}>on-chain</button></p>
-      </div>
     </div>`;
 }
 
@@ -3477,6 +3506,8 @@ function App() {
       updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} />
+    ${s.helpOpen ? html`<${HelpSheet} showPantryLink=${s.showPantryLink}
+      onClose=${actions.closeHelp} />` : null}
     ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
     ${s.scanOpen ? html`<${ScanSheet} onClose=${actions.closeScan} />` : null}
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}

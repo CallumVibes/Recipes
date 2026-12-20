@@ -39,7 +39,7 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
-  .rcount { flex:none; font-size:.78rem; color:var(--soft); white-space:nowrap; }
+  .rcount { margin:-.1rem 0 .7rem; font-size:.78rem; color:var(--soft); }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -179,6 +179,18 @@
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
+  .sharebtn { flex:none; padding:.35rem .7rem; min-height:1.9rem; font-size:.82rem; }
+  .helpbtn { flex:none; width:1.9rem; height:1.9rem; min-height:0; padding:0;
+    border-radius:50%; border:1px solid var(--edge); background:none;
+    color:var(--soft); font-size:.95rem; line-height:1; }
+  /* Bold lead-in, ruled off, scanned rather than read from the top. */
+  .help-sheet p { margin:0; padding:.7rem 0; border-top:1px solid var(--line);
+    font-size:.92rem; line-height:1.5; }
+  .help-sheet p:first-of-type { border-top:0; padding-top:.2rem; }
+  .help-sheet .toggle { margin:.1rem 0 .2rem; }
+  .help-sheet .credit { margin:1.1rem 0 0; }
+  .scan-video { width:100%; max-height:60vh; border-radius:var(--r-md); background:#000;
+    display:block; object-fit:cover; }
   .share-sheet { text-align:left; }
   .qr { margin:0 0 1rem; display:grid; justify-items:center; }
   .qr img, .qr-ph { width:240px; height:240px; border-radius:var(--r-md); background:#fff;
@@ -407,7 +419,7 @@
     font-size:.85rem; color:#6b5a1f; margin:.6rem 0; }
 </style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
-<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a><span class="rcount">24 recipes</span><div class="hspacer"></div><button class="statusbtn"><span class="dot on"></span></button></header><div class="card">
+<body><div id="app"><header><button class="h1btn"><h1>Recipes</h1><span class="caret">&#9662;</span></button><a class="pantrylink" href="#">Pantry<span class="go">&#8599;</span></a><div class="hspacer"></div><button class="helpbtn">?</button><button class="ghost sharebtn">Share</button><button class="statusbtn"><span class="dot on"></span></button></header><p class="rcount">24 recipes</p><div class="card">
     <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
     <p>The store opened fine, but the boxes this device had are no longer in it.
       That normally means the browser cleared its site data &mdash; through a
