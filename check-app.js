@@ -850,6 +850,64 @@ section('stored names survived the rename');
   ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
+section('nothing leaves this device in the clear');
+{
+  /* The promise the app makes is that a cookbook is readable only by someone
+   * holding its nsec. That rests on one property: every event published
+   * carries ciphertext in content and nothing identifying in tags.
+   *
+   * It is pinned here rather than trusted because it fails silently and
+   * permanently. A publish path that forgot to encrypt would sync perfectly,
+   * look right on every device, and put the household's recipes on a public
+   * relay in plain text — and events already sent cannot be recalled.
+   *
+   * Comments are stripped first: this exact section describes encryption at
+   * length and must not be able to satisfy its own rule. */
+  const code = html.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ');
+
+  const templates = code.match(/\{\s*kind: KIND,[\s\S]{0,400}?\}/g) || [];
+  ok('every published event was found', templates.length === 3, `${templates.length} templates`);
+
+  const unencrypted = templates.filter((t) => !/content,|content: content\b/.test(t));
+  ok('every one of them publishes ciphertext', unencrypted.length === 0,
+    unencrypted.map((t) => t.slice(0, 60)).join(' | '));
+
+  /* And the ciphertext has to come from the cipher, not from a variable that
+   * merely shares its name. Each publish takes content out of an encrypt(). */
+  const encrypts = (code.match(/this\.cipher\.encrypt\(/g) || []).length;
+  ok('each publish path encrypts', encrypts === templates.length, `${encrypts} calls`);
+
+  /* Tags are not encrypted by NIP-44 and never can be, so what goes in them
+   * is the whole of what a relay operator can read. One tag, one hash. */
+  const tags = [...code.matchAll(/tags: \[([^\n]*)\]/g)].map((m) => m[1]);
+  ok('the only tag on any event is d', tags.every((t) => /^\['d', [^\]]+\]$/.test(t)),
+    tags.join(' | '));
+  ok('and the d tag is derived, never a title',
+    /const deriveDTag = \(pubkey, name\) =>\s*bytesToHex\(sha256\(/.test(html));
+
+  /* Self-encryption: the conversation key is this key to itself, so there is
+   * no second party who can read it. */
+  ok('the cipher keys to itself',
+    /getConversationKey\(sk, pubkey\)/.test(code));
+
+  /* The worker proves membership without being able to read anything. If it
+   * ever stored the key itself, a proxy operator could read every cookbook
+   * that used it. */
+  ok('the proxy secret is a hash of the key, not the key',
+    /digest\('SHA-256', enc\.encode\(`recipes-proxy-auth\/v1\/\$\{secretKeyHex\}`\)\)/
+      .test(readFileSync('vision.js', 'utf8')));
+
+  /* A key in a query string reaches the server, its logs and its referrers.
+   * In a fragment it never leaves the browser. Both links that carry one
+   * must use the fragment. */
+  ok('the share link puts the key in the fragment',
+    /shareLink = \(\) => `\$\{location\.origin\}\$\{location\.pathname\}#k=/.test(html));
+  ok('and so does the hand-off to Pantry',
+    /u\.hash = frag\.toString\(\);/.test(readFileSync('pantry.js', 'utf8')));
+  ok('no key is ever put in a query string',
+    !/[?&]k=\$\{/.test(code), 'found ?k= built with a template');
+}
+
 section('Easy is drawn by not drawing it');
 {
   /* A badge on every card is a stamp, not information. Easy is the common
