@@ -46,7 +46,11 @@ const SHARED = [
 
 /* Names that differ on purpose. Pantry's cap is the only budget it has, so it
  * is simply MAX_PLAINTEXT_BYTES there; here the recipe cap owns that name and
- * the shopping-list one has to say which it is. */
+ * the shopping-list one has to say which it is.
+ *
+ * Resyncing a drifted declaration pastes Pantry's text verbatim, which
+ * silently undoes this substitution. Both times fitToCap drifted, that was
+ * why. If a resync leaves it drifted on the cap name, this is the reason. */
 const RENAMES = { MAX_PLAINTEXT_BYTES: 'PANTRY_MAX_PLAINTEXT_BYTES' };
 
 const stripComments = (s) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');

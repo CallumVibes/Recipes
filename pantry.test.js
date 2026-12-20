@@ -454,8 +454,16 @@ section('adopting what Pantry has pruned');
   ok('what Pantry publishes is well under it', bytes(pruned) < ours.PANTRY_MAX_PLAINTEXT_BYTES);
 
   const naive = ours.mergeList(pruned, stale);
-  ok('a plain merge resurrects the tombstones and stays unpublishable',
-    bytes(naive) > ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(naive)} B`);
+  /* This used to assert the merged list was over the cap, and Pantry has
+   * since fixed that: mergeList caps tombstone count, so the damage is now
+   * bounded. The rule survives its original justification — a plain merge
+   * still brings back every tombstone Pantry deliberately dropped, which is
+   * a correctness problem before it is a size one. Adopt, don't merge. */
+  const tombs = (st) => Object.values(st.items).filter((i) => i.deleted.v).length;
+  ok('a plain merge resurrects tombstones Pantry had dropped',
+    tombs(naive) > tombs(pruned), `${tombs(naive)} vs ${tombs(pruned)}`);
+  ok('though Pantry\u2019s own cap now bounds how bad that gets',
+    bytes(naive) <= ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(naive)} B`);
 
   // Our unsent addition, made against the stale cache.
   const withOurs = ours.addIngredientToList(stale, C, { name: 'Smoked paprika' }).state;
