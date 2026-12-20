@@ -4,12 +4,30 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#f4f1ea" />
-<meta name="description" content="A recipe box that syncs between your devices with no account and no server." />
+<meta name="description" content="A shared recipe box. Tap to open — no account, nothing to sign up for." />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Recipes" />
 <link rel="manifest" href="manifest.webmanifest" />
 <link rel="apple-touch-icon" href="apple-touch-icon.png" />
-<title>Recipes — sync harness</title>
+<title>Recipes</title>
+
+<!-- So a share link arrives in WhatsApp or Signal as a card with a name on
+     it, rather than as a bare wall of characters. The point is not decoration:
+     a 60-character random string with nothing around it reads as something to
+     be wary of, and the fix for that is framing rather than fewer characters.
+
+     The scraper that fetches this never sees the #k= fragment — browsers do
+     not send one — so the card is the same for everybody and the key is not
+     involved. These URLs are absolute because scrapers vary on resolving
+     relative ones, which means they are the thing to change on a move to
+     another domain; check-app fails if they stop agreeing. -->
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content="Recipes" />
+<meta property="og:title" content="Recipes" />
+<meta property="og:description" content="A shared recipe box. Tap to open — no account, nothing to sign up for." />
+<meta property="og:url" content="https://callumvibes.github.io/Recipes/" />
+<meta property="og:image" content="https://callumvibes.github.io/Recipes/icon-512.png" />
+<meta name="twitter:card" content="summary" />
 <style>
   /* System fonts only. Pantry loads Bricolage Grotesque from Google Fonts;
      the kitchen tablet has no Google services and the wifi is patchy, so the
@@ -431,7 +449,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.61';</script>
+<script>window.__BUILD = '2026-12-20.62';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2229,6 +2247,25 @@ const actions = {
     location.reload(true);
   },
   refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
+  /* A sentence in front of the link, so what lands in a chat is a thing
+   * someone can read rather than only the key. Falls back to the clipboard
+   * where the system sheet does not exist, and treats a cancelled share as
+   * the non-event it is. */
+  nativeShare: async () => {
+    const url = shareLink();
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: 'Our recipes',
+          text: 'Join our recipe box \u2014 tap to open', url });
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      showToast('Link copied \u2014 send it to whoever you\u2019re sharing with');
+    } catch (e) {
+      if (String(e).includes('Abort')) return;
+      try { await navigator.clipboard.writeText(url); showToast('Link copied'); } catch {}
+    }
+  },
   openShare: () => store.set({ shareOpen: true }),
   closeShare: () => store.set({ shareOpen: false }),
   copyLink: async () => {
@@ -2502,9 +2539,15 @@ function ShareSheet({ onClose }) {
               ? html`<div class="qr-ph"><span>Couldn\u2019t draw the code \u2014 send the link instead.</span></div>`
               : html`<div class="qr-ph" aria-hidden="true"></div>`}
         </figure>
-        <button class="primary" style="width:100%" onClick=${() => {
-          actions.copyLink(); showToast('Link copied');
-        }}>Copy link</button>
+        ${typeof navigator !== 'undefined' && navigator.share
+          ? html`<button class="primary" style="width:100%"
+              onClick=${actions.nativeShare}>Send the link\u2026</button>
+            <button class="ghost" style="width:100%;margin-top:.5rem" onClick=${() => {
+              actions.copyLink(); showToast('Link copied');
+            }}>Copy link</button>`
+          : html`<button class="primary" style="width:100%" onClick=${() => {
+              actions.copyLink(); showToast('Link copied');
+            }}>Copy link</button>`}
         <p class="hint" style="margin:.9rem 0 0">
           Anyone who scans this can read and change every recipe in this box,
           and its shopping list. It is the key itself on screen, so don\u2019t

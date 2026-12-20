@@ -781,5 +781,38 @@ section('sharing a box in person');
     !!sc && /if \(ok\) \{ onClose\(\); return; \}/.test(sc[0]));
 }
 
+section('a share link arrives as something readable');
+{
+  /* A 60-character random string with nothing around it reads as something to
+   * be wary of, and that reaction is about framing rather than length — a
+   * shorter key looks exactly as alarming. So: a card in the chat app, and a
+   * sentence in front of the link. */
+  const head = html.slice(0, html.indexOf('</head>'));
+  for (const p of ['og:title', 'og:description', 'og:url', 'og:image', 'og:type']) {
+    ok(`${p} is set`, new RegExp(`property="${p}" content="[^"]+"`).test(head));
+  }
+  ok('the page is not still named after the harness it started as',
+    !/<title>[^<]*harness/i.test(head));
+
+  /* Absolute, because scrapers vary on resolving relative URLs — which makes
+   * them the thing a move to another domain has to change. Failing here is
+   * the reminder. */
+  const origin = (p) => {
+    const m = new RegExp(`property="${p}" content="(https?://[^/]+)`).exec(head);
+    return m && m[1];
+  };
+  ok('og:url and og:image are absolute', !!origin('og:url') && !!origin('og:image'));
+  ok('and point at the same place, so a half-done move is caught',
+    origin('og:url') === origin('og:image'));
+
+  const code10 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  ok('sharing offers a sentence, not only a bare link',
+    /navigator\.share\(\{[\s\S]{0,160}text:/.test(code10));
+  ok('and still works where the system sheet does not exist',
+    /navigator\.share\b[\s\S]{0,400}clipboard\.writeText/.test(code10));
+  ok('a cancelled share is not reported as a failure',
+    /includes\('Abort'\)/.test(code10));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
