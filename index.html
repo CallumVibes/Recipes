@@ -190,6 +190,13 @@
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
+  .share-sheet { text-align:left; }
+  .qr { margin:0 0 1rem; display:grid; justify-items:center; }
+  .qr img, .qr-ph { width:240px; height:240px; border-radius:var(--r-md); background:#fff;
+    padding:12px; box-sizing:border-box; }
+  .qr-ph { display:flex; align-items:center; justify-content:center; text-align:center;
+    padding:1.5rem; color:var(--soft); font-size:.85rem;
+    background:repeating-linear-gradient(45deg,#f1f1ec,#f1f1ec 8px,#e8e8e2 8px,#e8e8e2 16px); }
   .sheet-actions { display:flex; flex-direction:column; gap:.5rem; margin-top:1rem; }
   .gate { position:fixed; inset:0; z-index:80; display:grid; place-items:center;
           padding:1.2rem; background:#231f1af2; overflow:auto;
@@ -422,7 +429,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.59';</script>
+<script>window.__BUILD = '2026-12-20.60';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1168,7 +1175,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true,
-    photoPages: [], dishPhoto: '', scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    photoPages: [], dishPhoto: '', shareOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
@@ -2215,6 +2222,8 @@ const actions = {
     location.reload(true);
   },
   refresh: () => { sync._lastRefresh = 0; sync.refresh(); },
+  openShare: () => store.set({ shareOpen: true }),
+  closeShare: () => store.set({ shareOpen: false }),
   copyLink: async () => {
     try { await navigator.clipboard.writeText(shareLink()); pushLog('share link copied'); }
     catch { pushLog('clipboard refused — the link is shown in diagnostics'); }
@@ -2348,7 +2357,7 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
           ${/* Was the "Copy share link" button on the diagnostics screen,
                which is where nobody would look for it and which is now behind
                a disclosure. Inviting someone is not a diagnostic. */''}
-          <button class="ghost" onClick=${actions.copyLink}>Share this box</button>
+          <button class="ghost" onClick=${() => { actions.closeBoxes(); actions.openShare(); }}>Share this box</button>
           <button class="primary" onClick=${actions.addBoxNew}>Add a new box</button>
           <p class="hint" style="margin:.6rem 0 0">
             A new box gets its own key, so nothing in it reaches anyone until you share that box's link.
@@ -2440,26 +2449,89 @@ function Recover({ reason, detail }) {
     </div>`;
 }
 
+/* Sharing a box in person.
+ *
+ * The QR is the whole feature, and the scanner deliberately is not. Whoever
+ * you are sharing with does not have this app yet, so they cannot scan from
+ * inside it — they point their phone's own camera at the screen, which reads
+ * the link and opens it, and the link already joins the box and offers the
+ * install. A scanner would only help someone who already has the app and
+ * wants a second box, which is what "Join with a link" is for.
+ *
+ * qrcode is imported lazily rather than at the top of the module. Everything
+ * else here works offline from the service worker; this one dependency comes
+ * from a CDN, and a failed import at module level would take the whole app
+ * down rather than one picture.
+ */
+function ShareSheet({ onClose }) {
+  const [url] = useState(shareLink);
+  const [qr, setQr] = useState('');
+  const [qrFailed, setQrFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    import('https://esm.sh/qrcode@1.5.4')
+      .then((m) => (m.default || m).toDataURL(url, { width: 320, margin: 1, errorCorrectionLevel: 'M' }))
+      .then((d) => { if (alive) setQr(d); })
+      .catch(() => { if (alive) setQrFailed(true); });
+    return () => { alive = false; };
+  }, [url]);
+
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) onClose();
+    }}>
+      <div class="sheet share-sheet">
+        <div class="row" style="margin-bottom:.2rem">
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Share this box</h2>
+          <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
+        </div>
+        <p class="hint" style="margin:.2rem 0 1rem">
+          Point a phone camera at this, or send the link. Either way they get
+          these recipes and can add to them.
+        </p>
+        <figure class="qr">
+          ${qr ? html`<img src=${qr} width="240" height="240" alt="QR code to join this recipe box" />`
+            : qrFailed
+              ? html`<div class="qr-ph"><span>Couldn\u2019t draw the code \u2014 send the link instead.</span></div>`
+              : html`<div class="qr-ph" aria-hidden="true"></div>`}
+        </figure>
+        <button class="primary" style="width:100%" onClick=${() => {
+          actions.copyLink(); showToast('Link copied');
+        }}>Copy link</button>
+        <p class="hint" style="margin:.9rem 0 0">
+          Anyone who scans this can read and change every recipe in this box,
+          and its shopping list. It is the key itself on screen, so don\u2019t
+          leave it up in a room you wouldn\u2019t hand the key to.
+        </p>
+      </div>
+    </div>`;
+}
+
 function Setup({ setupError }) {
   const [text, setText] = useState('');
   return html`
     <div class="card narrow">
-      <h2 style="margin:.2rem 0 .4rem;font-size:1.1rem">Put recipes on the same key as Pantry</h2>
+      ${/* The first screen anyone you share with reads. It used to explain
+           derived tags and local writes, which is true and is not what
+           somebody holding a phone in a kitchen needs in order to decide. */''}
+      <h2 style="margin:.2rem 0 .4rem;font-size:1.1rem">Connect your shopping list</h2>
       <p style="color:var(--soft);margin:.2rem 0 .8rem">
-        Paste your Pantry share link. Recipes and the shopping list then live on one key,
-        under different derived tags — nothing to link up later, and the handoff from a
-        recipe to the list becomes a local write.
+        Paste the share link from Pantry. Your recipes and your shopping list
+        then work together \u2014 one tap puts an ingredient on the list, and
+        there is nothing to connect up afterwards.
       </p>
-      <input placeholder="https://pantrylist.net/#k=nsec1… or nsec1…" value=${text}
+      <input placeholder="Paste your Pantry link" value=${text}
+        inputmode="url" autocapitalize="off"
         onInput=${(e) => setText(e.target.value)} />
       ${setupError ? html`<p class="hint" style="color:var(--bad)">${setupError}</p>` : null}
       <div class="row" style="margin-top:.8rem">
-        <button class="primary grow" onClick=${() => actions.joinWith(text)}>Use this key</button>
-        <button onClick=${actions.pasteKey}>Paste link</button>
+        <button class="primary grow" onClick=${() => actions.joinWith(text)}>Continue</button>
+        <button onClick=${actions.pasteKey}>Paste</button>
       </div>
       <p class="hint" style="margin-top:1rem">
-        Or <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>start a separate
-        recipe-only key</a> — then recipes will not reach the shopping list.
+        Don\u2019t use Pantry? <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>Start
+        with recipes only</a>. You can add a shopping list later, though it
+        will be a separate box from this one.
       </p>
     </div>`;
 }
@@ -3255,6 +3327,7 @@ function App() {
       updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} />
+    ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'recover' ? html`<${Recover} reason=${s.recoverReason} detail=${s.recoverDetail} />` : null}

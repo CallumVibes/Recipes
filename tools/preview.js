@@ -174,6 +174,20 @@ const SCREENS = {
     <p class="hint">All of these are read together as one recipe, in this order.</p>
   </div>`),
 
+  share: app(header(false) + `<div class="sheet-overlay"><div class="sheet share-sheet">
+    <div class="row" style="margin-bottom:.2rem">
+      <h2 class="grow" style="margin:0;font-size:1.05rem">Share this box</h2>
+      <button class="ghost">&times;</button>
+    </div>
+    <p class="hint" style="margin:.2rem 0 1rem">Point a phone camera at this, or send the
+      link. Either way they get these recipes and can add to them.</p>
+    <figure class="qr"><div class="qr-ph" aria-hidden="true"></div></figure>
+    <button class="primary" style="width:100%">Copy link</button>
+    <p class="hint" style="margin:.9rem 0 0">Anyone who scans this can read and change every
+      recipe in this box, and its shopping list. It is the key itself on screen, so
+      don&rsquo;t leave it up in a room you wouldn&rsquo;t hand the key to.</p>
+  </div></div>`),
+
   recover: app(header(false) + `<div class="card">
     <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
     <p>The store opened fine, but the boxes this device had are no longer in it.

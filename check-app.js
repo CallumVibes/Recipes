@@ -728,5 +728,34 @@ section('a new screen starts at the top of itself');
     m ? m[0] : 'no deps found');
 }
 
+section('sharing a box in person');
+{
+  /* Showing a code is the whole feature; a scanner is not. Whoever you are
+   * sharing with does not have the app yet, so they cannot scan from inside
+   * it — they use their phone's own camera, and the link already joins and
+   * offers the install. */
+  const code9 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const sh = /function ShareSheet\([\s\S]*?\n\}/.exec(code9);
+  ok('there is a share sheet', !!sh);
+  ok('it draws a code from the share link', !!sh && /toDataURL\(url/.test(sh[0]));
+  ok('and the link is the one the rest of the app uses',
+    !!sh && /useState\(shareLink\)/.test(sh[0]));
+  ok('it still offers the link itself', !!sh && /copyLink\(\)/.test(sh[0]));
+
+  /* The one dependency that is not in the service worker shell. Imported at
+   * module level, a CDN that is unreachable would take the whole app down
+   * instead of one picture. */
+  ok('qrcode is loaded lazily, not at the top of the module',
+    /import\('https:\/\/esm\.sh\/qrcode/.test(code9));
+  ok('and nothing imports it statically',
+    !/^import .*qrcode/m.test(code9));
+  ok('a failure to draw it says so rather than hanging on a blank square',
+    !!sh && /qrFailed/.test(sh[0]));
+
+  /* What is on screen is the key. Saying so is the point, not decoration. */
+  ok('the sheet says what scanning it gives away',
+    !!sh && /read and change every recipe/.test(sh[0]));
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
