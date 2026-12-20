@@ -850,6 +850,29 @@ section('stored names survived the rename');
   ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
+section('Easy is drawn by not drawing it');
+{
+  /* A badge on every card is a stamp, not information. Easy is the common
+   * case and renders nothing; the scale earns its place by marking the few
+   * recipes that need a clear evening.
+   *
+   * Pinned because it is invisible when it breaks: restore the badge for
+   * Easy and nothing errors, nothing looks broken, and the list quietly
+   * stops telling you anything. */
+  ok('the card skips the badge at level 1',
+    /hard\.level === 1 \? null :/.test(html));
+
+  /* And the preview fixture has to agree, or it renders a list the app
+   * cannot produce — it used to hard-code Medium on every card. */
+  const pv = readFileSync('tools/preview.js', 'utf8');
+  ok('the fixture builds its badge from a level',
+    /const badge = \(level\) =>/.test(pv));
+  ok('and draws nothing for Easy',
+    /if \(!level \|\| level === 1\) return '';/.test(pv));
+  ok('no fixture card hard-codes a badge',
+    !/<span class="hard h\d"><span class="pips">/.test(pv.replace(/const badge[\s\S]*?\n};/, '')));
+}
+
 section('a difficulty you pick is a difficulty that gets saved');
 {
   /* The failure this guards is a control that renders, highlights on tap,
