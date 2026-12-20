@@ -90,9 +90,9 @@ const SCREENS = {
       </div>
     </div>
     <div class="meta" style="font-size:.82rem;color:var(--faint)">soup, vegan, batch</div>
-    <div class="servings"><span class="slabel">How many does this make?</span>
+    <div class="toprow"><div class="servings"><span class="slabel">How many does this make?</span>
       <button class="step">&minus;</button><span class="scount">4</span><button class="step">+</button>
-      <button>Save</button></div>
+      <button>Save</button></div><button class="ghost editbtn">Edit</button></div>
     <p class="hint" style="margin:.5rem 0 0">This recipe doesn&rsquo;t say how many it serves &mdash;
       set it once and quantities scale from then on.</p>
   </div>
@@ -106,7 +106,7 @@ const SCREENS = {
     </div>
   </div>
   <div class="row" style="margin:.8rem 0 2rem">
-    <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button><button>Edit</button>
+    <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem">Start cooking</button>
   </div>`),
 
   help: app(header(true) + `<div class="card">

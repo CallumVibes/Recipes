@@ -686,6 +686,18 @@ section('changing a recipe happens in the editor');
   const editor = eAt > -1 ? html.slice(eAt, html.indexOf('\nfunction ', eAt + 10)) : '';
   ok('the editor can add a picture', /<input type="file"/.test(editor));
   ok('and remove one', /dropPic/.test(editor));
+
+  /* Edit moved to the top of the recipe, and must stay reachable for the
+   * recipe that needs it most: one with no ingredients and no steps, where
+   * both of the blocks it used to sit beside render nothing at all. */
+  ok('the recipe has an Edit button', /class="ghost editbtn"/.test(view));
+  const topAt = view.indexOf('class="toprow"');
+  const ingAt = view.indexOf('${ings.length');
+  ok('it is in the top card', topAt > -1 && topAt < view.indexOf('class="auto-cols"'));
+  ok('and outside the ingredients test, so an empty recipe can still be opened',
+    topAt > -1 && topAt < ingAt);
+  ok('Start cooking no longer shares a row with it',
+    !/Start cooking<\/button>[\s\S]{0,120}editbtn/.test(view));
 }
 
 section('a new screen starts at the top of itself');

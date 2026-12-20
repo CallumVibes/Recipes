@@ -289,6 +289,12 @@
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
+  /* Servings on the left, Edit pushed to the right of the same line. The
+     servings block is conditional and Edit is not, so the row owns the
+     layout rather than the block inside it. */
+  .toprow { display:flex; align-items:flex-start; gap:.6rem; margin-top:.8rem; flex-wrap:wrap; }
+  .toprow .servings { margin-top:0; flex:1; min-width:0; }
+  .editbtn { flex:none; margin-left:auto; min-height:2.9rem; }
   .servings { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
   .servings .slabel { font-size:.82rem; color:var(--soft); }
   .servings .step { min-width:2.9rem; min-height:2.9rem; padding:.4rem .7rem; font-size:1.2rem;

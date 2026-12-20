@@ -300,6 +300,12 @@
   /* "Cooking for 6" rather than "x1.5". The label sat on its own flex line
      and landed on top of the first button in a narrow column; this is a grid
      row that wraps as a unit. */
+  /* Servings on the left, Edit pushed to the right of the same line. The
+     servings block is conditional and Edit is not, so the row owns the
+     layout rather than the block inside it. */
+  .toprow { display:flex; align-items:flex-start; gap:.6rem; margin-top:.8rem; flex-wrap:wrap; }
+  .toprow .servings { margin-top:0; flex:1; min-width:0; }
+  .editbtn { flex:none; margin-left:auto; min-height:2.9rem; }
   .servings { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; margin-top:.8rem; }
   .servings .slabel { font-size:.82rem; color:var(--soft); }
   .servings .step { min-width:2.9rem; min-height:2.9rem; padding:.4rem .7rem; font-size:1.2rem;
@@ -416,7 +422,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.58';</script>
+<script>window.__BUILD = '2026-12-20.59';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2581,7 +2587,12 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
       </div>
 
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
-      ${ings.length ? html`
+      ${/* Edit sits up here rather than beside Start cooking, where it was a
+           second button to scroll past the whole recipe to reach. It is
+           outside the ings.length test on purpose: a recipe with nothing in
+           it is exactly the one you need to open the editor for. */''}
+      <div class="toprow">
+        ${ings.length ? html`
         <div class="servings">
           <span class="slabel">${baseServings ? 'Cooking for' : 'How many does this make?'}</span>
           <button class="step" aria-label="fewer" disabled=${servings <= 1}
@@ -2595,10 +2606,12 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
                   reset to ${baseServings}
                 </button>` : null)
             : html`<button onClick=${actions.setRecipeServings}>Save</button>`}
-        </div>
-        ${!baseServings ? html`
-          <p class="hint" style="margin:.5rem 0 0">This recipe doesn\u2019t say how many it serves \u2014
-            set it once and quantities scale from then on.</p>` : null}` : null}
+        </div>` : null}
+        <button class="ghost editbtn" onClick=${() => actions.edit(recipe.id)}>Edit</button>
+      </div>
+      ${ings.length && !baseServings ? html`
+        <p class="hint" style="margin:.5rem 0 0">This recipe doesn\u2019t say how many it serves \u2014
+          set it once and quantities scale from then on.</p>` : null}
     </div>
 
     <div class="auto-cols">
@@ -2650,12 +2663,11 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
         <p style="margin:.3rem 0 0;white-space:pre-wrap;color:var(--soft)">${recipe.notes.v}</p>
       </div>` : null}
 
-    <div class="row" style="margin:.8rem 0 2rem">
-      ${steps.length ? html`
+    ${steps.length ? html`
+      <div class="row" style="margin:.8rem 0 2rem">
         <button class="primary grow" style="min-height:3.6rem;font-size:1.05rem"
-          onClick=${() => actions.cook(recipe.id)}>Start cooking</button>` : null}
-      <button onClick=${() => actions.edit(recipe.id)}>Edit</button>
-    </div>`;
+          onClick=${() => actions.cook(recipe.id)}>Start cooking</button>
+      </div>` : null}`;
 }
 
 function Cook({ recipe, index, scale, servings, baseServings, drawerOpen, wakeState, timers, pantryReady }) {
