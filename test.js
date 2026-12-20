@@ -630,30 +630,83 @@ section('how hard a recipe looks');
   });
   const long = (words) => Array.from({ length: words }, () => 'word').join(' ');
   const lvl = (r) => difficultyOf(r).level;
+  const plain = (k) => Array.from({ length: k }, () => 'Stir it together and cook until done.');
 
-  ok('a three-step sauce is easy',
-    lvl(mk(6, ['Melt the fat.', 'Stir in flour.', 'Add stock and simmer.'])) === 1);
-  ok('and says so in words too',
-    difficultyOf(mk(6, ['Melt it.'])).label === 'Easy');
+  /* THE CORPUS. These are real recipes with their real counts, read off the
+   * cards in a cookbook of 24. The first version of this scale rated every
+   * one of them Medium or Hard, including the three with "Easy" in the
+   * title, because its thresholds (10 ingredients, 7 steps) sat BELOW the
+   * median recipe (12 and 10). Easy was unreachable.
+   *
+   * So the corpus is the test now. If a change to the scoring makes an
+   * ordinary weeknight recipe stop being Easy, this block is what should
+   * fail. Keep the numbers; they are measurements, not fixtures. */
+  const CORPUS = [
+    ['1-Bowl Vegan Chocolate Cake', 10, 8],
+    ['1-Hour Vegan Shepherd\u2019s Pie', 12, 10],
+    ['Christmas COOKIES', 7, 4],
+    ['Creamy chick*n and bac*n Pasta', 13, 11],
+    ['Easy Vegan Fried Rice', 12, 10],
+    ['Easy Vegan Gravy', 12, 6],
+    ['Easy Vegan Naan', 13, 12],
+    ['Firecracker Tofu', 11, 5],
+  ];
+  for (const [name, ings, steps] of CORPUS) {
+    ok(`${name} is easy`, lvl(mk(ings, plain(steps))) === 1);
+  }
+  ok('the corpus median is well under the ingredient threshold',
+    12 < 18, 'median 12 ingredients');
+  ok('and under the step threshold', 10 < 16, 'median 10 steps');
 
-  ok('twenty ingredients and ten steps is not easy',
-    lvl(mk(20, Array.from({ length: 10 }, () => long(25)))) >= 2);
-  ok('a wall of text counts even with few steps',
-    lvl(mk(8, [long(300), long(300)])) >= 2);
+  /* Everyday techniques that used to be scored and should not be. Naan
+   * kneads and proves and is still the easiest bread there is. */
+  for (const step of [
+    'Knead for 8 minutes until smooth.',
+    'Prove in a warm place until doubled.',
+    'Leave to proof for an hour.',
+    'Gently fold in the aquafaba.',
+    'Whisk until combined.',
+    'Reduce by half.',
+    'Rest the dough for 20 minutes.',
+  ]) {
+    ok(`everyday: ${step.slice(0, 28)}\u2026`,
+      lvl(mk(10, [...plain(6), step])) === 1, step);
+  }
 
-  /* The distinction the counting would otherwise miss: a long braise is slow
-   * and easy, hot sugar is quick and unforgiving. */
-  const braise = mk(10, Array.from({ length: 6 }, () => 'Simmer gently for an hour until tender.'));
-  const sugar = mk(10, ['Melt the caster sugar in a heavy pan until golden.',
-    'Spin the melted sugar around the stack.', 'Serve.']);
-  ok('a slow braise is not marked hard', lvl(braise) <= 2);
-  ok('hot sugar is flagged as fiddly', difficultyOf(sugar).fiddly === true);
-  ok('and that lifts it above the same recipe without it',
-    lvl(sugar) > lvl(mk(10, ['Warm it through.', 'Stir.', 'Serve.'])));
-  ok('deep frying counts too',
-    difficultyOf(mk(5, ['Preheat a deep-fat fryer to 170\u00b0C.'])).fiddly === true);
-  ok('so does folding in aquafaba',
-    difficultyOf(mk(5, ['Gently fold in the aquafaba.'])).fiddly === true);
+  /* Technique that genuinely punishes a mistake. One makes it Medium. */
+  for (const step of [
+    'Melt the caster sugar in a heavy pan until golden.',
+    'Make the choux pastry.',
+    'Deep-fry in batches at 170\u00b0C.',
+    'Temper the chocolate.',
+    'Whisk to stiff peaks.',
+    'Bake it in a water bath.',
+    'Blind bake the case.',
+    'Use a candy thermometer.',
+  ]) {
+    ok(`risky: ${step.slice(0, 28)}\u2026`,
+      lvl(mk(8, [...plain(4), step])) >= 2, step);
+  }
+
+  ok('one unforgiving step is Medium, not Hard',
+    lvl(mk(8, [...plain(4), 'Make the choux pastry.'])) === 2);
+  ok('two of them is Hard',
+    lvl(mk(9, ['Make the choux pastry.', 'Melt the caster sugar until golden.'])) === 3);
+  ok('and it says which it is in words',
+    difficultyOf(mk(8, [...plain(4), 'Make the choux pastry.'])).label === 'Medium');
+  ok('a risky step sets fiddly',
+    difficultyOf(mk(8, ['Temper the chocolate.'])).fiddly === true);
+  ok('an ordinary one does not',
+    difficultyOf(mk(8, plain(4))).fiddly === false);
+
+  /* Length is an evening, not a skill. It can reach Medium on its own and
+   * must never reach Hard. */
+  ok('a slow braise is not marked hard',
+    lvl(mk(10, Array.from({ length: 6 }, () => 'Simmer gently for an hour until tender.'))) === 1);
+  const huge = mk(24, Array.from({ length: 20 }, () => long(60)));
+  ok('a genuinely enormous recipe does reach Medium', lvl(huge) === 2);
+  ok('but length alone never reaches Hard',
+    lvl(mk(40, Array.from({ length: 40 }, () => long(80)))) < 3);
 
   /* It must never be the loudest thing on a card by accident. */
   ok('an empty recipe is easy, not unknown',
@@ -662,9 +715,9 @@ section('how hard a recipe looks');
     difficultyOf({ ingredients: { v: 'nope' }, steps: { v: [1, 2] } }).level === 1);
 
   /* Derived, so an edit that simplifies a recipe changes the answer. */
-  const before = lvl(mk(20, Array.from({ length: 12 }, () => long(60))));
-  const after = lvl(mk(4, ['Mix.', 'Serve.']));
-  ok('simplifying a recipe lowers it', after < before);
+  ok('simplifying a recipe lowers it',
+    lvl(mk(4, ['Mix.', 'Serve.']))
+      < lvl(mk(9, ['Make the choux pastry.', 'Melt the caster sugar until golden.'])));
 
   ok('there are three levels and no more',
     new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);

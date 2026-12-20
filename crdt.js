@@ -600,20 +600,35 @@ export function asLevel(v) {
 }
 
 export const LEVEL_LABELS = ['Easy', 'Medium', 'Hard'];
-const FIDDLY = new RegExp([
-  // Techniques that go wrong rather than just take time. A long braise is
-  // easy and slow; caramel is quick and unforgiving.
-  'deep[- ]?fry', 'deep[- ]?fat', 'temper', 'caramel', 'choux', 'proof',
-  'prove\\b', 'knead', 'emulsif', 'curdl', 'whisk to (?:stiff|soft)',
-  'stiff peaks', 'soft peaks', 'fold (?:in|through) (?:the )?(?:egg|aquafaba|cream)',
-  'candy thermometer', 'sugar thermometer', 'water bath', 'bain[- ]marie',
-  'laminat', 'pipe (?:the|generous|into)', 'blind bake', 'reduce by half',
-  'clarif', 'confit', 'sous vide', 'flamb',
-  // Molten sugar by its other names — the profiteroles say "melt the caster
-  // sugar until golden", never the word caramel, and it is the step in that
-  // recipe most likely to burn somebody.
-  'melt(?:ed|ing)?\\s+(?:the\\s+)?(?:\\w+\\s+)?sugar', 'hard crack', 'soft ball stage',
-].join('|'), 'i');
+/* RISKY is the whole scale, near enough. These are techniques that punish a
+ * mistake rather than just take time: get them wrong and you start again.
+ *
+ * What is NOT here matters more than what is. knead, prove, fold, rest,
+ * chill, reduce, simmer, whisk all used to be in this list and all of them
+ * are everyday. Naan kneads and proves; it is still the easiest bread there
+ * is. Firing on those put a 7-ingredient tray of Christmas biscuits at the
+ * same level as choux pastry. */
+const RISKY = [
+  ['caramel', /caramel|hard crack|soft ball stage|melt(?:ed|ing)?\s+(?:the\s+)?(?:\w+\s+)?sugar/i],
+  ['choux', /choux/i],
+  ['temper', /temper(?:ed|ing)?\s+(?:the\s+)?(?:chocolate|couverture)|temper the/i],
+  ['laminate', /laminat|rough puff|turn the dough and fold/i],
+  ['deep fry', /deep[- ]?fry|deep[- ]?fat|\b350\s*\u00b0?F\s+oil/i],
+  ['emulsify', /emulsif|curdl|split(?:ting)? the sauce/i],
+  ['stiff peaks', /stiff peaks|whisk to (?:stiff|soft)|meringue/i],
+  ['thermometer', /candy thermometer|sugar thermometer/i],
+  ['water bath', /water bath|bain[- ]marie/i],
+  ['blind bake', /blind bake/i],
+  ['other', /confit|sous vide|flamb|clarif(?:y|ied|ying)\s+(?:the\s+)?butter/i],
+];
+
+/* Length is not difficulty, so it only speaks at the extremes — and these
+ * thresholds sit well above a normal recipe, not on top of it. The median
+ * recipe in a real cookbook is about 12 ingredients and 10 steps; anything
+ * that scored at those numbers would mark everything and mean nothing. */
+const LOTS_OF_INGREDIENTS = 18;
+const LOTS_OF_STEPS = 16;
+const LOTS_OF_WORDS = 700;
 
 export function difficultyOf(recipe) {
   /* Set by hand wins outright, and says so, so the card can mark it and the
@@ -628,20 +643,20 @@ export function difficultyOf(recipe) {
   const steps = stepsOf(recipe);
   // steps are plain strings, not objects — stepsOf filters to strings
   const words = steps.reduce((n, s) => n + s.split(/\s+/).length, 0);
-  const fiddly = steps.some((s) => FIDDLY.test(s));
+  const text = steps.join('\n');
 
-  /* Counting, weighted by what actually makes a recipe hard to get through:
-   * how much is going on at once (ingredients), how many distinct moves
-   * (steps), and how much there is to read and hold in your head (words). */
-  let score = 0;
-  if (ings >= 10) score += 1;
-  if (ings >= 16) score += 1;
-  if (steps.length >= 7) score += 1;
-  if (steps.length >= 12) score += 1;
-  if (words >= 250) score += 1;
-  if (words >= 500) score += 1;
-  if (fiddly) score += 2;
+  /* Technique leads. One unforgiving step makes a recipe Medium on its own,
+   * two make it Hard, and no amount of length alone ever reaches Hard —
+   * a long recipe is a long evening, not a hard one. */
+  const risks = RISKY.filter(([, re]) => re.test(text)).map(([name]) => name);
+  let score = Math.min(risks.length, 2) * 2;
 
-  const level = score >= 5 ? 3 : score >= 2 ? 2 : 1;
+  const long = (ings >= LOTS_OF_INGREDIENTS ? 1 : 0)
+    + (steps.length >= LOTS_OF_STEPS ? 1 : 0)
+    + (words >= LOTS_OF_WORDS ? 1 : 0);
+  score += Math.min(long, 2);
+
+  const level = score >= 4 ? 3 : score >= 2 ? 2 : 1;
+  const fiddly = risks.length > 0;
   return { level, label: LEVEL_LABELS[level - 1], fiddly, set: false };
 }
