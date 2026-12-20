@@ -410,7 +410,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.56';</script>
+<script>window.__BUILD = '2026-12-20.57';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -3143,6 +3143,23 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
 function App() {
   const [s, setS] = useState(store.get());
   useEffect(() => store.sub(setS), []);
+
+  /* Screens swap by state, not by navigation, so the page never scrolls
+   * itself: open a recipe from halfway down a long list and the new screen
+   * arrives still scrolled to where the list was, which on a short recipe
+   * means landing at the bottom of it.
+   *
+   * The list is the exception — it restores its own position on mount, which
+   * is the whole point of remembering it — so this must leave 'list' alone
+   * rather than scroll to the top and have that effect fight it.
+   *
+   * Keyed on the recipe as well as the screen: opening a second recipe from
+   * the first does not remount anything, and would otherwise keep the
+   * scroll position of the one before it. */
+  useEffect(() => {
+    if (s.screen !== 'list') window.scrollTo(0, 0);
+  }, [s.screen, s.viewing, s.editing?.id]);
+
   const cooking = s.screen === 'cook';
   const recipeFor = (id) => s.recipes.find((r) => r.id === id) || (sync && sync.box[id]);
   if (cooking) {

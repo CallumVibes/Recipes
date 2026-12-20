@@ -661,5 +661,33 @@ section('changing a recipe happens in the editor');
   ok('and remove one', /dropPic/.test(editor));
 }
 
+section('a new screen starts at the top of itself');
+{
+  /* Screens swap by state rather than by navigation, so the browser never
+   * scrolls for us. Opening a recipe from halfway down a long list arrived
+   * still scrolled to where the list was, which on a short recipe is the
+   * bottom of the page.
+   *
+   * The list restores its own position on mount — that is deliberate, so you
+   * do not lose your place looking something up — so the reset has to skip
+   * it or the two effects fight.
+   *
+   * Comments stripped: the note above names what it requires. */
+  const code8 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+
+  ok('something scrolls a new screen to the top',
+    /window\.scrollTo\(0, 0\)/.test(code8));
+  ok('and it leaves the list alone',
+    /if \(s\.screen !== 'list'\) window\.scrollTo\(0, 0\)/.test(code8));
+  ok('the list still restores where it was',
+    /if \(listScroll\) window\.scrollTo\(0, listScroll\)/.test(code8));
+
+  /* Opening a second recipe from the first remounts nothing, so the screen
+   * name alone is not enough to notice the change. */
+  const m = /\}, \[s\.screen([^\]]*)\]\);/.exec(code8);
+  ok('the reset notices a change of recipe too', !!m && /s\.viewing/.test(m[1]),
+    m ? m[0] : 'no deps found');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
