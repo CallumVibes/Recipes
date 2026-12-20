@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#f4f1ea" />
-<meta name="description" content="A shared recipe box. Tap to open — no account, nothing to sign up for." />
+<meta name="description" content="A shared cookbook. Tap to open — no account, nothing to sign up for." />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-title" content="Recipes" />
 <link rel="manifest" href="manifest.webmanifest" />
@@ -24,7 +24,7 @@
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content="Recipes" />
 <meta property="og:title" content="Recipes" />
-<meta property="og:description" content="A shared recipe box. Tap to open — no account, nothing to sign up for." />
+<meta property="og:description" content="A shared cookbook. Tap to open — no account, nothing to sign up for." />
 <meta property="og:url" content="https://callumvibes.github.io/Recipes/" />
 <meta property="og:image" content="https://callumvibes.github.io/Recipes/icon-512.png" />
 <meta name="twitter:card" content="summary" />
@@ -39,7 +39,7 @@
     --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
     --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  * { box-sizing:border-cookbook; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; background:var(--paper); color:var(--ink); font-family:var(--sans); }
   body { font-size:1.0625rem; line-height:1.5; padding-bottom:5rem; }
 
@@ -104,7 +104,7 @@
   .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
   .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
   .titlerow h2 { flex:1; }
-  /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
+  /* Cropped to fill a fixed cookbook: photographs of dinner arrive in every shape
      and a ragged row of cards is harder to read than a cropped one. */
   .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
            object-fit:cover; background:var(--line); }
@@ -121,9 +121,9 @@
   .rcard.pic { display:flex; align-items:center; gap:.8rem; padding:.7rem; height:100%; }
   /* And the tall card is cut down to size: three lines of tags is plenty to
      recognise a recipe by, and the rest was making the row tall for nobody. */
-  .rcard .meta { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical;
+  .rcard .meta { display:-webkit-cookbook; -webkit-line-clamp:3; -webkit-cookbook-orient:vertical;
                  overflow:hidden; }
-  .rcard h3 { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical;
+  .rcard h3 { display:-webkit-cookbook; -webkit-line-clamp:2; -webkit-cookbook-orient:vertical;
               overflow:hidden; }
   .rcard.pic .shot, .rcard.pic .noshot {
       width:6.5rem; height:6.5rem; flex:none; border-radius:.6rem; display:block; }
@@ -146,13 +146,13 @@
   .editor label .hint { font-weight:400; }
   .startrow { display:flex; align-items:center; gap:.7rem; margin-bottom:1rem; flex-wrap:wrap; }
   /* Save follows the page rather than sitting under the fold: the two long
-     boxes used to push it past the bottom of a phone, and nothing on this
+     cookbooks used to push it past the bottom of a phone, and nothing on this
      form is saved until it is pressed. */
   .editbar { position:sticky; bottom:0; z-index:5; display:flex; gap:.5rem;
              margin:1.1rem -1rem 0; padding:.7rem 1rem calc(.7rem + env(safe-area-inset-bottom));
              background:var(--card); border-top:1px solid var(--line); }
   /* On a short landscape screen a permanent bar costs more height than the
-     scroll it saves, and the two boxes sit side by side there anyway, so
+     scroll it saves, and the two cookbooks sit side by side there anyway, so
      Save is never far. */
   @media (max-height:520px) { .editbar { position:static; } }
   .dangerzone { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
@@ -180,12 +180,12 @@
            padding:1.1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
            max-height:88vh; overflow:auto; box-shadow:0 -.5rem 2rem #0003; }
   .sheet h2 { margin:.1rem 0 .8rem; font-size:1.1rem; }
-  .boxrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
+  .cbrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
             border-bottom:1px solid var(--line); flex-wrap:wrap; }
-  .boxrow .tick { width:1.2rem; color:var(--good); }
-  .boxname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
+  .cbrow .tick { width:1.2rem; color:var(--good); }
+  .cbname { background:none; border:0; padding:.45rem 0; font:inherit; text-align:left;
              color:inherit; cursor:pointer; }
-  .boxrow.active .boxname { font-weight:600; }
+  .cbrow.active .cbname { font-weight:600; }
   /* The technical half of the help screen. A disclosure rather than a
      delete: these numbers are how every awkward bug this month was found. */
   .tech > summary { cursor:pointer; font-weight:600; font-size:.95rem; padding:.2rem 0; }
@@ -223,7 +223,7 @@
   .share-sheet { text-align:left; }
   .qr { margin:0 0 1rem; display:grid; justify-items:center; }
   .qr img, .qr-ph { width:240px; height:240px; border-radius:var(--r-md); background:#fff;
-    padding:12px; box-sizing:border-box; }
+    padding:12px; box-sizing:border-cookbook; }
   .qr-ph { display:flex; align-items:center; justify-content:center; text-align:center;
     padding:1.5rem; color:var(--soft); font-size:.85rem;
     background:repeating-linear-gradient(45deg,#f1f1ec,#f1f1ec 8px,#e8e8e2 8px,#e8e8e2 16px); }
@@ -459,7 +459,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.63';</script>
+<script>window.__BUILD = '2026-12-20.64';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -675,7 +675,7 @@ const PANTRY_LIST_NAME = 'groceries';     // the shopping list, for the handoff 
 
 /* d tags are hashed so the relay never learns the list's name, exactly as in
  * Pantry. 'recipe/<id>' gives every recipe its own replaceable event, which is
- * what lifts the 48 KB cap off the box as a whole: each recipe gets its own. */
+ * what lifts the 48 KB cap off the cookbook as a whole: each recipe gets its own. */
 const deriveDTag = (pubkey, name) =>
   bytesToHex(sha256(utf8ToBytes(`${PANTRY_NS}/${pubkey}/${name}`))).slice(0, 32);
 const recipeDTag = (pubkey, id) => deriveDTag(pubkey, `recipe/${id}`);
@@ -704,8 +704,8 @@ async function idb(store, mode, fn) {
 const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
 
 /* idb() answers undefined whether the record is missing or the whole store
- * failed to open, and for most reads that is fine. For the boxes it is not:
- * "no boxes" sends you to the setup screen, so a browser that cleared its
+ * failed to open, and for most reads that is fine. For the cookbooks it is not:
+ * "no cookbooks" sends you to the setup screen, so a browser that cleared its
  * site data, ran out of quota or refused to open the database at all looks
  * exactly like a first run — the app asks for a key as though it had never
  * had one. This read says which of the two happened. */
@@ -725,9 +725,9 @@ async function readMeta(k) {
  * there was one. localStorage and IndexedDB are usually evicted together,
  * but not always, and when they are not this is the difference between an
  * honest explanation and a screen that quietly invites you to start over. */
-const HAD_BOXES = 'recipes-had-boxes';
-const markHadBoxes = () => { try { localStorage.setItem(HAD_BOXES, '1'); } catch {} };
-const everHadBoxes = () => { try { return localStorage.getItem(HAD_BOXES) === '1'; } catch { return false; } };
+const HAD_COOKBOOKS = 'recipes-had-boxes';
+const markHadCookbooks = () => { try { localStorage.setItem(HAD_COOKBOOKS, '1'); } catch {} };
+const everHadCookbooks = () => { try { return localStorage.getItem(HAD_COOKBOOKS) === '1'; } catch { return false; } };
 const setMeta = (k, v) => idb('meta', 'readwrite', (s) => s.put(v, k));
 const delMeta = (k) => idb('meta', 'readwrite', (s) => s.delete(k));
 const loadSnap = (id) => idb('boxes', 'readonly', (s) => s.get(id));
@@ -785,7 +785,7 @@ function makeCipher(sk) {
  *      second edit can be dropped by the relay as older than what it holds.
  *   3. dirty is a Set of recipe ids, and a flush publishes one event each.
  *   4. the healing republish is per recipe: if our merge differs from what a
- *      peer sent, that one recipe is re-published, not the whole box.         */
+ *      peer sent, that one recipe is re-published, not the whole cookbook.         */
 /* Drop what Pantry has pruned. Keeps every live item, so an unsent addition
  * survives, and keeps any tombstone Pantry still carries. */
 function adoptPrunes(theirs, merged) {
@@ -805,7 +805,7 @@ class RecipeSync {
     this.relays = opts.relays;
     this.pool = new SimplePool();
     this.clientId = '';
-    this.box = {};            // id -> recipe document
+    this.cookbook = {};            // id -> recipe document
     this.at = {};             // id -> last accepted created_at for that d tag
     this.bytes = {};          // id -> plaintext size at last publish (diagnostics)
     this.dirty = new Set();
@@ -822,7 +822,7 @@ class RecipeSync {
     this.stats = { events: 0, recipes: 0, foreign: 0, mismatch: 0, undecryptable: 0, published: 0, healed: 0,
       pantryEvents: 0, pantryPublished: 0, settingsEvents: 0 };
   }
-  get boxId() { return `${this.pubkey}:recipes`; }
+  get cookbookId() { return `${this.pubkey}:recipes`; }
   dTagFor(id) { return recipeDTag(this.pubkey, id); }
 
   log(msg) { this.opts.onLog?.(msg); }
@@ -831,9 +831,9 @@ class RecipeSync {
     this.clientId = (await getMeta('clientId')) || (await (async () => {
       const c = newClientId(); await setMeta('clientId', c); return c;
     })());
-    const snap = await loadSnap(this.boxId);
+    const snap = await loadSnap(this.cookbookId);
     if (snap) {
-      this.box = snap.box || {};
+      this.cookbook = snap.cookbook || {};
       this.at = snap.at || {};
       this.bytes = snap.bytes || {};
       for (const id of snap.dirty || []) this.dirty.add(id);
@@ -841,8 +841,8 @@ class RecipeSync {
       if (snap.settings) { this.settings = { ...this.settings, ...snap.settings }; observeSettings(this.settings.doc); }
       // Pull the clock past everything we restored, or an edit made in the
       // first millisecond after a cold start can lose to our own old write.
-      for (const r of Object.values(this.box)) observeRecipe(r);
-      this.log(`restored ${Object.keys(this.box).length} recipes from cache, ${this.dirty.size} unsent`);
+      for (const r of Object.values(this.cookbook)) observeRecipe(r);
+      this.log(`restored ${Object.keys(this.cookbook).length} recipes from cache, ${this.dirty.size} unsent`);
     }
     this.emit();
     this.refresh();
@@ -865,7 +865,7 @@ class RecipeSync {
     if (this.dirty.size) this._schedule(0);
   };
 
-  emit() { this.opts.onState(this.box, this.diagnostics()); }
+  emit() { this.opts.onState(this.cookbook, this.diagnostics()); }
   status(patch) { this.opts.onStatus?.(patch); }
 
   async refresh() {
@@ -921,11 +921,11 @@ class RecipeSync {
     }
     observe(ev.created_at * 1000);
     observeRecipe(incoming);
-    const prev = this.box[incoming.id];
+    const prev = this.cookbook[incoming.id];
     const merged = prev ? mergeRecipe(prev, incoming) : incoming;
     const changed = !prev || !equal(merged, prev);
     const senderBehind = !equal(merged, incoming);
-    this.box[incoming.id] = merged;
+    this.cookbook[incoming.id] = merged;
     if (!prev) this.stats.recipes++;
     if (ev.created_at > (this.at[incoming.id] || 0)) this.at[incoming.id] = ev.created_at;
     if (changed || senderBehind) this._persist();
@@ -1089,11 +1089,11 @@ class RecipeSync {
   }
 
   mutate(id, fn) {
-    const cur = this.box[id];
+    const cur = this.cookbook[id];
     const next = fn(cur, this.clientId);
     if (!next) return;
     if (cur && equal(next, cur)) return;
-    this.box[next.id] = next;
+    this.cookbook[next.id] = next;
     this.dirty.add(next.id);
     this.emit();
     this._persist();
@@ -1112,7 +1112,7 @@ class RecipeSync {
     const ids = [...this.dirty];
     let anyFailed = false;
     for (const id of ids) {
-      const r = this.box[id];
+      const r = this.cookbook[id];
       if (!r) { this.dirty.delete(id); continue; }
       try {
         const { content, bytes } = this.cipher.encrypt({ v: 1, k: 'recipe', r });
@@ -1139,7 +1139,7 @@ class RecipeSync {
           // One oversized recipe must not block the rest, and retrying cannot
           // help: drop it from dirty and surface it.
           this.dirty.delete(id);
-          this.status({ error: `Recipe too large to sync: ${(this.box[id]?.title?.v) || id}` });
+          this.status({ error: `Recipe too large to sync: ${(this.cookbook[id]?.title?.v) || id}` });
           this.log(`cannot publish ${id}: ${e}`);
         } else {
           this.log(`publish failed for ${id}: ${e}`);
@@ -1160,15 +1160,15 @@ class RecipeSync {
   }
 
   _persist() {
-    saveSnap(this.boxId, {
-      box: this.box, at: this.at, bytes: this.bytes, dirty: [...this.dirty],
+    saveSnap(this.cookbookId, {
+      cookbook: this.cookbook, at: this.at, bytes: this.bytes, dirty: [...this.dirty],
       pantry: this.pantry,
       settings: this.settings,
     });
   }
 
   diagnostics() {
-    const rows = Object.values(this.box).map((r) => ({
+    const rows = Object.values(this.cookbook).map((r) => ({
       id: r.id,
       title: r.title?.v || '(untitled)',
       deleted: !!r.deleted?.v,
@@ -1208,7 +1208,7 @@ const store = (() => {
     photoPages: [], dishPhoto: '', shareOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
-    boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
+    cookbooks: [], activeCookbookId: null, cookbookName: 'Recipes', cookbookSheet: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
@@ -1514,7 +1514,7 @@ async function fetchRecipePicture(imageUrl, recipeId) {
      * actually gets saved — which is how the first version of this lost
      * every picture it fetched. Park it instead, and let saveDraft pick it
      * up on the way past. */
-    if (sync.box[recipeId]) {
+    if (sync.cookbook[recipeId]) {
       sync.mutate(recipeId, (r, c) => (r ? setFields(r, c, { image: dataUrl }) : r));
     } else {
       pendingPicture = { id: recipeId, dataUrl };
@@ -1552,8 +1552,8 @@ async function adopt(skHex) {
   sync = new RecipeSync({
     secretKey: identity.sk,
     relays: DEFAULT_RELAYS,
-    onState: (box, diag) => store.set({
-      recipes: visibleRecipes(box), diag,
+    onState: (cookbook, diag) => store.set({
+      recipes: visibleRecipes(cookbook), diag,
       /* The shopping list already arrives on this app's own subscription and
        * is already merged and cached — see _onPantry. Putting it in the store
        * costs a derive, not a fetch. */
@@ -1615,69 +1615,75 @@ window.addEventListener('appinstalled', () => {
  * once. */
 const GATE_GRACE_MS = 1200;
 
-/* --- recipe boxes ---------------------------------------------------------
+/* --- cookbooks ---------------------------------------------------------
  *
- * One box per key, exactly as Pantry does it for lists: households is
+ * One cookbook per key, exactly as Pantry does it for lists: households is
  * [{ id: npub, name, sk }] there and this is the same shape. The important
- * consequence is that a box is private by virtue of its key, not by a flag —
- * a recipe in a box whose key nobody else holds cannot be read by the
+ * consequence is that a cookbook is private by virtue of its key, not by a flag —
+ * a recipe in a cookbook whose key nobody else holds cannot be read by the
  * household even though it sits on the same public relays.
  *
- * The alternative, namespacing boxes under one key by d tag, would have been
- * less code and no privacy at all: everyone on the key would hold every box.
+ * The alternative, namespacing cookbooks under one key by d tag, would have been
+ * less code and no privacy at all: everyone on the key would hold every cookbook.
  *
- * The shopping-list handoff follows the active box, since the pantry d tag is
- * derived from whichever key is in use. Cooking from the household box
- * reaches the household list; cooking from a private box reaches that box's
+ * The shopping-list handoff follows the active cookbook, since the pantry d tag is
+ * derived from whichever key is in use. Cooking from the household cookbook
+ * reaches the household list; cooking from a private cookbook reaches that cookbook's
  * own list, which is empty until someone joins it in Pantry with that key.
  */
-let boxes = [];          // [{ id: npub, name, sk: hex }]
-let activeBoxId = null;
+let cookbooks = [];          // [{ id: npub, name, sk: hex }]
+let activeCookbookId = null;
 
-const persistBoxes = () => {
-  if (boxes.length) markHadBoxes();
-  return Promise.all([setMeta('boxes', boxes), setMeta('activeBoxId', activeBoxId)]);
+/* The stored names below are still "boxes" and "activeBoxId" while everything
+ * a person reads says cookbook. That is deliberate: these are not words, they
+ * are where the data already is on every device that has run this app. Rename
+ * them and the list reads as empty, the device lands on setup, and it asks
+ * for a key it is already holding. The IndexedDB store and the eviction
+ * breadcrumb keep their old names for the same reason. */
+const persistCookbooks = () => {
+  if (cookbooks.length) markHadCookbooks();
+  return Promise.all([setMeta('boxes', cookbooks), setMeta('activeBoxId', activeCookbookId)]);
 };
 
-function publishBoxes() {
-  const active = boxes.find((b) => b.id === activeBoxId);
+function publishCookbooks() {
+  const active = cookbooks.find((b) => b.id === activeCookbookId);
   store.set({
-    boxes: boxes.map((b) => ({ id: b.id, name: b.name })),
-    activeBoxId,
-    boxName: active ? active.name : 'Recipes',
+    cookbooks: cookbooks.map((b) => ({ id: b.id, name: b.name })),
+    activeCookbookId,
+    cookbookName: active ? active.name : 'Recipes',
   });
 }
 
-const nextBoxName = (want) => {
-  const taken = new Set(boxes.map((b) => b.name));
+const nextCookbookName = (want) => {
+  const taken = new Set(cookbooks.map((b) => b.name));
   let name = want, n = 2;
   while (taken.has(name)) name = `${want} ${n++}`;
   return name;
 };
 
 /* Adding is idempotent on the key: joining a link you already hold switches
- * to that box rather than making a second copy of it. */
-async function addBox(skHex, wantName) {
+ * to that cookbook rather than making a second copy of it. */
+async function addCookbook(skHex, wantName) {
   const id = identityFrom(hexToBytes(skHex));
-  const existing = boxes.find((b) => b.id === id.npub);
-  if (existing) { activeBoxId = existing.id; await persistBoxes(); return existing; }
-  const box = { id: id.npub, name: nextBoxName(wantName || 'Recipes'), sk: skHex };
-  boxes.push(box);
-  activeBoxId = box.id;
-  await persistBoxes();
-  return box;
+  const existing = cookbooks.find((b) => b.id === id.npub);
+  if (existing) { activeCookbookId = existing.id; await persistCookbooks(); return existing; }
+  const cookbook = { id: id.npub, name: nextCookbookName(wantName || 'Recipes'), sk: skHex };
+  cookbooks.push(cookbook);
+  activeCookbookId = cookbook.id;
+  await persistCookbooks();
+  return cookbook;
 }
 
-async function useBox(id) {
-  const box = boxes.find((b) => b.id === id);
-  if (!box) return;
-  activeBoxId = id;
-  await persistBoxes();
-  publishBoxes();
+async function useCookbook(id) {
+  const cookbook = cookbooks.find((b) => b.id === id);
+  if (!cookbook) return;
+  activeCookbookId = id;
+  await persistCookbooks();
+  publishCookbooks();
   /* query too: it lives in the store now, and carrying a search into another
-   * box would show "0 of 12" over what looks like an empty box. */
+   * cookbook would show "0 of 12" over what looks like an empty cookbook. */
   store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null, query: '' });
-  await adopt(box.sk);
+  await adopt(cookbook.sk);
 }
 
 async function boot() {
@@ -1693,28 +1699,28 @@ async function boot() {
     visionModel: (await getMeta('visionModel')) || DEFAULT_VISION_MODEL,
     installDismissed: (() => { try { return sessionStorage.getItem('skipInstall') === '1'; } catch { return false; } })(),
   });
-  const boxRead = await readMeta('boxes');
-  if (!boxRead.ok) {
+  const cookbookRead = await readMeta('boxes');
+  if (!cookbookRead.ok) {
     /* Never fall through to setup on a failed read: that screen asks for a
-     * key, and answering it would write a fresh box list over whatever is
+     * key, and answering it would write a fresh cookbook list over whatever is
      * still down there once the store comes back. */
-    store.set({ screen: 'recover', recoverReason: 'unreadable', recoverDetail: boxRead.error });
-    pushLog(`could not read saved boxes: ${boxRead.error}`);
+    store.set({ screen: 'recover', recoverReason: 'unreadable', recoverDetail: cookbookRead.error });
+    pushLog(`could not read saved cookbooks: ${cookbookRead.error}`);
     return;
   }
-  boxes = boxRead.value || [];
-  activeBoxId = await getMeta('activeBoxId');
+  cookbooks = cookbookRead.value || [];
+  activeCookbookId = await getMeta('activeBoxId');
 
-  /* Everything before boxes existed kept one key under 'sk'. Carry it in as
-   * the first box rather than asking for it again. */
+  /* Everything before cookbooks existed kept one key under 'sk'. Carry it in as
+   * the first cookbook rather than asking for it again. */
   const legacy = await getMeta('sk');
-  if (legacy && !boxes.length) {
+  if (legacy && !cookbooks.length) {
     const id = identityFrom(hexToBytes(legacy));
-    boxes = [{ id: id.npub, name: 'Recipes', sk: legacy }];
-    activeBoxId = id.npub;
-    await persistBoxes();
+    cookbooks = [{ id: id.npub, name: 'Recipes', sk: legacy }];
+    activeCookbookId = id.npub;
+    await persistCookbooks();
     await delMeta('sk');
-    pushLog('moved the existing key into a box');
+    pushLog('moved the existing key into a cookbook');
   }
 
   const linkKey = new URLSearchParams(location.hash.slice(1)).get('k');
@@ -1724,23 +1730,23 @@ async function boot() {
       joinLink = location.href;
       history.replaceState(null, '', location.pathname);
       store.set({ joined: true });
-      await addBox(bytesToHex(id.sk), 'Shared recipes');
-      publishBoxes();
+      await addCookbook(bytesToHex(id.sk), 'Shared recipes');
+      publishCookbooks();
       await adopt(bytesToHex(id.sk));
       pushLog('opened from a shared link');
       return;
     } catch { store.set({ setupError: 'That link does not carry a usable key.' }); }
   }
 
-  if (boxes.length) {
-    if (!boxes.find((b) => b.id === activeBoxId)) activeBoxId = boxes[0].id;
-    publishBoxes();
-    await adopt(boxes.find((b) => b.id === activeBoxId).sk);
+  if (cookbooks.length) {
+    if (!cookbooks.find((b) => b.id === activeCookbookId)) activeCookbookId = cookbooks[0].id;
+    publishCookbooks();
+    await adopt(cookbooks.find((b) => b.id === activeCookbookId).sk);
     return;
   }
-  if (everHadBoxes()) {
+  if (everHadCookbooks()) {
     store.set({ screen: 'recover', recoverReason: 'cleared', recoverDetail: '' });
-    pushLog('storage read fine but the boxes are gone');
+    pushLog('storage read fine but the cookbooks are gone');
     return;
   }
   store.set({ screen: 'setup' });
@@ -1749,8 +1755,8 @@ async function boot() {
 const actions = {
   startFresh: async () => {
     const id = createIdentity();
-    await addBox(bytesToHex(id.sk), 'Recipes');
-    publishBoxes();
+    await addCookbook(bytesToHex(id.sk), 'Recipes');
+    publishCookbooks();
     await adopt(bytesToHex(id.sk));
     pushLog('created a new key');
   },
@@ -1763,7 +1769,7 @@ const actions = {
       if (!text) { store.set({ setupError: 'Nothing on the clipboard yet.' }); return; }
       await actions.joinWith(text);
     } catch {
-      store.set({ setupError: 'Could not read the clipboard \u2014 paste into the box above instead.' });
+      store.set({ setupError: 'Could not read the clipboard \u2014 paste into the field above instead.' });
     }
   },
   /* Reports whether it worked, so the scanner can keep the camera running on
@@ -1773,8 +1779,8 @@ const actions = {
     if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return false; }
     try {
       const id = parseNsec(key);
-      await addBox(bytesToHex(id.sk), 'Recipes');
-      publishBoxes();
+      await addCookbook(bytesToHex(id.sk), 'Recipes');
+      publishCookbooks();
       await adopt(bytesToHex(id.sk));
       pushLog('adopted an existing key');
       return true;
@@ -1787,7 +1793,7 @@ const actions = {
     store.set({ screen: 'edit', editing: draftFrom(r), isNew: true, returnTo: 'list' });
   },
   open: (id) => {
-    const r = sync.box[id];
+    const r = sync.cookbook[id];
     if (!r) return;
     const base = parseServings(r.servings?.v);
     // No stated yield? Seed the stepper at 4 and ask, rather than dropping the
@@ -1795,7 +1801,7 @@ const actions = {
     store.set({ screen: 'view', viewing: id, scale: 1, baseServings: base, servings: base || 4 });
   },
   edit: (id) => {
-    const r = sync.box[id];
+    const r = sync.cookbook[id];
     if (r) store.set({ screen: 'edit', editing: draftFrom(r), isNew: false, returnTo: 'view', viewing: id });
   },
   /* People, not multipliers: the factor is worked out from the recipe's own
@@ -1919,8 +1925,8 @@ const actions = {
     try { sessionStorage.setItem('skipInstall', '1'); } catch {}
     store.set({ installDismissed: true });
   },
-  exportBox: () => {
-    const data = exportRecipes(sync.box);
+  exportCookbook: () => {
+    const data = exportRecipes(sync.cookbook);
     if (!data.count) { showToast('Nothing to back up yet'); return; }
     const name = `recipes-${new Date().toISOString().slice(0, 10)}.json`;
     try {
@@ -1937,11 +1943,11 @@ const actions = {
       showToast('Could not save the file');
     }
   },
-  restoreBox: async (file) => {
+  restoreCookbook: async (file) => {
     if (!file) return;
     try {
       const obj = JSON.parse(await file.text());
-      const titles = visibleRecipes(sync.box).map((r) => r.title?.v || '');
+      const titles = visibleRecipes(sync.cookbook).map((r) => r.title?.v || '');
       const out = recipesFromBackup(obj, titles);
       if (!out.ok) { showToast(out.reason); return; }
       if (!out.fields.length) {
@@ -1949,7 +1955,7 @@ const actions = {
         return;
       }
       /* Each restored recipe is a new document with a new id. Reusing the
-       * old ones would put stale clocks against whatever the box holds now
+       * old ones would put stale clocks against whatever the cookbook holds now
        * and either lose the restore or clobber a later edit. */
       for (const f of out.fields) {
         const r = newRecipe(sync.clientId, f);
@@ -1963,78 +1969,78 @@ const actions = {
       showToast('Could not read that file');
     }
   },
-  openBoxes: () => store.set({ boxSheet: true }),
-  closeBoxes: () => store.set({ boxSheet: false }),
-  switchBox: async (id) => {
-    if (id === activeBoxId) { store.set({ boxSheet: false }); return; }
-    store.set({ boxSheet: false });
-    await useBox(id);
-    pushLog(`switched to ${boxes.find((b) => b.id === id)?.name}`);
+  openCookbooks: () => store.set({ cookbookSheet: true }),
+  closeCookbooks: () => store.set({ cookbookSheet: false }),
+  switchCookbook: async (id) => {
+    if (id === activeCookbookId) { store.set({ cookbookSheet: false }); return; }
+    store.set({ cookbookSheet: false });
+    await useCookbook(id);
+    pushLog(`switched to ${cookbooks.find((b) => b.id === id)?.name}`);
   },
-  addBoxNew: async () => {
+  addCookbookNew: async () => {
     const id = createIdentity();
-    await addBox(bytesToHex(id.sk), 'New box');
-    publishBoxes();
-    store.set({ boxSheet: false });
-    await useBox(activeBoxId);
-    showToast('New box created \u2014 nobody else has this key');
+    await addCookbook(bytesToHex(id.sk), 'New cookbook');
+    publishCookbooks();
+    store.set({ cookbookSheet: false });
+    await useCookbook(activeCookbookId);
+    showToast('New cookbook created \u2014 nobody else has this key');
   },
-  joinBoxWith: async (text) => {
+  joinCookbookWith: async (text) => {
     const key = keyFromText(text);
     if (!key) { showToast('Paste a share link or an nsec'); return; }
     try {
       const id = parseNsec(key);
-      const before = boxes.length;
-      await addBox(bytesToHex(id.sk), 'Shared recipes');
-      publishBoxes();
-      store.set({ boxSheet: false });
-      await useBox(activeBoxId);
-      showToast(boxes.length > before ? 'Joined' : 'You were already in that box');
+      const before = cookbooks.length;
+      await addCookbook(bytesToHex(id.sk), 'Shared recipes');
+      publishCookbooks();
+      store.set({ cookbookSheet: false });
+      await useCookbook(activeCookbookId);
+      showToast(cookbooks.length > before ? 'Joined' : 'You were already in that cookbook');
     } catch { showToast('That key is not valid'); }
   },
-  renameBox: async (id, name) => {
-    const box = boxes.find((b) => b.id === id);
+  renameCookbook: async (id, name) => {
+    const cookbook = cookbooks.find((b) => b.id === id);
     const want = String(name || '').trim();
-    if (!box || !want || want === box.name) return;
-    box.name = nextBoxName(want);
-    await persistBoxes();
-    publishBoxes();
+    if (!cookbook || !want || want === cookbook.name) return;
+    cookbook.name = nextCookbookName(want);
+    await persistCookbooks();
+    publishCookbooks();
   },
-  removeBox: async (id) => {
-    /* Removes it from this device only. The key is what the box is, so a
-     * box with no copy of its key anywhere is gone for good — which is why
+  removeCookbook: async (id) => {
+    /* Removes it from this device only. The key is what the cookbook is, so a
+     * cookbook with no copy of its key anywhere is gone for good — which is why
      * the sheet says so before this runs. */
-    const box = boxes.find((b) => b.id === id);
-    if (!box) return;
-    boxes = boxes.filter((b) => b.id !== id);
-    if (!boxes.length) {
-      activeBoxId = null;
-      await persistBoxes();
-      publishBoxes();
+    const cookbook = cookbooks.find((b) => b.id === id);
+    if (!cookbook) return;
+    cookbooks = cookbooks.filter((b) => b.id !== id);
+    if (!cookbooks.length) {
+      activeCookbookId = null;
+      await persistCookbooks();
+      publishCookbooks();
       sync?.stop();
-      store.set({ boxSheet: false, screen: 'setup', recipes: [] });
+      store.set({ cookbookSheet: false, screen: 'setup', recipes: [] });
       return;
     }
-    if (activeBoxId === id) activeBoxId = boxes[0].id;
-    await persistBoxes();
-    publishBoxes();
-    store.set({ boxSheet: false });
-    await useBox(activeBoxId);
-    pushLog(`removed the box "${box.name}" from this device`);
+    if (activeCookbookId === id) activeCookbookId = cookbooks[0].id;
+    await persistCookbooks();
+    publishCookbooks();
+    store.set({ cookbookSheet: false });
+    await useCookbook(activeCookbookId);
+    pushLog(`removed the cookbook "${cookbook.name}" from this device`);
   },
   clearTrail: () => {
     try { localStorage.removeItem(TRAIL_KEY); } catch {}
     store.set({ logs: [...store.get().logs] });     // force a redraw
   },
   toggleFavourite: (id) => {
-    const cur = sync.box[id];
+    const cur = sync.cookbook[id];
     if (!cur) return;
     const on = !cur.favourite?.v;
     sync.mutate(id, (r, c) => setFavourite(r, c, on));
     showToast(on ? 'Added to favourites' : 'Removed from favourites');
   },
   deleteDraft: (id) => {
-    const title = sync.box[id]?.title?.v || 'That recipe';
+    const title = sync.cookbook[id]?.title?.v || 'That recipe';
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
     store.set({ screen: 'list', editing: null, viewing: null, returnTo: 'list' });
     /* Delete is a tombstone, not an erasure, so undo is a second write rather
@@ -2092,7 +2098,7 @@ const actions = {
       }
       /* Structured data first; it is the only read that can be trusted
        * field-by-field. Failing that, the worker sends the page's readable
-       * text and the same parser the old paste box used has a go. */
+       * text and the same parser the old paste cookbook used has a go. */
       let out = (j.blocks || []).length
         ? importFromBlocks(j.blocks, j.url || u)
         : { ok: false, reason: 'no recipe data on that page' };
@@ -2227,7 +2233,7 @@ const actions = {
     } catch {}
   },
   /* The search lives in the store rather than in List so the header can
-   * report how many of the box you are looking at. It also means the search
+   * report how many of the cookbook you are looking at. It also means the search
    * survives opening a recipe and coming back, which local state did not. */
   setQuery: (v) => store.set({ query: v }),
   copyAddress: async (value, label) => {
@@ -2266,7 +2272,7 @@ const actions = {
     try {
       if (navigator.share) {
         await navigator.share({ title: 'Our recipes',
-          text: 'Join our recipe box \u2014 tap to open', url });
+          text: 'Join our cookbook \u2014 tap to open', url });
         return;
       }
       await navigator.clipboard.writeText(url);
@@ -2359,15 +2365,15 @@ function InstallGate({ joined, canPrompt, skipped, ready }) {
             <button class="primary big" onClick=${actions.copyJoinLink}>Copy the link first</button>
             <p class="hint">${appleish(ua)
               ? 'iOS gives the installed app its own storage, so open it once it is on your home screen and tap Paste link.'
-              : 'The link carries the key, so the installed app opens the same box.'}</p>`}
+              : 'The link carries the key, so the installed app opens the same cookbook.'}</p>`}
         <button class="ghost skip" onClick=${actions.skipInstall}>Continue in the browser</button>
       </div>
     </div>`;
 }
 
-/* The box list, reached by the title — the same gesture Pantry uses for its
+/* The cookbook list, reached by the title — the same gesture Pantry uses for its
  * lists, because this is the same idea and the household already knows it. */
-function BoxSheet({ boxes: all, activeBoxId: active }) {
+function CookbookSheet({ cookbooks: all, activeCookbookId: active }) {
   const [editId, setEditId] = useState(null);
   const [draft, setDraft] = useState('');
   const [confirmId, setConfirmId] = useState(null);
@@ -2375,26 +2381,26 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
   const [joinText, setJoinText] = useState('');
 
   const startEdit = (b) => { setEditId(b.id); setDraft(b.name); setConfirmId(null); };
-  const commit = () => { actions.renameBox(editId, draft); setEditId(null); };
+  const commit = () => { actions.renameCookbook(editId, draft); setEditId(null); };
 
   return html`
     <div class="sheet-overlay" onClick=${(e) => {
-      if (e.target.classList.contains('sheet-overlay')) actions.closeBoxes();
+      if (e.target.classList.contains('sheet-overlay')) actions.closeCookbooks();
     }}>
       <div class="sheet">
-        <h2>Your recipe boxes</h2>
+        <h2>Your cookbooks</h2>
         ${all.map((b) => html`
-          <div class="boxrow ${b.id === active ? 'active' : ''}" key=${b.id}>
+          <div class="cbrow ${b.id === active ? 'active' : ''}" key=${b.id}>
             <span class="tick">${b.id === active ? '\u2713' : ''}</span>
             ${editId === b.id
-              ? html`<input class="grow" autofocus value=${draft} aria-label="Box name"
+              ? html`<input class="grow" autofocus value=${draft} aria-label="Cookbook name"
                   onInput=${(e) => setDraft(e.target.value)} onBlur=${commit}
                   onKeyDown=${(e) => e.key === 'Enter' && commit()} />`
-              : html`<button class="boxname grow" onClick=${() => actions.switchBox(b.id)}>${b.name}</button>`}
+              : html`<button class="cbname grow" onClick=${() => actions.switchCookbook(b.id)}>${b.name}</button>`}
             ${confirmId === b.id
               ? html`
                 <span class="hint">Only on this device \u2014 keep the link first</span>
-                <button class="danger" onClick=${() => actions.removeBox(b.id)}>Remove</button>
+                <button class="danger" onClick=${() => actions.removeCookbook(b.id)}>Remove</button>
                 <button onClick=${() => setConfirmId(null)}>Cancel</button>`
               : html`
                 <button class="ghost" aria-label="Rename" onClick=${() => startEdit(b)}>\u270e</button>
@@ -2406,24 +2412,24 @@ function BoxSheet({ boxes: all, activeBoxId: active }) {
             ? html`<div class="row">
                 <input class="grow" autofocus placeholder="Paste a share link or nsec" value=${joinText}
                   onInput=${(e) => setJoinText(e.target.value)}
-                  onKeyDown=${(e) => e.key === 'Enter' && actions.joinBoxWith(joinText)} />
-                <button class="primary" onClick=${() => actions.joinBoxWith(joinText)}>Join</button>
+                  onKeyDown=${(e) => e.key === 'Enter' && actions.joinCookbookWith(joinText)} />
+                <button class="primary" onClick=${() => actions.joinCookbookWith(joinText)}>Join</button>
               </div>`
             : html`<button class="ghost" onClick=${() => setJoinOpen(true)}>Join with a link</button>`}
           ${/* Was the "Copy share link" button on the diagnostics screen,
                which is where nobody would look for it and which is now behind
                a disclosure. Inviting someone is not a diagnostic. */''}
-          <button class="ghost" onClick=${() => { actions.closeBoxes(); actions.openShare(); }}>Share this box</button>
-          <button class="primary" onClick=${actions.addBoxNew}>Add a new box</button>
+          <button class="ghost" onClick=${() => { actions.closeCookbooks(); actions.openShare(); }}>Share this cookbook</button>
+          <button class="primary" onClick=${actions.addCookbookNew}>Add a new cookbook</button>
           <p class="hint" style="margin:.6rem 0 0">
-            A new box gets its own key, so nothing in it reaches anyone until you share that box's link.
+            A new cookbook gets its own key, so nothing in it reaches anyone until you share that cookbook's link.
           </p>
         </div>
       </div>
     </div>`;
 }
 
-/* How much of the box is on screen. While a search is running the total on
+/* How much of the cookbook is on screen. While a search is running the total on
  * its own would be a lie next to three visible cards, so say both. */
 function countLabel(recipes, query) {
   const total = recipes.length;
@@ -2432,7 +2438,7 @@ function countLabel(recipes, query) {
   return `${filterRecipes(recipes, query).length} of ${total}`;
 }
 
-function Header({ status, screen, timers, updateReady, boxName, boxCount, pantryUrl, nsec,
+function Header({ status, screen, timers, updateReady, cookbookName, cookbookCount, pantryUrl, nsec,
                  recipes, query, showPantryLink }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
@@ -2440,9 +2446,9 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
     <header>
       ${screen !== 'list' && screen !== 'setup'
         ? html`<button class="ghost" onClick=${actions.cancel}>‹ Back</button>` : null}
-      <button class="h1btn" onClick=${actions.openBoxes}
-        title="Switch recipe box" aria-haspopup="dialog">
-        <h1>${boxName || 'Recipes'}</h1>
+      <button class="h1btn" onClick=${actions.openCookbooks}
+        title="Switch cookbook" aria-haspopup="dialog">
+        <h1>${cookbookName || 'Recipes'}</h1>
         <span class="caret" aria-hidden="true">\u25be</span>
       </button>
       ${/* Only on the list screen: the recipe view has its own beside "All to
@@ -2473,7 +2479,7 @@ function Header({ status, screen, timers, updateReady, boxName, boxCount, pantry
       ? html`<p class="rcount">${countLabel(recipes, query)}</p>` : null}`;
 }
 
-/* Shown instead of Setup when the box list should have been there and was
+/* Shown instead of Setup when the cookbook list should have been there and was
  * not. Setup would ask for a key as though this were a new device, which is
  * both wrong and destructive: answering it writes a fresh list over whatever
  * is still in a store that only failed to open.
@@ -2489,7 +2495,7 @@ function Recover({ reason, detail }) {
         ? 'Can\u2019t read this device\u2019s saved recipes'
         : 'This device\u2019s saved recipes are gone'}</h2>
       ${reason === 'unreadable' ? html`
-        <p>The app stores your recipe boxes on this device, and the browser
+        <p>The app stores your cookbooks on this device, and the browser
           refused to open that store just now. Your recipes are safe: they
           live on the relays, under the same key Pantry uses.</p>
         <p class="hint">The browser said: ${detail || 'no reason given'}</p>
@@ -2497,7 +2503,7 @@ function Recover({ reason, detail }) {
           you\u2019ve tried \u2014 it would be written over the copy that may
           still be down there.</p>
       ` : html`
-        <p>The store opened fine, but the boxes this device had are no longer
+        <p>The store opened fine, but the cookbooks this device had are no longer
           in it. That normally means the browser cleared its site data \u2014
           through a setting that clears on exit, a storage cleanup, or
           \u201cclear browsing data\u201d.</p>
@@ -2554,13 +2560,13 @@ function HelpSheet({ showPantryLink, onClose }) {
           calls itself something else. The star marks a favourite, and
           favourites sort to the top.</p>
 
-        <p><strong>Boxes.</strong> Tap the name at the top to switch between
-          boxes, rename one, or start another. Each box is separate, so one you
-          keep to yourself stays private. Sharing a box shares everything in
+        <p><strong>Cookbooks.</strong> Tap the name at the top to switch between
+          cookbooks, rename one, or start another. Each cookbook is separate, so one you
+          keep to yourself stays private. Sharing a cookbook shares everything in
           it, and its shopping list.</p>
 
-        <p><strong>Share.</strong> <strong>Share this box</strong> shows a code
-          to scan, or sends a link. Whoever opens it joins the same box.</p>
+        <p><strong>Share.</strong> <strong>Share this cookbook</strong> shows a code
+          to scan, or sends a link. Whoever opens it joins the same cookbook.</p>
 
         <p><strong>Backup.</strong> Recipes sync through relays, so a device
           that has been offline catches up when it reconnects. Nothing lives
@@ -2587,14 +2593,14 @@ function HelpSheet({ showPantryLink, onClose }) {
     </div>`;
 }
 
-/* Sharing a box in person.
+/* Sharing a cookbook in person.
  *
  * The QR is the whole feature, and the scanner deliberately is not. Whoever
  * you are sharing with does not have this app yet, so they cannot scan from
  * inside it — they point their phone's own camera at the screen, which reads
- * the link and opens it, and the link already joins the box and offers the
+ * the link and opens it, and the link already joins the cookbook and offers the
  * install. A scanner would only help someone who already has the app and
- * wants a second box, which is what "Join with a link" is for.
+ * wants a second cookbook, which is what "Join with a link" is for.
  *
  * qrcode is imported lazily rather than at the top of the module. Everything
  * else here works offline from the service worker; this one dependency comes
@@ -2620,7 +2626,7 @@ function ShareSheet({ onClose }) {
     }}>
       <div class="sheet share-sheet">
         <div class="row" style="margin-bottom:.2rem">
-          <h2 class="grow" style="margin:0;font-size:1.05rem">Share this box</h2>
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Share this cookbook</h2>
           <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
         </div>
         <p class="hint" style="margin:.2rem 0 1rem">
@@ -2628,7 +2634,7 @@ function ShareSheet({ onClose }) {
           these recipes and can add to them.
         </p>
         <figure class="qr">
-          ${qr ? html`<img src=${qr} width="240" height="240" alt="QR code to join this recipe box" />`
+          ${qr ? html`<img src=${qr} width="240" height="240" alt="QR code to join this cookbook" />`
             : qrFailed
               ? html`<div class="qr-ph"><span>Couldn\u2019t draw the code \u2014 send the link instead.</span></div>`
               : html`<div class="qr-ph" aria-hidden="true"></div>`}
@@ -2643,7 +2649,7 @@ function ShareSheet({ onClose }) {
               actions.copyLink(); showToast('Link copied');
             }}>Copy link</button>`}
         <p class="hint" style="margin:.9rem 0 0">
-          Anyone who scans this can read and change every recipe in this box,
+          Anyone who scans this can read and change every recipe in this cookbook,
           and its shopping list. It is the key itself on screen, so don\u2019t
           leave it up in a room you wouldn\u2019t hand the key to.
         </p>
@@ -2651,7 +2657,7 @@ function ShareSheet({ onClose }) {
     </div>`;
 }
 
-/* Joining a box by scanning, which is the other half of ShareSheet.
+/* Joining a cookbook by scanning, which is the other half of ShareSheet.
  *
  * I argued against building this: whoever you are sharing with has no app
  * yet, so they use their phone's own camera and the link does the rest. That
@@ -2733,7 +2739,7 @@ function ScanSheet({ onClose }) {
     }}>
       <div class="sheet">
         <div class="row" style="margin-bottom:.2rem">
-          <h2 class="grow" style="margin:0;font-size:1.05rem">Scan a recipe box</h2>
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Scan a cookbook</h2>
           <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
         </div>
         ${err
@@ -2775,18 +2781,18 @@ function Setup({ setupError }) {
       <p class="hint" style="margin-top:1rem">
         Don\u2019t use Pantry? <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>Start
         with recipes only</a>. You can add a shopping list later, though it
-        will be a separate box from this one.
+        will be a separate cookbook from this one.
       </p>
     </div>`;
 }
 
-// Below this many recipes the box fits on a screen and a search field is
+// Below this many recipes the cookbook fits on a screen and a search field is
 // just something else to look at.
 const SEARCH_FROM = 8;
 
 /* Screens swap by state rather than by navigation, so the list unmounts when
  * a recipe opens and comes back scrolled to the top. On a tablet holding a
- * real box that means losing your place every time you look something up. */
+ * real cookbook that means losing your place every time you look something up. */
 let listScroll = 0;
 
 function List({ recipes, status, query }) {
@@ -2799,7 +2805,7 @@ function List({ recipes, status, query }) {
   }, []);
 
   /* The summary line costs a grouping pass per recipe, which is wasted work
-   * on every keystroke in the search field. Do it once per box instead. */
+   * on every keystroke in the search field. Do it once per cookbook instead. */
   const rows = useMemo(() => recipes.map((r) => ({
     r,
     ingredients: ingredientsOf(r).length,
@@ -3095,7 +3101,7 @@ function Edit({ editing, isNew }) {
   }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
 
-  const saved = imageOf(sync.box[d.id]);
+  const saved = imageOf(sync.cookbook[d.id]);
   const shown = pic === null ? saved : pic;
   const pickPic = async (e) => {
     const f = e.target.files?.[0];
@@ -3133,7 +3139,7 @@ function Edit({ editing, isNew }) {
       </div>
 
       ${/* Near the top, where it is a quick decision, rather than buried
-           under the two long boxes. */''}
+           under the two long cookbooks. */''}
       <label>Picture</label>
       <div class="picrow">
         ${shown ? html`<img class="thumb" src=${shown} alt="" />` : null}
@@ -3167,7 +3173,7 @@ function Edit({ editing, isNew }) {
       <label>Notes</label>
       <textarea rows="2" value=${d.notes} onInput=${set('notes')} placeholder="Freezes well."></textarea>
 
-      ${/* Sticky, because the two long boxes used to push Save off the
+      ${/* Sticky, because the two long cookbooks used to push Save off the
            bottom of a phone and nothing is saved until it is pressed. */''}
       <div class="editbar">
         <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
@@ -3341,7 +3347,7 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
   if (!diag) return html`<div class="empty">Starting…</div>`;
   const s = diag.stats;
   /* stats.recipes counts recipes that arrived from a relay for the first
-   * time this session, which on a device that restored its box from cache
+   * time this session, which on a device that restored its cookbook from cache
    * is nearly always zero — it read "recipes 0" while holding five. Both
    * numbers are worth having, so both are here, each saying what it is. */
   const deleted = diag.rows.filter((r) => r.deleted).length;
@@ -3358,10 +3364,10 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
           this app, and it carries no key, so keep it wherever you keep anything else of yours.
         </p>
         <div class="row">
-          <button class="primary" onClick=${actions.exportBox}>Save a backup</button>
+          <button class="primary" onClick=${actions.exportCookbook}>Save a backup</button>
           <label class="filebtn">Restore
             <input type="file" accept="application/json,.json"
-              onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.restoreBox(f); }} /></label>
+              onChange=${(e) => { const f = e.target.files?.[0]; e.target.value = ''; actions.restoreCookbook(f); }} /></label>
         </div>
         <p class="hint" style="margin:.5rem 0 0">
           Restoring adds what is missing and leaves alone anything already here.
@@ -3385,7 +3391,7 @@ function Diag({ diag, logs, status, identity, persisted, updateReady, visionMode
         <h4>Sync</h4>
         <table>
           <tr><td>relay status</td><td>${status.online ? 'online' : 'offline'}${status.pending ? ', pending' : ''}</td></tr>
-          <tr><td>recipes in the box</td><td>${live}${deleted ? ` (+${deleted} deleted)` : ''}</td></tr>
+          <tr><td>recipes in the cookbook</td><td>${live}${deleted ? ` (+${deleted} deleted)` : ''}</td></tr>
           <tr><td>events seen</td><td>${s.events}</td></tr>
           <tr><td>new this session</td><td>${s.recipes}</td></tr>
           <tr><td>foreign (Pantry etc.)</td><td>${s.foreign}</td></tr>
@@ -3486,7 +3492,7 @@ function App() {
   }, [s.screen, s.viewing, s.editing?.id]);
 
   const cooking = s.screen === 'cook';
-  const recipeFor = (id) => s.recipes.find((r) => r.id === id) || (sync && sync.box[id]);
+  const recipeFor = (id) => s.recipes.find((r) => r.id === id) || (sync && sync.cookbook[id]);
   if (cooking) {
     return html`<${Cook} recipe=${recipeFor(s.viewing)} index=${s.cookIndex} scale=${s.scale}
       servings=${s.servings} baseServings=${s.baseServings}
@@ -3503,14 +3509,14 @@ function App() {
   }
   return html`
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
-      updateReady=${s.updateReady} boxName=${s.boxName} boxCount=${s.boxes.length}
+      updateReady=${s.updateReady} cookbookName=${s.cookbookName} cookbookCount=${s.cookbooks.length}
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} />
     ${s.helpOpen ? html`<${HelpSheet} showPantryLink=${s.showPantryLink}
       onClose=${actions.closeHelp} />` : null}
     ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
     ${s.scanOpen ? html`<${ScanSheet} onClose=${actions.closeScan} />` : null}
-    ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
+    ${s.cookbookSheet ? html`<${CookbookSheet} cookbooks=${s.cookbooks} activeCookbookId=${s.activeCookbookId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'recover' ? html`<${Recover} reason=${s.recoverReason} detail=${s.recoverDetail} />` : null}
     ${s.screen === 'setup' ? html`<${Setup} setupError=${s.setupError} />` : null}
@@ -3519,7 +3525,7 @@ function App() {
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} />` : null}
-    ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.box[s.viewing])}
+    ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}

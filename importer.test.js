@@ -251,7 +251,7 @@ Method
     typeof parseRecipeText('hello there').ok === 'boolean');
 }
 
-section('one box, either kind of paste');
+section('one cookbook, either kind of paste');
 {
   const page = `<script type="application/ld+json">${JSON.stringify({
     '@type': 'Recipe', name: 'From markup', recipeIngredient: ['1 onion'],

@@ -283,7 +283,7 @@ section('the way through to Pantry itself');
   ok('so does null', u(null) === ours.PANTRY_URL && u(undefined) === ours.PANTRY_URL);
   ok('a configured https url is used', u('https://pantry.example/') === 'https://pantry.example/');
   ok('whitespace is trimmed', u('  https://pantry.example/  ') === 'https://pantry.example/');
-  ok('plain http is allowed, for a box on the LAN', u('http://192.168.1.9:8080/') === 'http://192.168.1.9:8080/');
+  ok('plain http is allowed, for a cookbook on the LAN', u('http://192.168.1.9:8080/') === 'http://192.168.1.9:8080/');
 
   /* The value arrives from a settings event any device on the key can write,
    * and it ends up in an href. A javascript: URL here would be a stored
@@ -296,7 +296,7 @@ section('the way through to Pantry itself');
 
   /* Pantry is keyed by the same nsec as this app, but the link carried
    * nothing, so Pantry opened whichever household that device last used — a
-   * tap from the test box landed on the home shopping list. Pantry's boot
+   * tap from the test cookbook landed on the home shopping list. Pantry's boot
    * reads #k= from the fragment, exactly as its own share link does. */
   const NSEC = 'nsec1aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
   const OTHER = 'nsec1bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
@@ -305,7 +305,7 @@ section('the way through to Pantry itself');
 
   ok('the key rides in the fragment', u('', NSEC) === `${ours.PANTRY_URL}#k=${NSEC}`);
   ok('Pantry can read it back', pantryReadsKey(u('', NSEC)) === NSEC);
-  ok('two boxes give two different links', u('', NSEC) !== u('', OTHER));
+  ok('two cookbooks give two different links', u('', NSEC) !== u('', OTHER));
   ok('no key means the link is unchanged', u('') === ours.PANTRY_URL
     && u('https://pantry.example/') === 'https://pantry.example/');
   ok('a configured address keeps its host and path',
@@ -314,7 +314,7 @@ section('the way through to Pantry itself');
     new URL(u('', NSEC)).search === '' && !new URL(u('', NSEC)).pathname.includes(NSEC));
   ok('another fragment param survives',
     new URLSearchParams(new URL(u('https://pantry.example/#tab=all', NSEC)).hash.slice(1)).get('tab') === 'all');
-  ok('switching box replaces the key rather than appending',
+  ok('switching cookbook replaces the key rather than appending',
     (u(u('', NSEC), OTHER).match(/k=/g) || []).length === 1
       && pantryReadsKey(u(u('', NSEC), OTHER)) === OTHER);
   /* The key must not be a way to smuggle a refused scheme into an href. */
@@ -391,7 +391,7 @@ section('the amount is the shopper\u2019s, not the cook\u2019s');
 section('an amount never becomes the item name');
 {
   const t = ours.tidyName;
-  /* The box already holds recipes imported before the parser knew these, so
+  /* The cookbook already holds recipes imported before the parser knew these, so
    * the fix has to land on the way to the list as well as at import time:
    * these are the stored names, not the original recipe lines. */
   ok('a stranded unit comes off', t('cm ginger') === 'Ginger');

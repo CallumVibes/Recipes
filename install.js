@@ -8,7 +8,7 @@
  * and the rest open links in their own webview, which has storage of its own
  * and usually cannot install anything. The key is adopted in a container the
  * real browser cannot see, and when the person later opens the app properly
- * they land on the setup screen with an empty box and no idea why.
+ * they land on the setup screen with an empty cookbook and no idea why.
  *
  * Nothing can move them to the real browser for them. What it can do is
  * notice, say so, and hand them back the link with the key still in it so

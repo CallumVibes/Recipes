@@ -7,7 +7,7 @@
  * rather than per list), so that claim is re-established rather than inherited.
  */
 import {
-  reg, mergeReg, newRecipe, mergeRecipe, mergeBox, setFields, markDeleted,
+  reg, mergeReg, newRecipe, mergeRecipe, mergeCookbook, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
   parseServings, servingsFactor, filterRecipes, fold, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
@@ -103,19 +103,19 @@ section('convergence (200 randomised histories, 3 replicas)');
     worst ? `diverged on trial ${worst.trial}` : '');
 }
 
-/* --- the box -------------------------------------------------------------- */
-section('box merge');
+/* --- the cookbook -------------------------------------------------------------- */
+section('cookbook merge');
 {
   const a = newRecipe('aaaa', { title: 'A' }, rngBytes);
   const b = newRecipe('bbbb', { title: 'B' }, rngBytes);
   const mine = { [a.id]: a };
   const theirs = { [b.id]: b };
-  ok('union of disjoint boxes', Object.keys(mergeBox(mine, theirs)).length === 2);
-  ok('commutative', equal(mergeBox(mine, theirs), mergeBox(theirs, mine)));
-  ok('idempotent', equal(mergeBox(mergeBox(mine, theirs), theirs), mergeBox(mine, theirs)));
-  const withDeleted = { ...mergeBox(mine, theirs), [a.id]: markDeleted(a, 'aaaa') };
+  ok('union of disjoint cookbooks', Object.keys(mergeCookbook(mine, theirs)).length === 2);
+  ok('commutative', equal(mergeCookbook(mine, theirs), mergeCookbook(theirs, mine)));
+  ok('idempotent', equal(mergeCookbook(mergeCookbook(mine, theirs), theirs), mergeCookbook(mine, theirs)));
+  const withDeleted = { ...mergeCookbook(mine, theirs), [a.id]: markDeleted(a, 'aaaa') };
   ok('deleted recipes are hidden from the list', visibleRecipes(withDeleted).length === 1);
-  ok('list sorts by title', visibleRecipes(mergeBox(mine, theirs))[0].title.v === 'A');
+  ok('list sorts by title', visibleRecipes(mergeCookbook(mine, theirs))[0].title.v === 'A');
 }
 
 /* --- payload validation --------------------------------------------------- */
@@ -277,7 +277,7 @@ section('a multiplier in front of the name');
   ok('an x on its own is not stripped', p('1 x').n === 'x');
 }
 
-section('searching the box');
+section('searching the cookbook');
 {
   const mk = (title, tags, ings) => ({
     id: title, born: 1,
@@ -285,16 +285,16 @@ section('searching the box');
     tags: { v: tags, t: 1, c: 'a' },
     ingredients: { v: ings.map((n) => ({ q: '', u: '', n })), t: 1, c: 'a' },
   });
-  const box = [
+  const cookbook = [
     mk('Spicy soup with red lentils', 'batch, freezer', ['red lentils', 'cumin']),
     mk('Flapjacks', 'baking', ['oats', 'golden syrup']),
     mk('Dal', 'curry', ['red lentils', 'garlic']),
   ];
-  const names = (q) => filterRecipes(box, q).map((r) => r.title.v);
+  const names = (q) => filterRecipes(cookbook, q).map((r) => r.title.v);
 
-  ok('an empty query changes nothing', filterRecipes(box, '') === box);
-  ok('so does whitespace', filterRecipes(box, '   ') === box);
-  ok('and null', filterRecipes(box, null) === box);
+  ok('an empty query changes nothing', filterRecipes(cookbook, '') === cookbook);
+  ok('so does whitespace', filterRecipes(cookbook, '   ') === cookbook);
+  ok('and null', filterRecipes(cookbook, null) === cookbook);
 
   ok('matches a title', names('flapjack').join() === 'Flapjacks');
   ok('case does not matter', names('FLAPJACK').join() === 'Flapjacks');
@@ -344,27 +344,27 @@ section('favourites');
 section('favourites come first in the list');
 {
   const c = 'dev1';
-  const box = {};
+  const cookbook = {};
   for (const name of ['Apple cake', 'Dal', 'Zucchini fritters']) {
-    const r = newRecipe(c, { title: name }); box[r.id] = r;
+    const r = newRecipe(c, { title: name }); cookbook[r.id] = r;
   }
   ok('alphabetical to start with',
-    vis(box).map((r) => r.title.v).join() === 'Apple cake,Dal,Zucchini fritters');
+    vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Dal,Zucchini fritters');
 
-  const z = Object.values(box).find((r) => r.title.v.startsWith('Zucchini'));
-  box[z.id] = setFavourite(z, c, true);
+  const z = Object.values(cookbook).find((r) => r.title.v.startsWith('Zucchini'));
+  cookbook[z.id] = setFavourite(z, c, true);
   ok('a favourite jumps to the top',
-    vis(box).map((r) => r.title.v).join() === 'Zucchini fritters,Apple cake,Dal');
+    vis(cookbook).map((r) => r.title.v).join() === 'Zucchini fritters,Apple cake,Dal');
 
-  const a = Object.values(box).find((r) => r.title.v.startsWith('Apple'));
-  box[a.id] = setFavourite(a, c, true);
+  const a = Object.values(cookbook).find((r) => r.title.v.startsWith('Apple'));
+  cookbook[a.id] = setFavourite(a, c, true);
   ok('and favourites are alphabetical among themselves',
-    vis(box).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+    vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
 
-  box[z.id] = markDeleted(box[z.id], c);
-  ok('a deleted favourite is still gone', vis(box).map((r) => r.title.v).join() === 'Apple cake,Dal');
-  box[z.id] = restore(box[z.id], c);
-  ok('and comes back where it was', vis(box).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+  cookbook[z.id] = markDeleted(cookbook[z.id], c);
+  ok('a deleted favourite is still gone', vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Dal');
+  cookbook[z.id] = restore(cookbook[z.id], c);
+  ok('and comes back where it was', vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
 }
 
 section('reading ingredients and steps off a document you did not write');
@@ -439,17 +439,17 @@ section('the recipe picture');
   ok('a recipe with no image field at all reads as none', imageOf({}) === '' && imageOf(null) === '');
 }
 
-section('backing the box up');
+section('backing the cookbook up');
 {
   const c = 'dev1';
-  const box = {};
-  const add = (f) => { const r = newRecipe(c, f); box[r.id] = r; return r; };
+  const cookbook = {};
+  const add = (f) => { const r = newRecipe(c, f); cookbook[r.id] = r; return r; };
   const dal = add({ title: 'Dal', servings: '4', tags: 'curry',
     ingredients: [{ q: '160', u: 'g', n: 'red lentils' }], steps: ['Simmer it.'] });
   add({ title: 'Flapjacks', ingredients: [{ q: '2', u: 'cups', n: 'oats' }], steps: ['Bake.'] });
-  box[dal.id] = setFavourite(box[dal.id], c, true);
+  cookbook[dal.id] = setFavourite(cookbook[dal.id], c, true);
 
-  const out = exportRecipes(box);
+  const out = exportRecipes(cookbook);
   ok('it says what it is', out.kind === BACKUP_KIND && out.v === 1);
   ok('and when it was taken', typeof out.at === 'string' && out.at.length > 10);
   ok('both recipes are in it', out.count === 2 && out.recipes.length === 2);
@@ -461,9 +461,9 @@ section('backing the box up');
     !JSON.stringify(out).includes('"t":') && !JSON.stringify(out).includes('"c":'));
 
   // A deleted recipe is deleted, including in the backup.
-  const box2 = { ...box, [dal.id]: markDeleted(box[dal.id], c) };
+  const box2 = { ...cookbook, [dal.id]: markDeleted(cookbook[dal.id], c) };
   ok('a deleted recipe is not exported', exportRecipes(box2).count === 1);
-  ok('an empty box exports cleanly', exportRecipes({}).count === 0);
+  ok('an empty cookbook exports cleanly', exportRecipes({}).count === 0);
 
   // Round trip.
   const back = recipesFromBackup(out, []);
@@ -473,7 +473,7 @@ section('backing the box up');
     restored.title.v === 'Dal' && restored.favourite.v === true
     && restored.ingredients.v[0].n === 'red lentils' && restored.steps.v[0] === 'Simmer it.');
 
-  /* Restoring into a box that still holds most of the file is the normal
+  /* Restoring into a cookbook that still holds most of the file is the normal
    * case — one device lost, not all of them — so matching titles are left
    * alone rather than doubled. */
   const half = recipesFromBackup(out, ['dal']);
@@ -505,7 +505,7 @@ section('a tile for a recipe with no picture');
   ok('an accent survives', tileFor('\u00e9clair').initial === '\u00c9');
   ok('so does a non-latin script', tileFor('\u5bff\u53f8').initial === '\u5bff');
 
-  /* The colour has to be the same every time or the box changes appearance
+  /* The colour has to be the same every time or the cookbook changes appearance
    * on every render, which is worse than no colour at all. */
   ok('the same title always gives the same tile',
     tileFor('Dal').hue === tileFor('Dal').hue && tileFor('Dal').hue === tileFor(' Dal ').hue);
@@ -569,7 +569,7 @@ section('searching by meal, and without the accents');
     title: { v: title }, tags: { v: tags },
     ingredients: { v: ings.map((n) => ({ n, q: '' })) },
   });
-  const box = [
+  const cookbook = [
     mk("Shepherd's Pie", 'vegan, entr\u00e9e, british-inspired'),
     mk('Creamy Sausage Pasta', 'vegan, italian, dinner'),
     mk('Chocolate Cake', 'dessert, vegan'),
@@ -578,7 +578,7 @@ section('searching by meal, and without the accents');
     mk('Pea pur\u00e9e', 'side'),
     mk('Creamy chick*n Pasta', 'creamy chicken bacon pasta'),
   ];
-  const find = (q) => filterRecipes(box, q).map((r) => r.title.v).sort();
+  const find = (q) => filterRecipes(cookbook, q).map((r) => r.title.v).sort();
   const is = (q, titles) => ok(`"${q}" finds ${titles.join(', ') || 'nothing'}`,
     JSON.stringify(find(q)) === JSON.stringify([...titles].sort()), JSON.stringify(find(q)));
 
@@ -612,13 +612,13 @@ section('searching by meal, and without the accents');
   is('dinner pasta', ['Creamy Sausage Pasta']);
 
   /* The honest limit: a recipe with no meal tag is not found by meal. The
-   * search reports what the box says, and does not guess that a pasta is
+   * search reports what the cookbook says, and does not guess that a pasta is
    * dinner. */
   ok('a recipe with no meal tag is not guessed at',
     !find('dinner').includes('Creamy chick*n Pasta'));
 
-  ok('an empty query returns everything', filterRecipes(box, '').length === box.length);
-  ok('null does not throw', filterRecipes(box, null).length === box.length);
+  ok('an empty query returns everything', filterRecipes(cookbook, '').length === cookbook.length);
+  ok('null does not throw', filterRecipes(cookbook, null).length === cookbook.length);
   ok('fold is exported for reuse', fold('Entr\u00e9E') === 'entree');
 }
 

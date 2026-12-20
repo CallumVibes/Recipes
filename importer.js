@@ -409,7 +409,7 @@ export function parseRecipeText(text) {
   };
 }
 
-/* What the Text box actually calls: a page's source and the recipe itself
+/* What the Text cookbook actually calls: a page's source and the recipe itself
  * both arrive through the same field, so work out which this is. */
 export function importPastedText(text) {
   const t = String(text == null ? '' : text);

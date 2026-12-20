@@ -148,7 +148,7 @@ const SCREENS = {
 
   recover: app(header(false) + `<div class="card">
     <h2 style="margin-top:0">This device&rsquo;s saved recipes are gone</h2>
-    <p>The store opened fine, but the boxes this device had are no longer in it.
+    <p>The store opened fine, but the cookbooks this device had are no longer in it.
       That normally means the browser cleared its site data &mdash; through a
       setting that clears on exit, a storage cleanup, or &ldquo;clear browsing
       data&rdquo;.</p>
@@ -214,20 +214,20 @@ Simmer 25 minutes.</textarea></div>
     <p class="hint" style="text-align:center">You check it before anything is saved. &middot; <a href="#">settings</a></p>
   </div>`),
 
-  boxes: app(header(false) + `
+  cookbooks: app(header(false) + `
     <div class="sheet-overlay"><div class="sheet">
-      <h2>Your recipe boxes</h2>
-      <div class="boxrow active"><span class="tick">&#10003;</span>
-        <button class="boxname grow">Household</button>
+      <h2>Your cookbooks</h2>
+      <div class="cbrow active"><span class="tick">&#10003;</span>
+        <button class="cbname grow">Household</button>
         <button class="ghost">&#9998;</button><button class="ghost">&times;</button></div>
-      <div class="boxrow"><span class="tick"></span>
-        <button class="boxname grow">Callum&rsquo;s own</button>
+      <div class="cbrow"><span class="tick"></span>
+        <button class="cbname grow">Callum&rsquo;s own</button>
         <button class="ghost">&#9998;</button><button class="ghost">&times;</button></div>
       <div class="sheet-actions">
         <button class="ghost">Join with a link</button>
-        <button class="primary">Add a new box</button>
-        <p class="hint" style="margin:.6rem 0 0">A new box gets its own key, so nothing in it reaches anyone
-          until you share that box&rsquo;s link.</p>
+        <button class="primary">Add a new cookbook</button>
+        <p class="hint" style="margin:.6rem 0 0">A new cookbook gets its own key, so nothing in it reaches anyone
+          until you share that cookbook&rsquo;s link.</p>
       </div>
     </div></div>`),
 
@@ -263,7 +263,7 @@ Simmer 25 minutes.</textarea></div>
     </ul>
     <p class="steps">Open in browser &rarr; menu &rarr; Add to Home screen</p>
     <button class="primary big">Copy the link first</button>
-    <p class="hint">The link carries the key, so the installed app opens the same box.</p>
+    <p class="hint">The link carries the key, so the installed app opens the same cookbook.</p>
     <button class="ghost skip">Continue in the browser</button>
   </div></div>`),
 
@@ -276,7 +276,7 @@ Simmer 25 minutes.</textarea></div>
     </div>
     <div class="card"><div class="row" style="margin-bottom:.6rem"><button>Pull now</button><button>Copy share link</button><button>Force update</button><button>Copy auth secret</button></div>
       <h4>Sync</h4>
-      <table>${[['relay status', 'online'], ['recipes in the box', '5 (+1 deleted)'], ['events seen', '7'],
+      <table>${[['relay status', 'online'], ['recipes in the cookbook', '5 (+1 deleted)'], ['events seen', '7'],
         ['new this session', '0'], ['foreign (Pantry etc.)', '0'], ['undecryptable', '0'],
         ['d-tag mismatches', '0'], ['events published', '5'], ['healing republishes', '5'],
         ['unsent', 'none'], ['total payload', '12291 B across 5 events'],

@@ -1,14 +1,14 @@
 /* Service worker for Recipes.
  *
  * Same strategy as Pantry: the app shell and the versioned CDN modules are
- * cached so the box opens and reads from IndexedDB with no network at all.
+ * cached so the cookbook opens and reads from IndexedDB with no network at all.
  * Relay WebSocket traffic is never touched — it isn't a fetch, and recipe data
  * must always come from IndexedDB plus a live merge, never from this cache.
  *
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-12-20.63';
+const CACHE_VERSION = '2026-12-20.64';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Deliberately not versioned. Every esm.sh URL carries its package version in
  * the path, so what is in here can never be stale. Naming it after the build

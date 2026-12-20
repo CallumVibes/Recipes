@@ -280,7 +280,7 @@ section('the service worker cannot cache a stale shell');
 section('the header lays out the way it reads');
 {
   /* The title was a bare <h1> carrying flex:1, which is what pushed the sync
-   * status to the far end of the row. Wrapping it in a button for the box
+   * status to the far end of the row. Wrapping it in a button for the cookbook
    * switcher left the flex on the inner element, where it does nothing: the
    * whole row bunched up to the left. It looked fine at desktop widths, which
    * is why only a phone screenshot caught it. Pin the grow on whatever lays
@@ -291,7 +291,7 @@ section('the header lays out the way it reads');
   const sp = /\.hspacer \{[^}]*\}/.exec(code);
   ok('something in the header row grows', !!sp && /flex:\s*1/.test(sp[0]));
   const btn = /\.h1btn \{[^}]*\}/.exec(code);
-  ok('the title may shrink below its text, so a long box name truncates',
+  ok('the title may shrink below its text, so a long cookbook name truncates',
     !!btn && /min-width:\s*0/.test(btn[0]));
 
   /* The grow has to sit between the title group and the status, or the status
@@ -400,8 +400,8 @@ section('writes to the shopping list stay inside the guest rules');
   ok('its href is validated rather than used raw',
     !!link && /pantryAppUrl\(pantryUrl(, nsec)?\)/.test(link[0]));
   /* Without the key Pantry opens whichever household that device last used,
-   * so a tap from this box can land on another box's shopping list. */
-  ok('it carries the household key, so Pantry opens this box\u2019s list',
+   * so a tap from this cookbook can land on another cookbook's shopping list. */
+  ok('it carries the household key, so Pantry opens this cookbook\u2019s list',
     !!link && /pantryAppUrl\(pantryUrl, nsec\)/.test(link[0]));
   ok('both places that show the link pass the key',
     (code2.match(/<\$\{PantryLink\}/g) || []).length
@@ -475,27 +475,27 @@ section('the shopping list cap is the real cliff edge');
     /this\.stats\.pantryPublished\+\+;\s*\n\s*this\.status\(\{ error: '' \}\)/.test(code3));
 }
 
-section('the search belongs to the box it was typed in');
+section('the search belongs to the cookbook it was typed in');
 {
   /* The search moved from List's own state into the store so the header can
    * say "3 of 24" and so it survives opening a recipe. That makes it outlive
-   * a box switch too, which would show a count of 0 over what looks like an
-   * empty box. Pin the reset on the switch, not just the field. */
+   * a cookbook switch too, which would show a count of 0 over what looks like an
+   * empty cookbook. Pin the reset on the switch, not just the field. */
   const code4 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
-  const at = code4.indexOf('async function useBox(');
-  ok('useBox exists', at > -1);
+  const at = code4.indexOf('async function useCookbook(');
+  ok('useCookbook exists', at > -1);
   const body = at > -1 ? code4.slice(at, code4.indexOf('\n}', at)) : '';
-  ok('switching box clears the search', /query: ''/.test(body));
+  ok('switching cookbook clears the search', /query: ''/.test(body));
   ok('and the list it was filtering', /recipes: \[\]/.test(body));
 }
 
 section('an unreadable store is not mistaken for a new device');
 {
   /* idb() answers undefined whether a record is missing or the database
-   * never opened. For the box list those two mean opposite things: "missing"
+   * never opened. For the cookbook list those two mean opposite things: "missing"
    * is a first run, and "could not open" is a browser that cleared its data
    * or refused the store. Falling through to setup on the second one asks
-   * for a key and then writes a fresh box list over whatever is still down
+   * for a key and then writes a fresh cookbook list over whatever is still down
    * there, so the read has to report which happened and boot has to branch
    * on it.
    *
@@ -510,23 +510,27 @@ section('an unreadable store is not mistaken for a new device');
   const at = code5.indexOf('async function boot()');
   ok('boot exists', at > -1);
   const body = at > -1 ? code5.slice(at, code5.indexOf('\n}\n', at)) : '';
-  ok('boot reads the boxes through it', /readMeta\('boxes'\)/.test(body));
+  /* The stored key is still 'boxes'. Renaming it would have been a rename of
+   * everyone's data, not of a word: a device whose list lives under the old
+   * key would read nothing, land on setup, and be told to enter a key it
+   * already has. The screen says cookbook; the record keeps its old name. */
+  ok('boot reads the cookbooks through it', /readMeta\('boxes'\)/.test(body));
   ok('and does not read them through the forgiving one',
     !/getMeta\('boxes'\)/.test(body));
   ok('a failed read goes to the recovery screen',
-    /if \(!boxRead\.ok\)[\s\S]{0,200}screen: 'recover'/.test(body));
+    /if \(!cookbookRead\.ok\)[\s\S]{0,200}screen: 'recover'/.test(body));
   ok('and returns before anything can be written',
     /screen: 'recover'[\s\S]{0,200}return;/.test(body));
 
-  /* The other half: the store opened and the boxes are genuinely gone. That
+  /* The other half: the store opened and the cookbooks are genuinely gone. That
    * is only distinguishable from a first run by something kept outside
    * IndexedDB, which is what the breadcrumb is for. */
-  ok('a device that had boxes is told so rather than shown setup',
-    /everHadBoxes\(\)[\s\S]{0,160}screen: 'recover'/.test(body));
-  ok('the breadcrumb is set when boxes are saved',
-    /if \(boxes\.length\) markHadBoxes\(\)/.test(code5));
+  ok('a device that had cookbooks is told so rather than shown setup',
+    /everHadCookbooks\(\)[\s\S]{0,160}screen: 'recover'/.test(body));
+  ok('the breadcrumb is set when cookbooks are saved',
+    /if \(cookbooks\.length\) markHadCookbooks\(\)/.test(code5));
   ok('and it holds no key, only the fact there was one',
-    /localStorage\.setItem\(HAD_BOXES, '1'\)/.test(code5));
+    /localStorage\.setItem\(HAD_COOKBOOKS, '1'\)/.test(code5));
 
   ok('the recovery screen exists', /function Recover\(/.test(code5));
   ok('and offers a reload before it offers to take a key',
@@ -715,7 +719,7 @@ section('a new screen starts at the top of itself');
     m ? m[0] : 'no deps found');
 }
 
-section('sharing a box in person');
+section('sharing a cookbook in person');
 {
   /* Showing a code is the whole feature; a scanner is not. Whoever you are
    * sharing with does not have the app yet, so they cannot scan from inside
@@ -799,6 +803,28 @@ section('a share link arrives as something readable');
     /navigator\.share\b[\s\S]{0,400}clipboard\.writeText/.test(code10));
   ok('a cancelled share is not reported as a failure',
     /includes\('Abort'\)/.test(code10));
+}
+
+section('stored names survived the rename');
+{
+  /* "Box" became "cookbook" everywhere a person can read it, and in the code
+   * so the two agree. Four names did not move, because they are not words —
+   * they are where the data already is. Changing any of them would send
+   * every device that has one to the setup screen to be asked for a key it
+   * is already holding. */
+  ok('the IndexedDB store is still boxes', /createObjectStore\('boxes'\)/.test(html));
+  ok('snapshots are still read from it', /idb\('boxes', 'readonly'/.test(html));
+  ok('the list of cookbooks is still saved under boxes',
+    /setMeta\('boxes', /.test(html));
+  ok('and the active one under activeBoxId',
+    /setMeta\('activeBoxId', /.test(html) && /getMeta\('activeBoxId'\)/.test(html));
+  ok('the eviction breadcrumb keeps its key',
+    /'recipes-had-boxes'/.test(html));
+
+  /* And nothing user-facing kept the old word. */
+  const visible = (html.match(/>[^<>{}]*\bboxe?s?\b[^<>{}]*</gi) || [])
+    .filter((t) => !/box-shadow|box-sizing|checkbox/i.test(t));
+  ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

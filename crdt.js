@@ -6,7 +6,7 @@
  *
  * Carried over from Pantry unchanged: the LWW register, mergeReg, and the
  * monotonic clock. What changed is the unit of replication. Pantry keeps one
- * state object for the whole list and publishes it as a single event; a box of
+ * state object for the whole list and publishes it as a single event; a cookbook of
  * recipes does not fit in one event (48 KB of plaintext, ~17 typical recipes),
  * so here each recipe is its own replicated document and the merge is applied
  * per recipe. There is deliberately NO index document: recipes are discovered
@@ -94,8 +94,8 @@ export const markDeleted = (r, c) => setFields(r, c, { deleted: true });
 export const restore = (r, c) => setFields(r, c, { deleted: false });
 export const setFavourite = (r, c, on) => setFields(r, c, { favourite: !!on });
 
-/* --- the box (a local map of recipes; never published as one document) ---- */
-export function mergeBox(a, b) {
+/* --- the cookbook (a local map of recipes; never published as one document) ---- */
+export function mergeCookbook(a, b) {
   const out = { ...a };
   for (const [id, br] of Object.entries(b)) {
     observeRecipe(br);
@@ -104,11 +104,11 @@ export function mergeBox(a, b) {
   return out;
 }
 
-export function visibleRecipes(box) {
-  return Object.values(box)
+export function visibleRecipes(cookbook) {
+  return Object.values(cookbook)
     .filter((r) => !field(r, 'deleted').v)
     .sort((x, y) => {
-      // Favourites first: in a box of two hundred, the dozen you actually
+      // Favourites first: in a cookbook of two hundred, the dozen you actually
       // cook should not be scattered through the alphabet.
       const f = (field(y, 'favourite').v ? 1 : 0) - (field(x, 'favourite').v ? 1 : 0);
       if (f) return f;
@@ -117,10 +117,10 @@ export function visibleRecipes(box) {
     });
 }
 
-/* Search across the box. Matches every word of the query independently, so
+/* Search across the cookbook. Matches every word of the query independently, so
  * "lentil soup" finds "Spicy soup with red lentils", and looks at the things
  * you would actually search by: the title, the tags, and the ingredient
- * names. Not the method — searching "stir" should not return half the box. */
+ * names. Not the method — searching "stir" should not return half the cookbook. */
 /* Every ingredient read goes through here. The payload validator rejects a
  * document whose ingredients are not an array, but it cannot vouch for what
  * is inside one, and the entries are rendered straight into the list, the
@@ -178,7 +178,7 @@ export function stepsOf(recipe) {
  * recipe's initial tidies the grid and tells no lies.
  *
  * The hue comes from the title, so a recipe keeps its colour for good and
- * the box stays recognisable at a glance. */
+ * the cookbook stays recognisable at a glance. */
 export function tileFor(title) {
   const s = String(title == null ? '' : title).trim();
   let h = 2166136261;
@@ -200,11 +200,11 @@ export function tileFor(title) {
  *
  * The registers are flattened out. Restoring is making new recipes from the
  * values, not resurrecting documents — a restored doc carrying its old
- * clocks would lose to, or clobber, whatever the box has now. */
+ * clocks would lose to, or clobber, whatever the cookbook has now. */
 export const BACKUP_KIND = 'kitchenostr/recipes-backup';
 
-export function exportRecipes(box) {
-  const live = visibleRecipes(box || {});
+export function exportRecipes(cookbook) {
+  const live = visibleRecipes(cookbook || {});
   return {
     v: 1,
     kind: BACKUP_KIND,
@@ -231,9 +231,9 @@ const titleKey = (s) => String(s == null ? '' : s).trim().toLowerCase().replace(
 
 /* Returns the recipes worth creating, and the ones already there.
  *
- * Matching on title is blunt, but a restore is usually into a box that still
+ * Matching on title is blunt, but a restore is usually into a cookbook that still
  * holds most of what is in the file — after losing one device, say — and
- * silently doubling someone's box is worse than skipping a recipe they
+ * silently doubling someone's cookbook is worse than skipping a recipe they
  * renamed. */
 export function recipesFromBackup(obj, existingTitles) {
   if (!isBackup(obj)) return { ok: false, reason: 'that file is not a recipe backup' };
@@ -278,7 +278,7 @@ export function fold(s) {
 /* Typing a meal should find the recipes that are that meal, even when the
  * site that wrote them chose a different word. These are the words American
  * recipe sites actually use — "entrée" there means the main course, which is
- * what the tags in this box say.
+ * what the tags in this cookbook say.
  *
  * Deliberately short. Every entry is a guess about what someone meant, and a
  * wrong guess puts a recipe in front of you that has no business there, which

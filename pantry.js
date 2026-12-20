@@ -230,8 +230,8 @@ export function tidyName(name) {
   let s = String(name == null ? '' : name);
 
   /* An amount written in words, or a unit left stranded by an older import.
-   * Done here as well as at import time so recipes already in the box are
-   * fixed on the way to the list rather than only new ones: the box holds
+   * Done here as well as at import time so recipes already in the cookbook are
+   * fixed on the way to the list rather than only new ones: the cookbook holds
    * lines whose stored name is "cm ginger" or "Healthy pinch each of salt
    * and pepper", and those are what reach the shopping list. */
   const stripped = stripAmountPhrase(s);
@@ -240,7 +240,7 @@ export function tidyName(name) {
   /* "(we recommend Grade A)", "[optional]" — an aside to the cook. Looped,
    * because a doubled bracket leaves an empty pair behind on the first pass
    * and the unclosed-bracket rule below would then eat the rest of the line.
-   * Imports collapse these now, but recipes already in the box still carry
+   * Imports collapse these now, but recipes already in the cookbook still carry
    * them. */
   let prev;
   do {
@@ -340,7 +340,7 @@ export const PANTRY_URL = 'https://pantrylist.net/';
 /* The nsec goes in the fragment when we have one. Pantry is keyed by the same
  * key as this app — that is the point of sharing PANTRY_NS — but the link
  * carried nothing, so Pantry opened whichever household that device last used.
- * Tapping through from one recipe box landed on another box's shopping list.
+ * Tapping through from one recipe cookbook landed on another cookbook's shopping list.
  * Pantry's boot reads #k= and switches to that household if it already has it,
  * exactly as its own share link does.
  *
