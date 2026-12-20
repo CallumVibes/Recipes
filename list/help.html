@@ -27,7 +27,7 @@
   /* Columns appear whenever there is room, with no pixel breakpoint. A
      tablet's CSS viewport width depends on its pixel density, so keying off
      a px width guesses wrong on exactly the device this app is for. */
-  .auto-cols { display:grid; gap:.7rem; align-items:start;
+  .auto-cols { display:grid; gap:1.1rem; align-items:start;
     grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); }
   .narrow { max-width:40rem; margin:0 auto; }
   .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
@@ -300,6 +300,15 @@
     border:1px solid var(--edge); flex:none; }
   .dishtext { display:flex; flex-direction:column; gap:.1rem; min-width:0; }
   .dishtext strong { font-size:.9rem; }
+  /* The right-hand column of a recipe card: favourite on top, how hard it
+     looks underneath. */
+  .rside { display:flex; flex-direction:column; align-items:center; gap:.35rem; flex:none; }
+  .hard { display:flex; flex-direction:column; align-items:center; gap:.2rem;
+    font-size:.68rem; color:var(--faint); line-height:1; }
+  .pips { display:flex; gap:.12rem; }
+  .pips i { width:.3rem; height:.3rem; border-radius:50%; background:var(--line); }
+  .pips i.on { background:var(--soft); }
+  .hard.h3 .pips i.on { background:var(--accent); }
   .pantrylink { display:inline-flex; align-items:center; gap:.35rem; flex:none;
     padding:.4rem .7rem; min-height:2.2rem; border:1px solid var(--edge);
     border-radius:var(--r-md); background:none; color:var(--soft);

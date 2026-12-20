@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeCookbook, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, fold, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
+  parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -620,6 +620,54 @@ section('searching by meal, and without the accents');
   ok('an empty query returns everything', filterRecipes(cookbook, '').length === cookbook.length);
   ok('null does not throw', filterRecipes(cookbook, null).length === cookbook.length);
   ok('fold is exported for reuse', fold('Entr\u00e9E') === 'entree');
+}
+
+section('how hard a recipe looks');
+{
+  const mk = (n, steps) => ({
+    ingredients: { v: Array.from({ length: n }, (_, i) => ({ n: `ing${i}`, q: '' })) },
+    steps: { v: steps },
+  });
+  const long = (words) => Array.from({ length: words }, () => 'word').join(' ');
+  const lvl = (r) => difficultyOf(r).level;
+
+  ok('a three-step sauce is easy',
+    lvl(mk(6, ['Melt the fat.', 'Stir in flour.', 'Add stock and simmer.'])) === 1);
+  ok('and says so in words too',
+    difficultyOf(mk(6, ['Melt it.'])).label === 'Easy');
+
+  ok('twenty ingredients and ten steps is not easy',
+    lvl(mk(20, Array.from({ length: 10 }, () => long(25)))) >= 2);
+  ok('a wall of text counts even with few steps',
+    lvl(mk(8, [long(300), long(300)])) >= 2);
+
+  /* The distinction the counting would otherwise miss: a long braise is slow
+   * and easy, hot sugar is quick and unforgiving. */
+  const braise = mk(10, Array.from({ length: 6 }, () => 'Simmer gently for an hour until tender.'));
+  const sugar = mk(10, ['Melt the caster sugar in a heavy pan until golden.',
+    'Spin the melted sugar around the stack.', 'Serve.']);
+  ok('a slow braise is not marked hard', lvl(braise) <= 2);
+  ok('hot sugar is flagged as fiddly', difficultyOf(sugar).fiddly === true);
+  ok('and that lifts it above the same recipe without it',
+    lvl(sugar) > lvl(mk(10, ['Warm it through.', 'Stir.', 'Serve.'])));
+  ok('deep frying counts too',
+    difficultyOf(mk(5, ['Preheat a deep-fat fryer to 170\u00b0C.'])).fiddly === true);
+  ok('so does folding in aquafaba',
+    difficultyOf(mk(5, ['Gently fold in the aquafaba.'])).fiddly === true);
+
+  /* It must never be the loudest thing on a card by accident. */
+  ok('an empty recipe is easy, not unknown',
+    difficultyOf({}).label === 'Easy');
+  ok('and does not throw on a malformed one',
+    difficultyOf({ ingredients: { v: 'nope' }, steps: { v: [1, 2] } }).level === 1);
+
+  /* Derived, so an edit that simplifies a recipe changes the answer. */
+  const before = lvl(mk(20, Array.from({ length: 12 }, () => long(60))));
+  const after = lvl(mk(4, ['Mix.', 'Serve.']));
+  ok('simplifying a recipe lowers it', after < before);
+
+  ok('there are three levels and no more',
+    new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

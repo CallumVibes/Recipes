@@ -67,7 +67,7 @@ const PIC = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAsICAoIBwsK
 const card = (title, sub, fav, nopic) => `<div class="card rcard pic">
   ${nopic ? '<span class="noshot" style="--h:94">R</span>' : `<img class="shot" src="${PIC}" alt="" />`}
   <div class="grow"><h3>${title}</h3><div class="meta">${sub}</div></div>
-  <button class="star ${fav ? 'on' : ''}">${fav ? '&#9733;' : '&#9734;'}</button></div>`;
+  <div class="rside"><button class="star ${fav ? 'on' : ''}">${fav ? '&#9733;' : '&#9734;'}</button><span class="hard h2"><span class="pips"><i class="on"></i><i class="on"></i><i></i></span>Medium</span></div></div>`;
 
 const SCREENS = {
   list: app(header(false) + `<div class="searchbar">

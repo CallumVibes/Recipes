@@ -56,7 +56,7 @@
   /* Columns appear whenever there is room, with no pixel breakpoint. A
      tablet's CSS viewport width depends on its pixel density, so keying off
      a px width guesses wrong on exactly the device this app is for. */
-  .auto-cols { display:grid; gap:.7rem; align-items:start;
+  .auto-cols { display:grid; gap:1.1rem; align-items:start;
     grid-template-columns:repeat(auto-fit, minmax(17rem, 1fr)); }
   .narrow { max-width:40rem; margin:0 auto; }
   .steps li.stephead { counter-increment:none; color:var(--accent); font-size:.78rem;
@@ -329,6 +329,15 @@
     border:1px solid var(--edge); flex:none; }
   .dishtext { display:flex; flex-direction:column; gap:.1rem; min-width:0; }
   .dishtext strong { font-size:.9rem; }
+  /* The right-hand column of a recipe card: favourite on top, how hard it
+     looks underneath. */
+  .rside { display:flex; flex-direction:column; align-items:center; gap:.35rem; flex:none; }
+  .hard { display:flex; flex-direction:column; align-items:center; gap:.2rem;
+    font-size:.68rem; color:var(--faint); line-height:1; }
+  .pips { display:flex; gap:.12rem; }
+  .pips i { width:.3rem; height:.3rem; border-radius:50%; background:var(--line); }
+  .pips i.on { background:var(--soft); }
+  .hard.h3 .pips i.on { background:var(--accent); }
   .pantrylink { display:inline-flex; align-items:center; gap:.35rem; flex:none;
     padding:.4rem .7rem; min-height:2.2rem; border:1px solid var(--edge);
     border-radius:var(--r-md); background:none; color:var(--soft);
@@ -459,7 +468,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.64';</script>
+<script>window.__BUILD = '2026-12-20.65';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2810,6 +2819,7 @@ function List({ recipes, status, query }) {
     r,
     ingredients: ingredientsOf(r).length,
     steps: groupSteps(stepsOf(r)).length,
+    hard: difficultyOf(r),
   })), [recipes]);
 
   const anyPictures = rows.some((x) => imageOf(x.r));
@@ -2839,7 +2849,7 @@ function List({ recipes, status, query }) {
               <p>Nothing matches “${q}”.</p>
               <button onClick=${() => setQ('')}>Show all ${recipes.length}</button>
             </div>`
-          : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps }) => html`
+          : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps, hard }) => html`
             <div class="card rcard ${anyPictures ? 'pic' : ''}" key=${r.id} role="button" tabIndex="0"
               onClick=${() => actions.open(r.id)}
               onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); actions.open(r.id); } }}>
@@ -2857,12 +2867,25 @@ function List({ recipes, status, query }) {
                   ${r.tags?.v ? ` · ${r.tags.v}` : ''}
                 </div>
               </div>
+              <div class="rside">
               <button class="star ${r.favourite?.v ? 'on' : ''}"
                 aria-label=${r.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
                 aria-pressed=${!!r.favourite?.v}
                 onClick=${(e) => { e.stopPropagation(); actions.toggleFavourite(r.id); }}>
                 ${r.favourite?.v ? '★' : '☆'}
               </button>
+              ${/* Derived on read, never stored — see difficultyOf. The dots
+                   carry the level for a glance; the word carries it for
+                   anyone who cannot tell three greys apart. */''}
+              <span class=${`hard h${hard.level}`} title=${hard.fiddly
+                ? `${hard.label} \u2014 there is a step that needs watching`
+                : hard.label}>
+                <span class="pips" aria-hidden="true">
+                  ${[1, 2, 3].map((n) => html`<i class=${n <= hard.level ? 'on' : ''}></i>`)}
+                </span>
+                ${hard.label}
+              </span>
+              </div>
             </div>`)}</div>`}
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
     </div>`;

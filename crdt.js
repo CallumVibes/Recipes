@@ -563,3 +563,54 @@ export function formatIngredient(ing, factor = 1) {
   const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
   return [q, ing.u, ing.n].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
+
+/* ---- how hard a recipe looks -------------------------------------------- */
+
+/* Cookbooks print a difficulty and recipe sites almost never do, so for the
+ * 24 recipes already here there is nothing to read — it has to be derived.
+ *
+ * Derived, not stored. An estimate written into the recipe would be wrong
+ * once and then wrong forever, surviving every edit that should have changed
+ * it; computed on read it follows the recipe. It is also why this says
+ * "looks" rather than "is": it is counting, not judging.
+ *
+ * Three levels, because the honest resolution of counting ingredients is not
+ * ten. A number out of ten implies the app knows something it does not.
+ */
+const FIDDLY = new RegExp([
+  // Techniques that go wrong rather than just take time. A long braise is
+  // easy and slow; caramel is quick and unforgiving.
+  'deep[- ]?fry', 'deep[- ]?fat', 'temper', 'caramel', 'choux', 'proof',
+  'prove\\b', 'knead', 'emulsif', 'curdl', 'whisk to (?:stiff|soft)',
+  'stiff peaks', 'soft peaks', 'fold (?:in|through) (?:the )?(?:egg|aquafaba|cream)',
+  'candy thermometer', 'sugar thermometer', 'water bath', 'bain[- ]marie',
+  'laminat', 'pipe (?:the|generous|into)', 'blind bake', 'reduce by half',
+  'clarif', 'confit', 'sous vide', 'flamb',
+  // Molten sugar by its other names — the profiteroles say "melt the caster
+  // sugar until golden", never the word caramel, and it is the step in that
+  // recipe most likely to burn somebody.
+  'melt(?:ed|ing)?\\s+(?:the\\s+)?(?:\\w+\\s+)?sugar', 'hard crack', 'soft ball stage',
+].join('|'), 'i');
+
+export function difficultyOf(recipe) {
+  const ings = ingredientsOf(recipe).length;
+  const steps = stepsOf(recipe);
+  // steps are plain strings, not objects — stepsOf filters to strings
+  const words = steps.reduce((n, s) => n + s.split(/\s+/).length, 0);
+  const fiddly = steps.some((s) => FIDDLY.test(s));
+
+  /* Counting, weighted by what actually makes a recipe hard to get through:
+   * how much is going on at once (ingredients), how many distinct moves
+   * (steps), and how much there is to read and hold in your head (words). */
+  let score = 0;
+  if (ings >= 10) score += 1;
+  if (ings >= 16) score += 1;
+  if (steps.length >= 7) score += 1;
+  if (steps.length >= 12) score += 1;
+  if (words >= 250) score += 1;
+  if (words >= 500) score += 1;
+  if (fiddly) score += 2;
+
+  const level = score >= 5 ? 3 : score >= 2 ? 2 : 1;
+  return { level, label: ['Easy', 'Medium', 'Hard'][level - 1], fiddly };
+}
