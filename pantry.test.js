@@ -16,7 +16,7 @@ const ok = (name, cond, extra) => {
 };
 const section = (s) => console.log(`\n${s}`);
 const eq = (a, b) => pantry.canonical(a) === pantry.canonical(b);
-const names = (state) => pantry.visibleItems(state).map((i) => i.name.v).sort();
+const names = (state) => pantry.liveItems(state).map((i) => i.name.v).sort();
 const pantryLine = (line) => crdt.parseIngredientLine(line);
 const quantityLabelOf = (line) => crdt.quantityLabel(crdt.parseIngredientLine(line));
 
@@ -61,7 +61,7 @@ section('Pantry accepts our writes');
   ok('merging our item through Pantry does not throw', (() => {
     try { pantry.mergeItem(item, item); return true; } catch { return false; }
   })());
-  ok('Pantry shows the item on the list', pantry.visibleItems(state).length === 1);
+  ok('Pantry shows the item on the list', pantry.liveItems(state).length === 1);
   ok('name was tidied for the list', item.name.v === 'Plain flour', item.name.v);
   ok('quantity carried over', item.qty.v === '200g');
 }
@@ -85,9 +85,9 @@ section('adding to a list that is already in use');
   ok('nothing of theirs is lost', ['Bananas', 'Bin bags', 'Oat milk'].every((n) => names(m1).includes(n)), names(m1).join('|'));
   ok('our item arrives', names(m1).includes('Plain flour'));
   ok('merge is commutative', eq(m1, m2));
-  ok('four items, no duplicates', pantry.visibleItems(m1).length === 4);
+  ok('four items, no duplicates', pantry.liveItems(m1).length === 4);
   ok('idempotent', eq(pantry.mergeList(m1, withFlour), m1));
-  ok('survives a tombstone prune', pantry.visibleItems(pantry.pruneTombstones(m1)).length === 4);
+  ok('survives a tombstone prune', pantry.liveItems(pantry.pruneTombstones(m1)).length === 4);
   ok('name is remembered as a suggestion', pantry.recentNames(m1).includes('Plain flour'),
     pantry.recentNames(m1).join('|'));
 }
@@ -101,19 +101,19 @@ section('duplicates and ticked-off items');
   const again = ours.addIngredientToList(s, 'rcpe', { name: 'flour' });
   ok('already on the list, case-insensitively', again.outcome === 'already');
   ok('and the list is untouched', eq(again.state, s));
-  ok('still one item', pantry.visibleItems(again.state).length === 1);
+  ok('still one item', pantry.liveItems(again.state).length === 1);
 
   // Ticked off on the shopping trip, then needed again mid-cook.
   const id = Object.values(s.items)[0].id;
   const ticked = pantry.setChecked(s, 'phon', id, true);
   const back = ours.addIngredientToList(ticked, 'rcpe', { name: 'Flour' });
   ok('a ticked item is unticked, not duplicated', back.outcome === 'restored');
-  ok('no second line appeared', pantry.visibleItems(back.state).length === 1);
-  ok('and it is unticked', pantry.visibleItems(back.state)[0].checked.v === false);
+  ok('no second line appeared', pantry.liveItems(back.state).length === 1);
+  ok('and it is unticked', pantry.liveItems(back.state)[0].checked.v === false);
   ok('the untick wins over the stale ticked copy after a merge',
-    pantry.visibleItems(pantry.mergeList(ticked, back.state))[0].checked.v === false);
+    pantry.liveItems(pantry.mergeList(ticked, back.state))[0].checked.v === false);
   ok('in either merge order',
-    pantry.visibleItems(pantry.mergeList(back.state, ticked))[0].checked.v === false);
+    pantry.liveItems(pantry.mergeList(back.state, ticked))[0].checked.v === false);
 
   // Deleted items should not block a fresh add.
   const gone = pantry.removeItem(s, 'phon', id);
@@ -151,7 +151,7 @@ section('adding several ingredients at once');
   const outcomes = [];
   for (const l of lines) { const r = ours.addIngredientToList(s, 'rcpe', l); s = r.state; outcomes.push(r.outcome); }
   ok('two added, one already present', outcomes.join(',') === 'added,already,added', outcomes.join(','));
-  ok('three items on the list', pantry.visibleItems(s).length === 3, names(s).join('|'));
+  ok('three items on the list', pantry.liveItems(s).length === 3, names(s).join('|'));
   ok('Pantry merges the lot cleanly', eq(pantry.mergeList(s, s), s));
 }
 
@@ -171,8 +171,8 @@ section('clock safety across two apps');
   }
   const back = ours.addIngredientToList(future, 'rcpe', { name: 'Flour' });
   ok('untick beats a future-dated ticked copy', back.outcome === 'restored');
-  ok('and wins the merge', pantry.visibleItems(pantry.mergeList(future, back.state))[0].checked.v === false);
-  ok('in either order', pantry.visibleItems(pantry.mergeList(back.state, future))[0].checked.v === false);
+  ok('and wins the merge', pantry.liveItems(pantry.mergeList(future, back.state))[0].checked.v === false);
+  ok('in either order', pantry.liveItems(pantry.mergeList(back.state, future))[0].checked.v === false);
 
   // Same for a brand new item added against a future-dated list.
   const added = ours.addIngredientToList(future, 'rcpe', { name: 'Yeast' });
@@ -242,7 +242,7 @@ section('reading the shopping list');
   s = ours.addItem(s, C, { name: 'Plain flour', qty: '500g' });
   s = ours.addItem(s, C, { name: 'Tinned tomatoes', qty: '2' });
   s = ours.addItem(s, C, { name: 'Coriander', qty: '' });
-  const tom = ours.visibleItems(s).find((i) => i.name.v === 'Tinned tomatoes');
+  const tom = ours.liveItems(s).find((i) => i.name.v === 'Tinned tomatoes');
   s = ours.setFields(s, C, tom.id, { checked: true });
 
   /* The whole point of routing through tidyName + findByName: the mark shown
@@ -413,7 +413,7 @@ section('an amount never becomes the item name');
   s = ours.addIngredientToList(s, C, { name: 'pinch of salt', qty: '' }).state;
   const again = ours.addIngredientToList(s, C, { name: 'Salt', qty: '' });
   ok('a tidied name matches the item already on the list', again.outcome === 'already');
-  ok('and no duplicate was made', ours.visibleItems(again.state).length === 1);
+  ok('and no duplicate was made', ours.liveItems(again.state).length === 1);
 }
 
 section('adopting what Pantry has pruned');
@@ -463,9 +463,9 @@ section('adopting what Pantry has pruned');
   ok('adopting the prunes brings it back under the cap',
     bytes(next) <= ours.PANTRY_MAX_PLAINTEXT_BYTES, `${bytes(next)} B`);
   ok('our unsent addition survives',
-    ours.visibleItems(next).some((i) => i.name.v === 'Smoked paprika'));
+    ours.liveItems(next).some((i) => i.name.v === 'Smoked paprika'));
   ok('so does everything still on Pantry\u2019s list',
-    ours.visibleItems(next).some((i) => i.name.v === 'Oat milk'));
+    ours.liveItems(next).some((i) => i.name.v === 'Oat milk'));
   ok('no resurrected tombstone came with it',
     Object.values(next.items).filter((i) => i.deleted.v).length === 0);
 
@@ -492,7 +492,7 @@ section('ticking an item off from a recipe');
   ok('a recipe line is tidied before matching', r.outcome === 'ticked');
   ok('and the item it found is named back', r.name === 'Sea salt');
   ok('the item is now ticked',
-    ours.visibleItems(r.state).find((i) => i.name.v === 'Sea salt').checked.v === true);
+    ours.liveItems(r.state).find((i) => i.name.v === 'Sea salt').checked.v === true);
   ok('and the status agrees', ours.listStatus(r.state, 'Sea salt') === 'ticked');
 
   const back = ours.toggleTicked(r.state, C, 'Sea salt');
@@ -503,18 +503,18 @@ section('ticking an item off from a recipe');
   ok('something not on the list cannot be ticked', miss.outcome === 'missing');
   ok('and the list is unchanged', ours.canonical(miss.state) === ours.canonical(s));
   ok('nothing else was touched',
-    ours.visibleItems(r.state).find((i) => i.name.v === 'Plain flour').checked.v === false);
+    ours.liveItems(r.state).find((i) => i.name.v === 'Plain flour').checked.v === false);
 
   /* The whole reason pantry.js vendors Pantry's own setFields: a tick made
    * here has to merge exactly as a tick made in Pantry does, including which
    * side wins when both devices touch the same item. */
   const mine = ours.toggleTicked(s, 'aaaa', 'Sea salt').state;
   const theirs = pantry.setFields(s, 'aaaa',
-    pantry.visibleItems(s).find((i) => i.name.v === 'Sea salt').id, { checked: true });
+    pantry.liveItems(s).find((i) => i.name.v === 'Sea salt').id, { checked: true });
   const m1 = ours.mergeList(mine, theirs), m2 = pantry.mergeList(theirs, mine);
   ok('a tick from here merges as one made in Pantry does',
-    ours.canonical(ours.visibleItems(m1).map((i) => [i.name.v, i.checked.v]))
-      === ours.canonical(pantry.visibleItems(m2).map((i) => [i.name.v, i.checked.v])));
+    ours.canonical(ours.liveItems(m1).map((i) => [i.name.v, i.checked.v]))
+      === ours.canonical(pantry.liveItems(m2).map((i) => [i.name.v, i.checked.v])));
 
   /* The clock bug that bit the add path bites this one identically: an edit
    * carrying an older t than the state it edits loses the merge, so the tick

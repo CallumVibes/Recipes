@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-12-20.66';
+const CACHE_VERSION = '2026-12-20.67';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Deliberately not versioned. Every esm.sh URL carries its package version in
  * the path, so what is in here can never be stale. Naming it after the build
@@ -76,38 +76,44 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
+  /* index.html and the modules it imports have to come from the same place.
+   *
+   * They did not. Navigation was network-first and the modules were served
+   * from cache, so every release ran a brand new index.html against the
+   * previous generation of modules. That is not a race — it is what happened
+   * on the first load after every single deploy. It only showed when the new
+   * page needed something the old modules did not have, and then it showed as
+   * "crdt.js does not provide an export named difficultyOf" on a phone.
+   *
+   * So the shell is one generation, served whole, and it changes only when a
+   * new worker installs and is applied. Background-refreshing modules into
+   * the live cache was the other half of the same mistake: it mixed a new
+   * module into an old shell, which breaks the same way round the other way.
+   *
+   * Discovery does not depend on this. The browser revalidates sw.js itself,
+   * so a new build is still noticed and still offers "Update ready". */
   if (req.mode === 'navigate') {
     event.respondWith((async () => {
+      const cache = await caches.open(SHELL);
+      const hit = (await cache.match(new URL('./index.html', scopeUrl()).toString()))
+        || (await cache.match(new URL('./', scopeUrl()).toString()));
+      if (hit) return hit;
       try { return await fetch(req, { cache: 'no-store' }); }
-      catch {
-        const cache = await caches.open(SHELL);
-        return (await cache.match(new URL('./index.html', scopeUrl()).toString()))
-          || (await cache.match(new URL('./', scopeUrl()).toString()))
-          || Response.error();
-      }
+      catch { return Response.error(); }
     })());
     return;
   }
   // esm.sh URLs carry their version in the path and never change: cache-first.
   if (isCdn(url)) { event.respondWith(cacheFirst(req, RUNTIME)); return; }
-  // Our own modules DO change. Serve the cached copy for speed, but always
-  // refetch in the background so the next load is current — cache-first here
-  // left the installed app running old code long after a release.
-  if (url.origin === self.location.origin) event.respondWith(staleWhileRevalidate(req, SHELL));
+  // Same generation as the page above, so cache-first with no background
+  // refresh: a module quietly replaced underneath a page is the bug.
+  if (url.origin === self.location.origin) event.respondWith(cacheFirst(req, SHELL));
 });
 
 self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
-async function staleWhileRevalidate(req, cacheName) {
-  const cache = await caches.open(cacheName);
-  const hit = await cache.match(req);
-  const fresh = fetch(req)
-    .then((res) => { if (res && res.ok) cache.put(req, res.clone()); return res; })
-    .catch(() => null);
-  return hit || (await fresh) || Response.error();
-}
 
 async function cacheFirst(req, cacheName) {
   const cache = await caches.open(cacheName);

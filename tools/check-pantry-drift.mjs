@@ -33,7 +33,13 @@ const SHARED = [
   'randomHex', 'newClientId', 'newItemId', 'now', 'observe', 'reg',
   'mergeReg', 'mergeItem', 'observeItem', 'mergeHistory', 'mergeList',
   'addItem', 'setFields', 'setChecked', 'setQty', 'setName', 'setPrio',
-  'removeItem', 'restoreItem', 'isUrgent', 'visibleItems',
+  'removeItem', 'restoreItem', 'isUrgent',
+  /* visibleItems is deliberately not watched, and not vendored. It sorts for
+   * Pantry's screen — checked last, urgent first, then by aisle — and Recipes
+   * never draws the shopping list. Copying it meant vendoring the category
+   * system behind it for an order nothing here reads, and it drifted the
+   * first time Pantry changed its sort. What is vendored is liveItems, which
+   * is ours. Merge semantics are the contract; presentation is not. */
   'pruneTombstones', 'recentNames', 'forgetName', 'rememberName',
   'canonical', 'statesEqual', 'stateBytes', 'fitToCap', 'mergeSettings',
 ];

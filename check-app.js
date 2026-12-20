@@ -134,9 +134,32 @@ section('an installed PWA can actually get an update');
   ok('there is a reload guard so it cannot loop', /reloading/.test(html));
   ok('a waiting worker can be told to take over',
     /SKIP_WAITING/.test(html) && /SKIP_WAITING/.test(sw));
-  ok('our own modules are not served cache-first',
-    /staleWhileRevalidate\(req, SHELL\)/.test(sw),
-    'same-origin assets must refresh in the background');
+  /* This rule used to say the opposite — that modules must refresh in the
+   * background — and that was the bug, not the guard against it.
+   *
+   * Navigation was network-first while modules came from cache, so the first
+   * load after every deploy ran a brand new index.html against the previous
+   * generation of modules. Not a race: that is simply what happened, every
+   * time. It stayed invisible until a page needed something the old modules
+   * did not have, and then it read as "crdt.js does not provide an export
+   * named difficultyOf" on a phone.
+   *
+   * Background-refreshing modules into the live cache was the same mistake
+   * mirrored: it drops a new module into an old shell.
+   *
+   * So the shell is one generation, served whole, replaced only when a new
+   * worker is applied. A new build is still noticed — the browser
+   * revalidates sw.js itself, which is what the rules above are about. */
+  ok('the page is served from the shell, not fetched past it',
+    /if \(req\.mode === 'navigate'\)[\s\S]{0,420}?caches\.open\(SHELL\)/.test(sw),
+    'a network-first page will outrun its own modules');
+  ok('and our modules come from that same shell',
+    /url\.origin === self\.location\.origin\) event\.respondWith\(cacheFirst\(req, SHELL\)\)/.test(sw));
+  ok('nothing swaps a module underneath a running page',
+    !/staleWhileRevalidate/.test(sw),
+    'a module replaced mid-generation breaks the page the other way round');
+  ok('the network is still the fallback for a first visit',
+    /if \(hit\) return hit;[\s\S]{0,160}?await fetch\(req/.test(sw));
   ok('there is a manual escape hatch', /forceUpdate/.test(body));
 }
 

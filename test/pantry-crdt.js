@@ -57,11 +57,22 @@ const restoreItem = (s, c, id) => setFields(s, c, id, { deleted: false });
 // One flag: urgent (red) or not. Urgent unchecked items rise to the top;
 // checked items always sink below, and their priority is ignored.
 const isUrgent = (i) => (i.prio && i.prio.v) === 'red';
-function visibleItems(s) { return Object.values(s.items).filter((i) => !i.deleted.v).sort((a, b) => {
-  if (a.checked.v !== b.checked.v) return a.checked.v ? 1 : -1;
-  const u = (b.checked.v ? 0 : (isUrgent(b) ? 1 : 0)) - (a.checked.v ? 0 : (isUrgent(a) ? 1 : 0));
-  if (u) return u;
-  const cat = a.cat.v.localeCompare(b.cat.v); if (cat) return cat; return a.born - b.born; }); }
+/* Not Pantry's visibleItems.
+ *
+ * That one sorts for Pantry's screen — checked last, urgent first, then by
+ * aisle through its category system. Recipes never draws the shopping list,
+ * so none of that is part of the contract between the two apps; vendoring it
+ * meant dragging in CATEGORY_RANK and categoryOf for an order nothing here
+ * reads, and it drifted the moment Pantry changed its sort.
+ *
+ * What Recipes needs is which items are live. That is this. */
+function liveItems(s) {
+  return Object.values((s || EMPTY_STATE).items).filter((i) => !i.deleted.v);
+}
+// A tombstone costs as much as a live item (~382 B), and an active household
+// list produces one per shop. Age alone is not a bound: 30 days of ordinary
+// use is ~85 tombstones and 34 KB, which fills the payload no matter how
+// short the visible list is. Cap the count too, the way history is capped.
 function pruneTombstones(s, ttl = TOMBSTONE_TTL_MS) { const cutoff = Date.now() - ttl; const items = {};
   for (const [id, i] of Object.entries(s.items)) { if (i.deleted.v && i.deleted.t < cutoff) continue; items[id] = i; }
   // Age alone does not bound the payload: an active household makes a
@@ -115,6 +126,6 @@ export {
   PANTRY_MAX_PLAINTEXT_BYTES, fitToCap, stateBytes,
   reg, mergeReg, mergeItem, observeItem, mergeHistory, mergeList,
   addItem, setFields, setChecked, setQty, setName, removeItem,
-  visibleItems, pruneTombstones, recentNames, canonical, statesEqual,
+  liveItems, pruneTombstones, recentNames, canonical, statesEqual,
   newItemId, newClientId, now, observe,
 };
