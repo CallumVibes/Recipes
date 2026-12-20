@@ -755,6 +755,30 @@ section('sharing a box in person');
   /* What is on screen is the key. Saying so is the point, not decoration. */
   ok('the sheet says what scanning it gives away',
     !!sh && /read and change every recipe/.test(sh[0]));
+
+  /* The other half. Argued against at first on the grounds that a joiner has
+   * no app to scan with — which misses them being sent the app address and
+   * arriving at setup with a code in front of them and nothing to point. */
+  const sc = /function ScanSheet\([\s\S]*?\n\}/.exec(code9);
+  ok('there is a scanner', !!sc);
+  ok('reachable from the first screen someone lands on',
+    /function Setup\([\s\S]*?openScan/.test(code9));
+  ok('jsqr is lazy too', /import\('https:\/\/esm\.sh\/jsqr/.test(code9));
+
+  /* Three things that are easy to leave out and only hurt on a real phone. */
+  ok('the camera is released when the sheet closes',
+    !!sc && /stream\.getTracks\(\)\.forEach\(\(t\) => t\.stop\(\)\)/.test(sc[0]));
+  ok('decoding is throttled rather than run every frame',
+    !!sc && /ts - last > \d+/.test(sc[0]));
+  ok('a refused camera says what to do instead',
+    !!sc && /NotAllowedError/.test(sc[0]));
+
+  /* A code that reads but does not join must not close the sheet on a key
+   * that was never adopted, so joinWith has to report rather than assume. */
+  ok('joining reports whether it worked',
+    /joinWith: async \(text\) => \{[\s\S]*?return true;[\s\S]*?return false;/.test(code9));
+  ok('and the scanner keeps going when it did not',
+    !!sc && /if \(ok\) \{ onClose\(\); return; \}/.test(sc[0]));
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

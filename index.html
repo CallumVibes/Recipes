@@ -190,6 +190,8 @@
   .guide h5 { margin:.9rem 0 .25rem; font-size:.9rem; }
   .guide h5:first-of-type { margin-top:.4rem; }
   .guide p { margin:0; font-size:.88rem; line-height:1.5; color:var(--soft); }
+  .scan-video { width:100%; max-height:60vh; border-radius:var(--r-md); background:#000;
+    display:block; object-fit:cover; }
   .share-sheet { text-align:left; }
   .qr { margin:0 0 1rem; display:grid; justify-items:center; }
   .qr img, .qr-ph { width:240px; height:240px; border-radius:var(--r-md); background:#fff;
@@ -429,7 +431,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-20.60';</script>
+<script>window.__BUILD = '2026-12-20.61';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1175,7 +1177,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true,
-    photoPages: [], dishPhoto: '', shareOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    photoPages: [], dishPhoto: '', shareOpen: false, scanOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     boxes: [], activeBoxId: null, boxName: 'Recipes', boxSheet: false,
@@ -1736,17 +1738,22 @@ const actions = {
       store.set({ setupError: 'Could not read the clipboard \u2014 paste into the box above instead.' });
     }
   },
+  /* Reports whether it worked, so the scanner can keep the camera running on
+   * a half-read code instead of closing on a key it never adopted. */
   joinWith: async (text) => {
     const key = keyFromText(text);
-    if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return; }
+    if (!key) { store.set({ setupError: 'Paste a Pantry share link or an nsec.' }); return false; }
     try {
       const id = parseNsec(key);
       await addBox(bytesToHex(id.sk), 'Recipes');
       publishBoxes();
       await adopt(bytesToHex(id.sk));
       pushLog('adopted an existing key');
-    } catch { store.set({ setupError: 'That key is not valid.' }); }
+      return true;
+    } catch { store.set({ setupError: 'That key is not valid.' }); return false; }
   },
+  openScan: () => store.set({ scanOpen: true, setupError: '' }),
+  closeScan: () => store.set({ scanOpen: false }),
   newRecipe: () => {
     const r = newRecipe(sync.clientId, { title: '', ingredients: [], steps: [] });
     store.set({ screen: 'edit', editing: draftFrom(r), isNew: true, returnTo: 'list' });
@@ -2507,6 +2514,102 @@ function ShareSheet({ onClose }) {
     </div>`;
 }
 
+/* Joining a box by scanning, which is the other half of ShareSheet.
+ *
+ * I argued against building this: whoever you are sharing with has no app
+ * yet, so they use their phone's own camera and the link does the rest. That
+ * misses the case where you send them the app first — they arrive at the
+ * setup screen with a code in front of them and nothing to point at it.
+ *
+ * Ported from Pantry's, including the parts that are not obvious: decoding
+ * is throttled rather than run every frame, a code that reads but does not
+ * join leaves the camera running instead of closing on a key that was never
+ * adopted, and the same bad code is not retried every frame.
+ */
+function ScanSheet({ onClose }) {
+  const video = useRef(null);
+  const busy = useRef(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let alive = true, stream = null, raf = 0, last = 0, decode = null;
+    let lastText = '', lastAt = 0;
+    const looksLikeKey = (t) => /[#&?]k=|nsec1/i.test(t || '');
+
+    const tryJoin = async (text) => {
+      if (busy.current) return;
+      busy.current = true;
+      const ok = await actions.joinWith(text);
+      if (ok) { onClose(); return; }
+      busy.current = false;
+      showToast('That code didn\u2019t work \u2014 hold it steady and try again');
+    };
+
+    (async () => {
+      if (!window.isSecureContext) { setErr('The camera needs a secure (https) page.'); return; }
+      try {
+        decode = (await import('https://esm.sh/jsqr@1.4.0')).default;
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: 'environment' } } });
+        if (!alive) { stream.getTracks().forEach((t) => t.stop()); return; }
+        const v = video.current;
+        v.srcObject = stream; v.setAttribute('playsinline', 'true'); v.muted = true;
+        await v.play();
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        const tick = (ts) => {
+          if (!alive) return;
+          if (v.readyState >= 2 && ts - last > 150) {        // ~7 decodes a second
+            last = ts;
+            canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+            if (canvas.width && canvas.height) {
+              ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+              const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const code = decode(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+              if (code && code.data && looksLikeKey(code.data) && !busy.current) {
+                if (code.data !== lastText || ts - lastAt > 3000) {
+                  lastText = code.data; lastAt = ts; tryJoin(code.data);
+                }
+              }
+            }
+          }
+          raf = requestAnimationFrame(tick);
+        };
+        raf = requestAnimationFrame(tick);
+      } catch (e) {
+        setErr(e && e.name === 'NotAllowedError'
+          ? 'Camera permission was refused. Allow it in your browser settings, or paste the link instead.'
+          : 'Couldn\u2019t start the camera. You can paste the link instead.');
+      }
+    })();
+
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf);
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+    };
+  }, []);
+
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) onClose();
+    }}>
+      <div class="sheet">
+        <div class="row" style="margin-bottom:.2rem">
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Scan a recipe box</h2>
+          <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
+        </div>
+        ${err
+          ? html`<p class="hint" style="color:var(--bad)">${err}</p>`
+          : html`
+            <p class="hint" style="margin:.2rem 0 .8rem">
+              Point this at the code on the other phone\u2019s Share screen.
+            </p>
+            <video ref=${video} class="scan-video" muted playsinline></video>`}
+      </div>
+    </div>`;
+}
+
 function Setup({ setupError }) {
   const [text, setText] = useState('');
   return html`
@@ -2528,6 +2631,10 @@ function Setup({ setupError }) {
         <button class="primary grow" onClick=${() => actions.joinWith(text)}>Continue</button>
         <button onClick=${actions.pasteKey}>Paste</button>
       </div>
+      ${/* The other phone is usually in the room. Typing an nsec off a screen
+           is the worst way to do this and was the only way. */''}
+      <button class="ghost" style="width:100%;margin-top:.5rem"
+        onClick=${actions.openScan}>\u{1F4F7} Scan a QR code</button>
       <p class="hint" style="margin-top:1rem">
         Don\u2019t use Pantry? <a href="#" onClick=${(e) => { e.preventDefault(); actions.startFresh(); }}>Start
         with recipes only</a>. You can add a shopping list later, though it
@@ -3328,6 +3435,7 @@ function App() {
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} />
     ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
+    ${s.scanOpen ? html`<${ScanSheet} onClose=${actions.closeScan} />` : null}
     ${s.boxSheet ? html`<${BoxSheet} boxes=${s.boxes} activeBoxId=${s.activeBoxId} />` : null}
     ${s.screen === 'loading' ? html`<div class="empty">Starting…</div>` : null}
     ${s.screen === 'recover' ? html`<${Recover} reason=${s.recoverReason} detail=${s.recoverDetail} />` : null}
