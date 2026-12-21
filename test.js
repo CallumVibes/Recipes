@@ -10,7 +10,7 @@ import {
   reg, mergeReg, newRecipe, mergeRecipe, mergeCookbook, setFields, markDeleted,
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
-  parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel,
+  parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -721,6 +721,56 @@ section('how hard a recipe looks');
 
   ok('there are three levels and no more',
     new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);
+}
+
+section('a recipe that will not fit sheds its picture, never its words');
+{
+  const measure = (r) => new TextEncoder().encode(JSON.stringify({ v: 1, k: 'recipe', r })).length;
+  const CAP = 40000;
+  const img = (n) => 'data:image/webp;base64,' + 'A'.repeat(n);
+  const mk = (f) => newRecipe('t', {
+    title: 'Slow-Braised Something', servings: '6', tags: 'dinner',
+    ingredients: Array.from({ length: f.ing ?? 12 }, (_, i) => ({ n: 'ingredient ' + i, q: '200', u: 'g' })),
+    steps: Array.from({ length: f.steps ?? 10 }, () => 'Cook it gently, stirring now and then until it looks right.'),
+    image: f.image ?? '',
+  });
+
+  /* The case that was actually reachable: an ordinary recipe with a picture
+   * the app itself accepted, 784 bytes over and unable to sync. */
+  const fat = mk({ image: img(39000) });
+  ok('the reachable case really was over the cap', measure(fat) > CAP, `${measure(fat)} B`);
+
+  const fit = fitRecipeToCap(fat, 'dev', measure, CAP);
+  ok('it fits once the picture goes', measure(fit.recipe) <= CAP, `${measure(fit.recipe)} B`);
+  ok('and it says what it dropped', fit.dropped === 'image');
+  ok('and does not claim to be still over', fit.over === false);
+
+  /* The words are the point. Every one of them has to survive. */
+  ok('every ingredient survives',
+    ingredientsOf(fit.recipe).length === ingredientsOf(fat).length);
+  ok('every step survives', stepsOf(fit.recipe).length === stepsOf(fat).length);
+  ok('the title survives', fit.recipe.title.v === fat.title.v);
+  ok('the picture is the only thing gone', imageOf(fit.recipe) === '');
+
+  /* A recipe that fits is returned untouched, picture and all. */
+  const fine = mk({ image: img(1000) });
+  const same = fitRecipeToCap(fine, 'dev', measure, CAP);
+  ok('a recipe within the cap keeps its picture', imageOf(same.recipe) !== '');
+  ok('and reports nothing dropped', same.dropped === null && same.over === false);
+
+  /* Too much text is the user's own words, so it is refused rather than
+   * truncated. Losing ingredients to a size limit is never the trade. */
+  const huge = mk({ ing: 1200, steps: 400, image: img(1000) });
+  const no = fitRecipeToCap(huge, 'dev', measure, CAP);
+  ok('a recipe too long even without a picture is reported over', no.over === true);
+  ok('and still has all its ingredients', ingredientsOf(no.recipe).length === 1200);
+  ok('and all its steps', stepsOf(no.recipe).length === 400);
+
+  /* Shedding is a normal write, so it must carry the clock or the other
+   * device would win the merge and put the oversized picture straight back. */
+  ok('dropping the picture is a real register write',
+    typeof fit.recipe.image.t === 'number' && fit.recipe.image.c === 'dev');
+  ok('and it beats the value it replaced', fit.recipe.image.t >= fat.image.t);
 }
 
 section('a constrained field cannot be written out of its domain');

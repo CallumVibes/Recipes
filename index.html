@@ -475,7 +475,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.73';</script>
+<script>window.__BUILD = '2026-12-21.74';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -601,6 +601,7 @@ import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
   ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup, tileFor, difficultyOf,
+  fitRecipeToCap,
   asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
@@ -638,6 +639,13 @@ const DEFAULT_RELAYS = ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.pr
  * So the plaintext budget comes down, and the finished payload is measured
  * as well, since that is the number the relay judges. */
 const MAX_PLAINTEXT_BYTES = 40000;
+/* The cap applies to the published payload, so the editor has to measure the
+ * same bytes the sync layer will. Built here, from the same envelope, rather
+ * than estimated — an estimate that drifts from the real shape is how a
+ * recipe passes the editor and fails to publish. */
+const recipeEnvelope = (r) => ({ v: 1, k: 'recipe', r });
+const measureRecipe = (r) =>
+  new TextEncoder().encode(JSON.stringify(recipeEnvelope(r))).length;
 const MAX_WIRE_BYTES = 56000;             // headroom under the common 65536
 
 /* The shopping list is Pantry's data and gets Pantry's budget, not the recipe
@@ -1132,7 +1140,7 @@ class RecipeSync {
       const r = this.cookbook[id];
       if (!r) { this.dirty.delete(id); continue; }
       try {
-        const { content, bytes } = this.cipher.encrypt({ v: 1, k: 'recipe', r });
+        const { content, bytes } = this.cipher.encrypt(recipeEnvelope(r));
         const tmpl = {
           kind: KIND,
           // Per d tag: must beat the newest version the relay already holds.
@@ -1549,7 +1557,13 @@ async function recipeThumbnail(file) {
     last = dataUrl;
     if (dataUrl.length <= IMAGE_MAX_CHARS) return dataUrl;
   }
-  return last.length <= IMAGE_MAX_CHARS * 1.3 ? last : '';
+  /* No multiplier here. This used to accept up to 1.3x the budget when the
+   * ladder bottomed out, which quietly made the real maximum 39000 against
+   * a 40000-byte recipe cap — an ordinary twelve-ingredient recipe with such
+   * a picture came out 784 bytes over and could not sync. check-app asserted
+   * the budget left room for a long recipe, and was reading the constant
+   * while this line was the thing that set the real ceiling. */
+  return '';
 }
 
 let toastTimer = null;
@@ -1913,7 +1927,21 @@ const actions = {
       patch.image = pendingPicture.dataUrl;
       pendingPicture = null;
     }
-    sync.mutate(draft.id, (cur, c) => (cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch })));
+    /* The cap is checked here, not only at publish time. Publishing can only
+     * report an oversized recipe and drop it from the queue; here there is
+     * still something to do about it, and the person is looking at the thing
+     * they just changed. The picture is the only part that gets shed — see
+     * fitRecipeToCap. */
+    let shed = null, stillOver = false;
+    sync.mutate(draft.id, (cur, c) => {
+      const next = cur ? setFields(cur, c, patch) : newRecipe(c, { id: draft.id, ...patch });
+      const fit = fitRecipeToCap(next, c, measureRecipe, MAX_PLAINTEXT_BYTES);
+      shed = fit.dropped;
+      stillOver = fit.over;
+      return fit.recipe;
+    });
+    if (stillOver) showToast('This recipe is too long to sync \u2014 shorten it or split it in two');
+    else if (shed === 'image') showToast('Saved, but the picture was too large to sync and was removed');
     const back = store.get().returnTo || 'list';
     store.set({ screen: back, editing: null, viewing: back === 'view' ? draft.id : null });
   },

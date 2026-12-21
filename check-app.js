@@ -202,6 +202,32 @@ section('a recipe with a picture still fits in one event');
   ok('the biggest picture leaves room for the longest recipe',
     image + LONG_RECIPE <= plain, `${image} + ${LONG_RECIPE} > ${plain}`);
 
+  /* The rule above is only true if IMAGE_MAX_CHARS really is the biggest
+   * picture stored. It was not: recipeThumbnail accepted 1.3x the budget
+   * when the ladder bottomed out, so the real ceiling was 39000 against a
+   * 40000 cap, and a twelve-ingredient recipe with such a picture was 784
+   * bytes over and could not sync. The rule read the constant; another line
+   * set the ceiling.
+   *
+   * So check the function, not just the number. */
+  const thumb = /async function recipeThumbnail\([\s\S]*?\n\}/.exec(html);
+  ok('there is a thumbnail ladder', !!thumb);
+  ok('and nothing in it accepts a multiple of the budget',
+    !!thumb && !/IMAGE_MAX_CHARS\s*\*/.test(thumb[0]),
+    'a multiplier here silently raises the real ceiling');
+
+  /* Belt and braces: the editor must enforce the cap on the way in, because
+   * no constant can cover an imported recipe or a pathological one. */
+  ok('the editor fits a recipe to the cap before saving',
+    /fitRecipeToCap\(next, c, measureRecipe, MAX_PLAINTEXT_BYTES\)/.test(html));
+  ok('and says so when it had to drop the picture',
+    /the picture was too large to sync/.test(html));
+
+  /* Measuring and publishing must agree on the payload, or the editor can
+   * pass a recipe the sync layer then refuses. One envelope, two callers. */
+  ok('the published envelope is built in exactly one place',
+    (html.match(/\{ v: 1, k: 'recipe', r \}/g) || []).length === 1);
+
   /* NIP-44's padding, as specified — not "round up to a power of two", which
    * is what this used to assume and is far more pessimistic than the real
    * thing. The next power of two sets the chunk size, and the plaintext is

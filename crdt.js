@@ -115,6 +115,28 @@ export const markDeleted = (r, c) => setFields(r, c, { deleted: true });
 export const restore = (r, c) => setFields(r, c, { deleted: false });
 export const setFavourite = (r, c, on) => setFields(r, c, { favourite: !!on });
 
+/* What to shed when a recipe will not fit its event, and in what order.
+ *
+ * Pantry's fitToCap prunes tombstones, which is garbage collection: nothing
+ * a person typed is lost. A recipe has no garbage. Everything in it is words
+ * the cook wrote, except one thing — the picture. So the picture is the only
+ * thing this will drop, and if dropping it is not enough the recipe is
+ * returned over the cap for the caller to refuse. Silently deleting someone's
+ * ingredients to make a size limit is never the right trade.
+ *
+ * `measure` is passed in because the cap applies to the published envelope,
+ * whose shape belongs to the sync layer rather than here.
+ */
+export function fitRecipeToCap(recipe, c, measure, cap) {
+  if (measure(recipe) <= cap) return { recipe, dropped: null, over: false };
+
+  if (imageOf(recipe)) {
+    const bare = setFields(recipe, c, { image: '' });
+    return { recipe: bare, dropped: 'image', over: measure(bare) > cap };
+  }
+  return { recipe, dropped: null, over: true };
+}
+
 /* --- the cookbook (a local map of recipes; never published as one document) ---- */
 export function mergeCookbook(a, b) {
   const out = { ...a };
