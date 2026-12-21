@@ -119,6 +119,10 @@
   /* Quieter than the label: the word is what you are choosing, the number is
      only how much of it there is. */
   .chips .n { opacity:.55; font-variant-numeric:tabular-nums; }
+  /* Marked off from the courses beside it: it answers a different question
+     and combines with them rather than replacing one. */
+  .chips button.fav { margin-right:.25rem; }
+  .chips button.fav.on { background:var(--ink); color:var(--paper); border-color:var(--ink); }
 
   .searchbar { position:relative; margin:0 0 .7rem; }
   .searchbar input { width:100%; padding-right:2.6rem; }
@@ -503,7 +507,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.86';</script>
+<script>window.__BUILD = '2026-12-21.87';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1258,7 +1262,7 @@ const store = (() => {
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
-    proxyUrl: '', pantryUrl: '', query: '', meal: '', importBusy: false, importError: '', importNote: '',
+    proxyUrl: '', pantryUrl: '', query: '', meal: '', fav: false, importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
   return {
@@ -1740,7 +1744,7 @@ async function useCookbook(id) {
   publishCookbooks();
   /* query too: it lives in the store now, and carrying a search into another
    * cookbook would show "0 of 12" over what looks like an empty cookbook. */
-  store.set({ recipes: [], diag: null, screen: 'loading', editing: null, viewing: null, query: '', meal: '' });
+  store.set({ recipes: [], diag: null, screen: 'loading', editing: null, viewing: null, query: '', meal: '', fav: false });
   await adopt(cookbook.sk);
   store.set({ screen: 'list' });
 }
@@ -2313,6 +2317,7 @@ const actions = {
    * survives opening a recipe and coming back, which local state did not. */
   setQuery: (v) => store.set({ query: v }),
   setMeal: (v) => store.set({ meal: v }),
+  setFav: (v) => store.set({ fav: !!v }),
   copyAddress: async (value, label) => {
     try { await navigator.clipboard.writeText(value); showToast(`${label} copied`); }
     catch { showToast(value); }
@@ -2522,8 +2527,16 @@ function CookbookSheet({ cookbooks: all, activeCookbookId: active }) {
 
 /* How much of the cookbook is on screen. While a search is running the total on
  * its own would be a lie next to three visible cards, so say both. */
-function narrow(recipes, query, meal) {
-  const byMeal = filterByCourse(recipes, meal);
+const isFavourite = (r) => !!r.favourite?.v;
+
+/* Favourites appear once there is more than one of them. With a single star
+ * the sort has already put it at the top of the list, so a filter would be a
+ * control that saves no scrolling at all. */
+const FAV_FROM = 2;
+
+function narrow(recipes, query, meal, fav) {
+  const byFav = fav ? recipes.filter(isFavourite) : recipes;
+  const byMeal = filterByCourse(byFav, meal);
   const searching = recipes.length >= SEARCH_FROM && String(query || '').trim();
   return searching ? filterRecipes(byMeal, query) : byMeal;
 }
@@ -2885,7 +2898,7 @@ const SEARCH_FROM = 8;
  * real cookbook that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, query, meal }) {
+function List({ recipes, status, query, meal, fav }) {
   const q = query;
   const setQ = actions.setQuery;
 
@@ -2917,14 +2930,23 @@ function List({ recipes, status, query, meal }) {
    * nothing with no way back. */
   const course = chips.some((c) => c.key === meal) ? meal : '';
 
+  /* The star appears once more than one recipe is starred, and the toggle
+   * goes off with it. A filter still applied by a control that is no longer
+   * on screen is a list that has quietly lost recipes with nothing to
+   * explain why — the same trap as a chip for a course the cookbook no
+   * longer has. */
+  const favCount = recipes.filter(isFavourite).length;
+  const showFav = favCount >= FAV_FROM;
+  const onlyFav = showFav && fav;
+
   /* Each chip says how many it would show, counted against whatever the
    * search has already left — type "vegan" and the numbers follow. It is
    * the answer the count row was reaching for, in the row that already
    * exists, so nothing appears or disappears as you tap. A chip that would
    * show nothing is disabled rather than hidden, so the row does not
    * reshuffle under your thumb mid-search. */
-  const chipCount = (key) => narrow(recipes, q, key).length;
-  const kept = narrow(recipes, q, course);
+  const chipCount = (key) => narrow(recipes, q, key, onlyFav).length;
+  const kept = narrow(recipes, q, course, onlyFav);
   const keep = kept.length === recipes.length ? null : new Set(kept);
   const visible = keep ? rows.filter((x) => keep.has(x.r)) : rows;
   const chipLabel = (chips.find((c) => c.key === course) || {}).label;
@@ -2943,6 +2965,15 @@ function List({ recipes, status, query, meal }) {
 
       ${showChips ? html`
         <div class="chips" role="group" aria-label="Filter by course">
+          ${/* Left of All, and a toggle rather than another choice in the
+               row: the courses are a what, this is a which-of-them, so it
+               has to combine with them. Star plus Mains is the whole point
+               — favourite mains — and a chip could not express it. */''}
+          ${showFav ? html`
+            <button class=${`fav ${onlyFav ? 'on' : ''}`} aria-pressed=${onlyFav}
+              aria-label=${onlyFav ? 'Show all recipes' : 'Show only favourites'}
+              onClick=${() => actions.setFav(!onlyFav)}
+              ><span aria-hidden="true">${onlyFav ? '\u2605' : '\u2606'}</span> <span class="n">${favCount}</span></button>` : null}
           <button class=${course ? '' : 'on'} aria-pressed=${!course}
             onClick=${() => actions.setMeal('')}>All <span class="n">${chipCount('')}</span></button>
           ${chips.map((c) => {
@@ -2963,7 +2994,7 @@ function List({ recipes, status, query, meal }) {
         : visible.length === 0
           ? html`<div class="empty">
               <p>${q.trim() ? html`Nothing matches “${q}”` : `Nothing under ${chipLabel}`}${course && q.trim() ? ` under ${chipLabel}` : ''}.</p>
-              <button onClick=${() => { setQ(''); actions.setMeal(''); }}>Show all ${recipes.length}</button>
+              <button onClick=${() => { setQ(''); actions.setMeal(''); actions.setFav(false); }}>Show all ${recipes.length}</button>
             </div>`
           : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps, hard }) => html`
             <div class="card rcard ${anyPictures ? 'pic' : ''}" key=${r.id} role="button" tabIndex="0"
@@ -3712,7 +3743,7 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} fav=${s.fav} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}

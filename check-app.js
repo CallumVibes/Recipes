@@ -1037,7 +1037,7 @@ section('the list does not flash an empty cookbook on the way in');
   ok('and none in the preview fixture',
     !/class="rcount"/.test(readFileSync('tools/preview.js', 'utf8')));
   ok('which draws the chips instead',
-    /const chips = \(active = ''\) =>/.test(readFileSync('tools/preview.js', 'utf8')));
+    /const chips = \(active = ''[^)]*\) =>/.test(readFileSync('tools/preview.js', 'utf8')));
   /* The total lives on the All chip and nowhere else. It was briefly in the
    * placeholder too, which pushed the useful words off the end of the field
    * on a phone — "Search 29 recipes by name, meal, tag or ingr…". */
@@ -1070,6 +1070,30 @@ section('a course is chosen before a recipe is saved');
     /c\[0\] === UNSORTED \? '' : c\.join\(','\)/.test(html));
 }
 
+section('the favourites star');
+{
+  /* Appears only once more than one recipe is starred. With a single star
+   * the sort has already put it at the top, so the control would save no
+   * scrolling whatsoever. */
+  ok('it has a threshold', /const FAV_FROM = 2;/.test(html));
+  ok('and is drawn only above it', /const showFav = favCount >= FAV_FROM;/.test(html));
+
+  /* A toggle, not another chip: the courses are mutually exclusive and this
+   * has to combine with them, or "favourite mains" cannot be asked for. */
+  ok('it combines with the course rather than replacing it',
+    /const onlyFav = showFav && fav;/.test(html));
+  ok('and the course filter is untouched by it',
+    /narrow\(recipes, q, course, onlyFav\)/.test(html));
+
+  /* The same stranding trap as a stale chip: unstar everything and the
+   * control vanishes, so the filter must go off with it or the list has
+   * quietly lost recipes with nothing on screen to explain why. */
+  ok('the filter cannot outlive the control that set it',
+    /showFav && fav/.test(html));
+  ok('it clears on a cookbook switch', /query: '', meal: '', fav: false/.test(html));
+  ok('and the empty state clears it too', /actions\.setFav\(false\)/.test(html));
+}
+
 section('the course chips cannot strand a recipe');
 {
   /* Chips filter the list, so every way they can hide something permanently
@@ -1091,9 +1115,11 @@ section('the course chips cannot strand a recipe');
    * already left — so the numbers follow as you type rather than claiming
    * the whole cookbook. */
   ok('a chip counts what it would show',
-    /const chipCount = \(key\) => narrow\(recipes, q, key\)\.length/.test(html));
-  ok('and counts after the search, not before it',
-    /narrow\(recipes, q, key\)/.test(html) && !/narrow\(recipes, '', key\)/.test(html));
+    /const chipCount = \(key\) => narrow\(recipes, q, key, onlyFav\)\.length/.test(html));
+  ok('counted after the search and the star, not before them',
+    /narrow\(recipes, q, key, onlyFav\)/.test(html) && !/narrow\(recipes, '', key/.test(html));
+  ok('and the list itself is narrowed the same way',
+    /const kept = narrow\(recipes, q, course, onlyFav\)/.test(html));
 
   /* A chip that would show nothing is disabled rather than removed, or the
    * row reshuffles under your thumb while you are typing. */

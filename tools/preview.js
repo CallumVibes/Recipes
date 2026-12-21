@@ -60,7 +60,8 @@ const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">
 /* The chips the list now carries, with their counts. There is no count row
    any more — the numbers live here, so a fixture still showing "24 recipes"
    renders a screen the app cannot produce. */
-const chips = (active = '') => `<div class="chips">` +
+const chips = (active = '', fav = 0) => `<div class="chips">` +
+  (fav >= 2 ? `<button class="fav"><span>\u2606</span> <span class="n">${fav}</span></button>` : '') +
   [['', 'All', 28], ['breakfast', 'Breakfast', 3], ['dinner', 'Mains', 9],
    ['side', 'Sides', 4], ['dessert', 'Desserts', 6], ['snack', 'Snacks', 0]]
     .map(([key, label, n]) =>
@@ -93,7 +94,7 @@ const SCREENS = {
     <input type="search" placeholder="Search by name, meal, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div>
-  ` + chips('dinner') + `
+  ` + chips('dinner', 4) + `
   <div class="auto-cols">
     ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
     ${card('Easy Vegan Naan', '13 ingredients &middot; 12 steps &middot; serves 6 &middot; vegan naan, side, snack, indian-inspired, vegan')}
