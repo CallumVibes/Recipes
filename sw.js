@@ -8,7 +8,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-12-21.74';
+const CACHE_VERSION = '2026-12-21.75';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Deliberately not versioned. Every esm.sh URL carries its package version in
  * the path, so what is in here can never be stale. Naming it after the build
@@ -17,6 +17,7 @@ const SHELL = `shell-${CACHE_VERSION}`;
 const RUNTIME = 'runtime-cdn-v1';
 
 const SHELL_ASSETS = [
+  './vendor/deps.js',
   './',
   './index.html',
   './crdt.js',
