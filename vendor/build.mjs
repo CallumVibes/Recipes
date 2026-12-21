@@ -18,9 +18,10 @@
  *   3. Versions here are YYYY-MM-DD.N and live in TWO places that must agree
  *      -- window.__BUILD and CACHE_VERSION. Pantry has a single vN counter.
  */
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -126,6 +127,31 @@ function bumpVersions(html, sw) {
   return [h, s];
 }
 
+/* The inline module must still parse after the rewrite.
+ *
+ * This used to strip the import lines with a regex and hand the rest to
+ * new Function, because new Function cannot parse import at all. The regex
+ * was /^\s*import[\s\S]*?;\s*$/gm, which also matches a DYNAMIC
+ * import('./vendor/qrcode.js') sitting at the start of a line and then eats
+ * every line up to the next semicolon — deleting real code and failing on
+ * the wreckage. It cost a CI run to find, and only after vendoring, because
+ * before the rewrite that dynamic import was not at the start of its line.
+ *
+ * Write it out and let node parse it as a module instead. No stripping, so
+ * nothing to get wrong, and static and dynamic imports are both just syntax.
+ * --check parses without resolving, so ./vendor/deps.js need not exist. */
+function parsesAsModule(html) {
+  const m = html.match(/<script type="module">([\s\S]*?)<\/script>/);
+  if (!m) throw new Error('could not find the inline module');
+  const file = join(mkdtempSync(join(tmpdir(), 'vendor-')), 'module.mjs');
+  writeFileSync(file, m[1]);
+  try {
+    execFileSync(process.execPath, ['--check', file], { stdio: 'pipe' });
+  } catch (e) {
+    throw new Error(`the inline module does not parse after the rewrite:\n${e.stderr}`);
+  }
+}
+
 /* ---- 4. refuse to ship something obviously broken ---------------------- */
 function verify() {
   for (const f of ['vendor/deps.js', 'vendor/qrcode.js', 'vendor/jsqr.js']) {
@@ -148,9 +174,7 @@ function verify() {
   if (build[1] !== cache[1])
     throw new Error(`__BUILD ${build[1]} != CACHE_VERSION ${cache[1]}`);
 
-  // The inline module must still parse once its imports are stripped.
-  const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-  new Function(script.replace(/^\s*import[\s\S]*?;\s*$/gm, ''));
+  parsesAsModule(html);
   console.log(`verified: bundles present, exports complete, versions agree (${build[1]})`);
 }
 
@@ -167,6 +191,8 @@ if (DRY) {
   console.log('deps precached:', s2.includes("'./vendor/deps.js'"));
   console.log('__BUILD     :', h2.match(/window\.__BUILD = '([^']*)'/)[1]);
   console.log('CACHE_VERSION:', s2.match(/CACHE_VERSION = '([^']*)'/)[1]);
+  parsesAsModule(h2);
+  console.log('parses      : yes');
   process.exit(0);
 }
 
