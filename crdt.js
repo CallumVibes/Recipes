@@ -71,7 +71,7 @@ export function newRecipe(c, f = {}, rng) {
     steps: reg(f.steps || [], c),
     image: reg(f.image || '', c),
     favourite: reg(f.favourite || false, c),
-    difficulty: reg(asLevel(f.difficulty) || '', c),
+    difficulty: reg(COERCE.difficulty(f.difficulty), c),
     deleted: reg(false, c),
   };
 }
@@ -87,9 +87,28 @@ export function observeRecipe(r) {
   for (const k of RECIPE_FIELDS) { const f = r[k]; if (f && typeof f.t === 'number') observe(f.t); }
 }
 
+/* Fields whose value has a domain narrower than "whatever was passed".
+ * Everything else on a recipe is free text, a list or a boolean, and the
+ * register takes it as given.
+ *
+ * This lives next to setFields rather than inside each caller because
+ * setFields is the only way a field is ever written after creation, and a
+ * validator that one caller can forget is not a validator. asLevel used to
+ * be applied in newRecipe alone, so a recipe created clean could be patched
+ * to difficulty 'seven' a moment later.
+ *
+ * The read path stays defensive anyway — difficultyOf folds anything that is
+ * not '1', '2' or '3' back to counted, which is what kept that bug harmless.
+ * This stops junk being stored, synced to other devices and written into
+ * backups; it is not what stops it being displayed. */
+const COERCE = { difficulty: asLevel };
+
 export function setFields(r, c, patch) {
   const next = { ...r };
-  for (const [k, v] of Object.entries(patch)) next[k] = reg(v, c);
+  for (const [k, v] of Object.entries(patch)) {
+    const coerce = COERCE[k];
+    next[k] = reg(coerce ? coerce(v) : v, c);
+  }
   return next;
 }
 export const markDeleted = (r, c) => setFields(r, c, { deleted: true });

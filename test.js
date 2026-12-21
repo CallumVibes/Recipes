@@ -723,6 +723,58 @@ section('how hard a recipe looks');
     new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);
 }
 
+section('a constrained field cannot be written out of its domain');
+{
+  /* Found by an adversarial pass. asLevel was applied in newRecipe only, so
+   * a recipe created clean could be patched to difficulty 'seven' a moment
+   * later and would carry that to every other device and into its backups.
+   *
+   * It was never visible — difficultyOf folds anything invalid back to
+   * counted, and the tests above pin that. Which is the interesting part:
+   * the read path being defensive is what kept a missing write-path check
+   * from ever showing up as a bug. Both are worth having, for different
+   * reasons, and neither replaces the other. */
+  const base = newRecipe('t', {});
+
+  for (const junk of ['seven', 'Hard', 4, 0, -1, '2.5', '03', null, undefined, [], {}, NaN]) {
+    const p = setFields(base, 'dev', { difficulty: junk });
+    ok(`setFields rejects ${JSON.stringify(junk)}`, p.difficulty.v === '', JSON.stringify(p.difficulty.v));
+  }
+  for (const good of ['1', '2', '3', 1, 2, 3, ' 2 ']) {
+    const p = setFields(base, 'dev', { difficulty: good });
+    ok(`setFields keeps ${JSON.stringify(good)}`, p.difficulty.v === String(good).trim());
+  }
+
+  ok('a coerced write is still a proper register',
+    typeof setFields(base, 'dev', { difficulty: 'seven' }).difficulty.t === 'number');
+
+  /* Coercion must not leak to fields that have no domain, or a recipe called
+   * "7" or a note mentioning difficulty would get quietly rewritten. */
+  const other = setFields(base, 'dev', { title: 'seven', notes: '3', servings: 'Hard' });
+  ok('free-text fields are untouched',
+    other.title.v === 'seven' && other.notes.v === '3' && other.servings.v === 'Hard');
+
+  /* Deterministic, so two devices coercing the same junk agree rather than
+   * diverging — the one way a validator can break a CRDT. */
+  const a = setFields(base, 'a', { difficulty: 'seven' });
+  const b = setFields(base, 'b', { difficulty: 'seven' });
+  ok('coercion is deterministic across devices',
+    a.difficulty.v === b.difficulty.v);
+
+  /* The reason to bother: junk must not reach other devices or a backup. */
+  const dirty = setFields(newRecipe('t', { title: 'Pie' }), 'dev', { difficulty: 'seven' });
+  ok('nothing invalid survives into a backup',
+    exportRecipes([dirty]).recipes[0].difficulty === '');
+  ok('and a valid override still does',
+    exportRecipes([setFields(base, 'dev', { difficulty: '3' })]).recipes[0].difficulty === '3');
+
+  /* newRecipe and setFields must agree on the domain; they used to hold two
+   * copies of the rule and only one of them was enforced. */
+  ok('newRecipe and setFields apply the same rule',
+    newRecipe('t', { difficulty: 'seven' }).difficulty.v
+      === setFields(base, 'dev', { difficulty: 'seven' }).difficulty.v);
+}
+
 section('overriding how hard a recipe looks');
 {
   /* One easy recipe by the count, so any Hard below can only have come from
