@@ -651,6 +651,28 @@ export function parseIngredientLine(line) {
    * "Pinch of saffron", "Handful of coriander" — and without this the whole
    * line, amount and all, became the shopping-list item. */
   if (!m) {
+    /* Nothing at the front. A recipe typed by hand often reads the other way
+     * round — "Olive oil 2 tbsp", "Onion, finely diced 1" — and with the
+     * amount left inside the name there is nothing for the servings control
+     * to scale, so "Cooking for 8" silently changes nothing.
+     *
+     * Only taken when the line ends with the amount, so a quantity buried in
+     * the middle is still left alone, and only when something is in front of
+     * it, so a bare "2" is not an ingredient called nothing. */
+    const t = s.match(new RegExp(
+      `^(.*\\S)\\s+~?(${NUM}${SEP}${NUM}|\\d+\\s+\\d+/\\d+|\\d+/\\d+|\\d+(?:\\.\\d+)?)\\s*([A-Za-z]+)?\\.?$`));
+    if (t) {
+      const unit = (t[3] || '').toLowerCase();
+      const known = unit && UNIT_SET.has(unit);
+      /* A trailing word that is not a unit means the number was part of the
+       * name — "Plain flour type 00 strong" — so leave the line alone. And
+       * a leading zero is a grade rather than an amount: flour is 00, never
+       * a quantity of 00. */
+      if ((!unit || known) && !/^0\\d/.test(t[2])) {
+        const q = t[2].replace(new RegExp(SEP), '-').replace(/\\s+/g, ' ');
+        return { q, u: known ? unit : '', n: cleanName(t[1]) };
+      }
+    }
     const worded = stripAmountPhrase(s);
     return worded ? { q: '', u: worded.u, n: cleanName(worded.n) } : { q: '', u: '', n: s };
   }

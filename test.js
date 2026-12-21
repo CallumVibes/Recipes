@@ -824,6 +824,70 @@ section('filtering the list by course');
   }
 }
 
+section('an ingredient written the other way round');
+{
+  /* A recipe typed by hand often reads "Olive oil 2 tbsp" rather than
+   * "2 tbsp olive oil". The amount was left inside the name, so the servings
+   * control had nothing to multiply and "Cooking for 8" silently did
+   * nothing — the recipe looked fine and the one feature it was there for
+   * was dead.
+   *
+   * Every line below is from a real hand-typed lasagne. */
+  const P = parseIngredientLine;
+  for (const [line, q, u, n] of [
+    ["THIS Isn't Beef Mince 1-2 packs", '1-2', 'packs', "THIS Isn't Beef Mince"],
+    ['Olive oil 2 tbsp', '2', 'tbsp', 'Olive oil'],
+    ['Onion, finely diced 1', '1', '', 'Onion, finely diced'],
+    ['Garlic cloves, minced 2-3', '2-3', '', 'Garlic cloves, minced'],
+    ['Mushrooms, sliced or diced 150-200g', '150-200', 'g', 'Mushrooms, sliced or diced'],
+    ['Chopped tomatoes (tin) or passata 400g', '400', 'g', 'Chopped tomatoes (tin) or passata'],
+    ['Sacla Vegan Cheese Sauce 1 jar', '1', 'jar', 'Sacla Vegan Cheese Sauce'],
+    ['Lasagne sheets ~9-12', '9-12', '', 'Lasagne sheets'],
+  ]) {
+    const r = P(line);
+    ok(`trailing amount: ${line}`, r.q === q && r.u === u && r.n === n, JSON.stringify(r));
+  }
+
+  /* The amount has to be at the end. A number in the middle of a name is
+   * part of the name. */
+  ok('a number mid-line is left alone', P('Chicken 2 ways with rice').q === '');
+
+  /* Numbers that are not amounts. Each of these is on a real shelf. */
+  for (const line of ['Plain flour type 00 strong', 'Dark chocolate 70%',
+                      'Heinz beans no 5', 'Semi-skimmed milk 1%']) {
+    ok(`not an amount: ${line}`, P(line).q === '' || P(line).u === '', JSON.stringify(P(line)));
+  }
+  /* A bare number is read as a quantity with nothing after it, which is
+   * what it has always done — the trailing rule requires something in front
+   * of the number, so it cannot reach a line like this and invent a name. */
+  ok('a bare number is still just a quantity', P('2').q === '2' && P('2').n === '');
+
+  /* The usual way round still wins, and nothing about it changed. */
+  for (const [line, q, u] of [
+    ['2 tbsp olive oil', '2', 'tbsp'],
+    ['1 1/2 cups all-purpose flour', '1 1/2', 'cups'],
+    ['1 x 400g tin chopped tomatoes', '1', ''],
+    ['Pinch of saffron', '', 'pinch'],
+  ]) {
+    const r = P(line);
+    ok(`leading amount unchanged: ${line}`, r.q === q && r.u === u, JSON.stringify(r));
+  }
+
+  /* The point of all this: it has to scale. */
+  const line = P('Olive oil 2 tbsp');
+  ok('and now it scales with the servings',
+    formatIngredient(line, 2) === '4 tbsp Olive oil', formatIngredient(line, 2));
+  ok('ranges scale too',
+    formatIngredient(P('Garlic cloves, minced 2-3'), 2) === '4-6 Garlic cloves, minced',
+    formatIngredient(P('Garlic cloves, minced 2-3'), 2));
+
+  /* Re-saving an already-broken recipe is what repairs it: the editor shows
+   * the stored line, and the stored line is the original text. */
+  const broken = { q: '', u: '', n: 'Olive oil 2 tbsp' };
+  ok('a recipe saved before this fix repairs itself on re-save',
+    P(formatIngredient(broken)).q === '2');
+}
+
 section('a course chosen in the editor');
 {
   const mk = (title, tags) => newRecipe('t', { title, tags });
