@@ -62,7 +62,7 @@ const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">
    renders a screen the app cannot produce. */
 const chips = (active = '') => `<div class="chips">` +
   [['', 'All', 28], ['breakfast', 'Breakfast', 3], ['dinner', 'Mains', 9],
-   ['side', 'Sides', 4], ['dessert', 'Puddings', 6], ['snack', 'Snacks', 0]]
+   ['side', 'Sides', 4], ['dessert', 'Desserts', 6], ['snack', 'Snacks', 0]]
     .map(([key, label, n]) =>
       `<button class="${active === key ? 'on' : ''}"${n === 0 ? ' disabled' : ''}>` +
       `${label} <span class="n">${n}</span></button>`).join('') +

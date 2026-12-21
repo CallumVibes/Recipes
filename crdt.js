@@ -384,7 +384,14 @@ export const COURSES = [
   { key: 'starter', label: 'Starter', words: ['starter', 'appetizer', 'appetiser', 'small plate'] },
   { key: 'dinner', label: 'Mains', words: ['dinner', 'entree', 'entrée', 'supper', 'main', 'mains', 'main course', 'main dish'] },
   { key: 'side', label: 'Sides', words: ['side', 'side dish', 'salad'] },
-  { key: 'dessert', label: 'Puddings', words: ['dessert', 'pudding', 'afters', 'sweet', 'baking'] },
+  /* "Desserts" rather than "Puddings". Both are good British English and
+   * pudding is the warmer, more spoken one, but it is overloaded: Yorkshire
+   * pudding and black pudding are already handled by an exclusion list, and
+   * the word leans hot and spoonable where this chip has to cover cake,
+   * brownies and biscuits. Dessert is also the word the recipe sites write,
+   * so the chip and the tag it came from agree. The key stays 'dessert', so
+   * nothing stored on a device has to change. */
+  { key: 'dessert', label: 'Desserts', words: ['dessert', 'pudding', 'afters', 'sweet', 'baking'] },
   { key: 'snack', label: 'Snacks', words: ['snack', 'snacks'] },
 ];
 
