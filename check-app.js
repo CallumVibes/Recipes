@@ -89,17 +89,29 @@ section('screens are reachable and leavable');
   }
 }
 
+/* Where the site is served from. Empty until a custom domain is set, and
+ * several rules below change shape when it is. */
+const cname = existsSync('CNAME') ? readFileSync('CNAME', 'utf8').trim() : '';
+
 section('the manifest identifies this app, not the origin');
 {
-  // Copied from Pantry, which sits at the root of its own domain. Here the app
-  // is at /Recipes/ on a shared github.io origin, so "id": "/" declared the
-  // identity as the ORIGIN — the same id every other PWA on that origin with a
-  // copied manifest would claim, and Chrome keys an installed app on its id.
+  /* Chrome keys an installed app on origin + id, so what a safe id looks like
+   * depends entirely on whether the origin is shared.
+   *
+   * This rule used to require that the id NOT be "/". That was right while
+   * the app lived at /Recipes/ on github.io, where "/" would have claimed the
+   * whole shared origin and collided with every other PWA there carrying a
+   * copied manifest. On its own domain that reasoning inverts: "/" is correct,
+   * and it is what Pantry uses.
+   *
+   * So the rule is now the actual property — the id must match where the app
+   * is served from — rather than one domain's answer to it. */
   const mf = JSON.parse(readFileSync('manifest.webmanifest', 'utf8'));
   ok('the manifest has an id', typeof mf.id === 'string' && mf.id.length > 0);
-  ok('the id is not the bare origin root', mf.id !== '/',
-    'two apps on one origin sharing id "/" are one app to the browser');
   ok('the id is a path', mf.id.startsWith('/') && mf.id.endsWith('/'), mf.id);
+  ok(cname ? 'on its own domain the id is the root' : 'on a shared origin the id is a subpath',
+    cname ? mf.id === '/' : mf.id !== '/',
+    cname ? `CNAME ${cname}, id ${mf.id}` : `no CNAME, id ${mf.id}`);
   ok('start_url is relative, so it survives any subpath', mf.start_url === './');
   ok('scope is relative too', mf.scope === './');
   ok('the service worker does not let the HTTP cache answer a navigation',
@@ -818,6 +830,14 @@ section('a share link arrives as something readable');
   ok('og:url and og:image are absolute', !!origin('og:url') && !!origin('og:image'));
   ok('and point at the same place, so a half-done move is caught',
     origin('og:url') === origin('og:image'));
+
+  /* And at the domain the site is actually served from. Absolute tags are
+   * the one thing a domain move silently leaves behind: the card goes on
+   * working, pointing at the old address, and nothing errors. */
+  if (cname) {
+    ok('the share card points at the domain in CNAME',
+      origin('og:url') === `https://${cname}`, `${origin('og:url')} vs ${cname}`);
+  }
 
   const code10 = html.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
   ok('sharing offers a sentence, not only a bare link',

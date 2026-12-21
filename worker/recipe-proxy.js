@@ -48,7 +48,13 @@
  *   PPQ_MODEL     optional; overrides the model the app asks for.
  */
 
+/* The app's own origins. github.io stays alongside the custom domain: Pages
+ * redirects it to recipelist.net, but a device that has not followed the
+ * redirect yet still sends the old Origin, and a blocked import reads as a
+ * broken proxy rather than a stale tab. */
 const ALLOWED_ORIGINS = [
+  'https://recipelist.net',
+  'https://www.recipelist.net',
   'https://callumvibes.github.io',
   'http://localhost:8080',
 ];

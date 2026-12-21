@@ -14,6 +14,12 @@ const ok = (name, cond, extra) => {
 const section = (s) => console.log(`\n${s}`);
 
 const ORIGIN = 'https://callumvibes.github.io';
+
+/* The custom domain. Its own test because this is the failure that looks
+ * like a broken proxy: the worker answers perfectly, the browser drops the
+ * response for want of a CORS header, and the app says import failed. */
+const LIVE_ORIGIN = 'https://recipelist.net';
+
 const call = async (url, init = {}, env) => {
   const req = new Request(`https://proxy.example/?url=${encodeURIComponent(url)}`,
     { headers: { origin: ORIGIN }, ...init });
@@ -38,9 +44,25 @@ section('request handling');
   const none = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: ORIGIN } }), {});
   ok('missing url is a 400', none.status === 400);
 
+  /* The live site. If this one ever fails, every import in the app fails
+   * with it, and the app has no way to tell you why — the worker's answer is
+   * correct and the browser discards it. */
+  const live = await handler.fetch(new Request('https://proxy.example/', { method: 'OPTIONS', headers: { origin: LIVE_ORIGIN } }), {});
+  ok('the live domain is allowed', live.headers.get('access-control-allow-origin') === LIVE_ORIGIN);
+
+  const www = await handler.fetch(new Request('https://proxy.example/', { method: 'OPTIONS', headers: { origin: 'https://www.recipelist.net' } }), {});
+  ok('and so is www', www.headers.get('access-control-allow-origin') === 'https://www.recipelist.net');
+
   const foreign = await handler.fetch(new Request('https://proxy.example/', { headers: { origin: 'https://somewhere.else' } }), {});
-  ok('an unlisted origin gets the default, not its own',
-    foreign.headers.get('access-control-allow-origin') === ORIGIN);
+  /* The property is that an unlisted origin is never echoed back — echoing
+   * it would hand CORS access to any site that asked. Which of the allowed
+   * origins it falls back to is an ordering detail, and pinning that detail
+   * broke this test the moment the custom domain went to the front. */
+  ok('an unlisted origin is never echoed back',
+    foreign.headers.get('access-control-allow-origin') !== 'https://somewhere.else');
+  ok('it gets an allowed origin instead',
+    [LIVE_ORIGIN, 'https://www.recipelist.net', ORIGIN, 'http://localhost:8080']
+      .includes(foreign.headers.get('access-control-allow-origin')));
 }
 
 section('target checks (SSRF guard)');
