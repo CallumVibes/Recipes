@@ -495,7 +495,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.81';</script>
+<script>window.__BUILD = '2026-12-21.82';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -1618,11 +1618,17 @@ async function adopt(skHex) {
     },
     onLog: pushLog,
   });
-  store.set({ identity: { npub: identity.npub, nsec: identity.nsec }, persisted, screen: 'list' });
+  store.set({ identity: { npub: identity.npub, nsec: identity.nsec }, persisted });
   // Proves to the worker that a request came from this household, without
   // the worker ever holding anything that could decrypt a recipe.
   try { store.set({ authSecret: await deriveAuthSecret(bytesToHex(identity.sk)) }); } catch {}
   await sync.start();
+  /* Only now. This used to show the list before the snapshot had been read,
+   * so every cold start painted "No recipes yet" over a cookbook of
+   * twenty-eight, then replaced it a moment later when IndexedDB answered —
+   * the flicker on opening the app. start() resolves on the cached read and
+   * does not await the network, so this still appears instantly offline. */
+  store.set({ screen: 'list' });
   // A device configured before settings synced should share what it has,
   // rather than sitting on it while the others ask to be told again.
   const local = store.get();
@@ -1726,8 +1732,9 @@ async function useCookbook(id) {
   publishCookbooks();
   /* query too: it lives in the store now, and carrying a search into another
    * cookbook would show "0 of 12" over what looks like an empty cookbook. */
-  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null, query: '', meal: '' });
+  store.set({ recipes: [], diag: null, screen: 'loading', editing: null, viewing: null, query: '', meal: '' });
   await adopt(cookbook.sk);
+  store.set({ screen: 'list' });
 }
 
 async function boot() {
@@ -2516,6 +2523,8 @@ function narrow(recipes, query, meal) {
 /* "12 of 28" whenever anything is hiding recipes, whether that is the search
  * box or a chip. A bare "12 recipes" under an active filter would read as the
  * whole cookbook and quietly mislead. */
+const narrowed = (recipes, query, meal) => narrow(recipes, query, meal).length !== recipes.length;
+
 function countLabel(recipes, query, meal) {
   const total = recipes.length;
   const shown = narrow(recipes, query, meal).length;
@@ -2557,10 +2566,13 @@ function Header({ status, screen, timers, updateReady, cookbookName, cookbookCou
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       <${TimerPills} timers=${timers} />
     </header>
-    ${/* On its own line: the header fits a title, two destinations, help and
-         share, and not also a count — at 360px the title was crushed to "R".
-         Down here it has room to say "3 of 24" while a search is running. */''}
-    ${screen === 'list' && recipes.length
+    ${/* Only while something is hiding recipes. "28 recipes" over the whole
+         list was a permanent row restating what the list already shows, and
+         it sat between the header rule and the search box looking like a
+         third toolbar. The total still appears, in the search placeholder,
+         where it costs no height. "12 of 28" is the part worth a line, and
+         it only exists while a chip or a search is on. */''}
+    ${screen === 'list' && narrowed(recipes, query, meal)
       ? html`<p class="rcount">${countLabel(recipes, query, meal)}</p>` : null}`;
 }
 
@@ -2922,7 +2934,7 @@ function List({ recipes, status, query, meal }) {
       ${searchable ? html`
         <div class="searchbar">
           <input type="search" value=${q} aria-label="Search recipes"
-            placeholder="Search by name, meal, tag or ingredient"
+            placeholder=${`Search ${recipes.length} recipes by name, meal, tag or ingredient`}
             autocapitalize="off" autocomplete="off" onInput=${(e) => setQ(e.target.value)} />
           ${q ? html`<button class="clearq" aria-label="Clear search"
             onClick=${() => setQ('')}>×</button>` : null}

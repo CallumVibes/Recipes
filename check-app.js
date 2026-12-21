@@ -1005,6 +1005,35 @@ section('nothing leaves this device in the clear');
     !/[?&]k=\$\{/.test(code), 'found ?k= built with a template');
 }
 
+section('the list does not flash an empty cookbook on the way in');
+{
+  /* The boot used to switch to the list screen and then await the snapshot,
+   * so a cold open painted "No recipes yet" over a cookbook of twenty-eight
+   * and replaced it when IndexedDB answered. On a kitchen tablet that gap is
+   * long enough to read, and it looks exactly like the data is gone — next
+   * to a user who has already had that scare once, it is worth pinning.
+   *
+   * start() resolves on the cached read and does not await the network, so
+   * waiting for it costs nothing offline. */
+  const boot = html.slice(html.indexOf('await sync.start();'));
+  ok('the list is shown only after the snapshot is read',
+    /await sync\.start\(\);[\s\S]{0,600}?store\.set\(\{ screen: 'list' \}\)/.test(boot));
+  ok('and nothing shows it before that',
+    !/persisted, screen: 'list' \}/.test(html));
+
+  /* Switching cookbook empties the list and loads another, which is the same
+   * flash by another route. */
+  ok('switching cookbook goes back to loading, not to an empty list',
+    /recipes: \[\], diag: null, screen: 'loading'/.test(html));
+
+  /* And the count row only exists while something is hiding recipes, so it
+   * is not a permanent strip between the header and the search box. */
+  ok('the count appears only when the list is narrowed',
+    /screen === 'list' && narrowed\(recipes, query, meal\)/.test(html));
+  ok('and the total lives in the search placeholder instead',
+    /Search \$\{recipes\.length\} recipes by name/.test(html));
+}
+
 section('a course is chosen before a recipe is saved');
 {
   /* The chips could only sort what the tags and the title gave away, which
