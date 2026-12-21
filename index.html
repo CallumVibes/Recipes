@@ -465,8 +465,8 @@
 </style>
 
 <script>
-  // If the module below never runs (file:// preview, no network for esm.sh on
-  // a cold cache), say so rather than showing a blank page.
+  // If the module below never runs (file:// preview, a dependency that failed
+  // to load on a cold cache), say so rather than showing a blank page.
   window.__bootTimer = setTimeout(() => {
     if (window.__booted) return;
     document.getElementById('app').innerHTML =

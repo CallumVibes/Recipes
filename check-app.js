@@ -768,11 +768,16 @@ section('sharing a cookbook in person');
     !!sh && /useState\(shareLink\)/.test(sh[0]));
   ok('it still offers the link itself', !!sh && /copyLink\(\)/.test(sh[0]));
 
-  /* The one dependency that is not in the service worker shell. Imported at
-   * module level, a CDN that is unreachable would take the whole app down
-   * instead of one picture. */
+  /* Imported at module level, a dependency that fails to load would take the
+   * whole app down instead of one picture.
+   *
+   * The rule is laziness, not where it is loaded from. It used to name the
+   * esm.sh URL, which would have failed the moment vendor/build.mjs rewrote
+   * the import to ./vendor/qrcode.js — pinning the current answer rather
+   * than the property it was there to protect. Either source satisfies it;
+   * a static import of either does not. */
   ok('qrcode is loaded lazily, not at the top of the module',
-    /import\('https:\/\/esm\.sh\/qrcode/.test(code9));
+    /import\('(?:https:\/\/esm\.sh\/qrcode@[^']*|\.\/vendor\/qrcode\.js)'\)/.test(code9));
   ok('and nothing imports it statically',
     !/^import .*qrcode/m.test(code9));
   ok('a failure to draw it says so rather than hanging on a blank square',
@@ -789,7 +794,10 @@ section('sharing a cookbook in person');
   ok('there is a scanner', !!sc);
   ok('reachable from the first screen someone lands on',
     /function Setup\([\s\S]*?openScan/.test(code9));
-  ok('jsqr is lazy too', /import\('https:\/\/esm\.sh\/jsqr/.test(code9));
+  // Lazy is the rule; the source is not. See the qrcode rule above.
+  ok('jsqr is lazy too',
+    /import\('(?:https:\/\/esm\.sh\/jsqr@[^']*|\.\/vendor\/jsqr\.js)'\)/.test(code9)
+      && !/^import .*jsqr/m.test(code9));
 
   /* Three things that are easy to leave out and only hurt on a real phone. */
   ok('the camera is released when the sheet closes',
