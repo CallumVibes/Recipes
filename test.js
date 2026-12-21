@@ -11,6 +11,7 @@ import {
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
   parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
+  coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -721,6 +722,67 @@ section('how hard a recipe looks');
 
   ok('there are three levels and no more',
     new Set([1, 2, 3].map((n) => ['Easy', 'Medium', 'Hard'][n - 1])).size === 3);
+}
+
+section('filtering the list by course');
+{
+  const mk = (title, tags) => newRecipe('t', { title, tags });
+
+  /* Real tags, copied off a real cookbook, because the whole feature rests
+   * on what recipe sites actually write. */
+  const cake = mk('1-Bowl Vegan Chocolate Cake', 'dessert, vegan');
+  const pie = mk('1-Hour Vegan Shepherd\u2019s Pie', 'vegan shepherd\u2019s pie, entr\u00e9e, british-inspired, gluten-free, vegan');
+  const rice = mk('Easy Vegan Fried Rice', 'fried rice, entr\u00e9e, side, asian-inspired, vegan');
+  const gravy = mk('Easy Vegan Gravy', 'vegan gravy, sauce, french-inspired, vegan');
+  const cookies = mk('Christmas COOKIES', '');
+  const naan = mk('Easy Vegan Naan', 'vegan naan, side, snack, indian-inspired, vegan');
+  const all = [cake, pie, rice, gravy, cookies, naan];
+
+  ok('a dessert tag is a pudding', coursesOf(cake).join() === 'dessert');
+  ok('an accented entr\u00e9e is a main', coursesOf(pie).join() === 'dinner');
+
+  /* The case that made chips the right shape. Fried rice is tagged both and
+   * genuinely is both; a partition would have to guess and be wrong half
+   * the time, so a recipe can sit under more than one chip. */
+  ok('a recipe with two courses is in both',
+    coursesOf(rice).includes('dinner') && coursesOf(rice).includes('side'));
+  ok('and shows up under either chip',
+    filterByCourse(all, 'dinner').includes(rice) && filterByCourse(all, 'side').includes(rice));
+
+  /* The honest bit. Imported recipes carry course tags; typed ones do not,
+   * and without a bucket they would be reachable from no chip at all. */
+  ok('a recipe with no course tag is unsorted', coursesOf(cookies).join() === UNSORTED);
+  ok('and one tagged only by technique is too', coursesOf(gravy).join() === UNSORTED);
+  ok('unsorted recipes are still reachable',
+    filterByCourse(all, UNSORTED).length === 2);
+  ok('so every recipe is under at least one chip',
+    all.every((r) => coursesPresent(all).some((c) => filterByCourse(all, c.key).includes(r))));
+
+  /* Chips are drawn from the cookbook, so none of them is ever empty. */
+  const chips = coursesPresent(all);
+  ok('no chip is offered with nothing behind it',
+    chips.every((c) => filterByCourse(all, c.key).length > 0), chips.map((c) => c.label).join());
+  ok('breakfast is not offered to a cookbook with no breakfast',
+    !chips.some((c) => c.key === 'breakfast'));
+  ok('unsorted is offered last', chips[chips.length - 1].key === UNSORTED);
+  ok('and disappears once everything is tagged',
+    !coursesPresent([cake, pie]).some((c) => c.key === UNSORTED));
+
+  /* Whole words, or "sauce" answers to "starter" and "side" hides in
+   * "inside". This is the bug the search code already had to fix once. */
+  ok('a course is matched on whole words only',
+    coursesOf(mk('x', 'inside out, sauced')).join() === UNSORTED);
+  ok('a multi-word course still matches', coursesOf(mk('x', 'main course')).join() === 'dinner');
+
+  ok('no filter returns everything', filterByCourse(all, '').length === all.length);
+  ok('an unknown course returns nothing', filterByCourse(all, 'nonsense').length === 0);
+
+  /* Every course the app offers has to be reachable, or a chip could be
+   * drawn that filters to nothing. */
+  for (const c of COURSES) {
+    ok(`${c.label} matches its own first word`,
+      coursesOf(mk('x', c.words[0])).includes(c.key), c.words[0]);
+  }
 }
 
 section('a recipe that will not fit sheds its picture, never its words');

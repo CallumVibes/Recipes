@@ -362,6 +362,55 @@ export function filterRecipes(list, query) {
   });
 }
 
+/* --- courses, for the chips above the list -------------------------------- */
+/*
+ * A recipe's course, read off its tags. Recipe sites write these and the
+ * importer keeps them: "entrée", "side", "dessert". Nothing writes them for a
+ * recipe typed in by hand, which is the whole difficulty — see UNSORTED.
+ *
+ * A recipe can be in more than one. Fried rice is tagged "entrée, side" and
+ * genuinely is both, so these chips filter rather than partition and nobody
+ * has to invent a tie-break that would be wrong half the time.
+ *
+ * Matched on whole words against the tags, so "sauce" never answers to
+ * "starter" and "side" is not found inside "inside".
+ */
+export const COURSES = [
+  { key: 'breakfast', label: 'Breakfast', words: ['breakfast', 'brunch'] },
+  { key: 'starter', label: 'Starter', words: ['starter', 'appetizer', 'appetiser', 'small plate'] },
+  { key: 'dinner', label: 'Mains', words: ['dinner', 'entree', 'entrée', 'supper', 'main', 'mains', 'main course', 'main dish'] },
+  { key: 'side', label: 'Sides', words: ['side', 'side dish', 'salad'] },
+  { key: 'dessert', label: 'Puddings', words: ['dessert', 'pudding', 'afters', 'sweet', 'baking'] },
+  { key: 'snack', label: 'Snacks', words: ['snack', 'snacks'] },
+];
+
+/* The bucket that makes this honest. Without it a recipe with no course tag
+ * — every recipe typed rather than imported — is reachable from no chip at
+ * all, and filtering would quietly hide it. Named so it reads as something
+ * to fix rather than a category. */
+export const UNSORTED = 'unsorted';
+
+export function coursesOf(recipe) {
+  const hay = fold(field(recipe, 'tags').v || '');
+  const hit = COURSES.filter((c) => c.words.some((w) => wholeWord(hay, fold(w))));
+  return hit.length ? hit.map((c) => c.key) : [UNSORTED];
+}
+
+/* Only the chips a cookbook can actually fill. An empty Breakfast chip on a
+ * cookbook of puddings is a dead control, and Unsorted appears only while
+ * something is in it, so it disappears as the tags get filled in. */
+export function coursesPresent(list) {
+  const seen = new Set(list.flatMap(coursesOf));
+  const out = COURSES.filter((c) => seen.has(c.key)).map((c) => ({ key: c.key, label: c.label }));
+  if (seen.has(UNSORTED)) out.push({ key: UNSORTED, label: 'Unsorted' });
+  return out;
+}
+
+export function filterByCourse(list, course) {
+  if (!course) return list;
+  return list.filter((r) => coursesOf(r).includes(course));
+}
+
 /* --- structural equality -------------------------------------------------- */
 /* Key order independent, so a document that survived a JSON round trip on
  * another device compares equal to ours. Used to decide two things: whether a

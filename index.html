@@ -98,6 +98,16 @@
   .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
 
   .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.75rem .9rem; margin:.5rem 0; }
+  /* Scrolls sideways rather than wrapping: a cookbook with every course in
+     it would otherwise push the first card off a phone screen before you
+     have read a single recipe. Thin enough not to read as a second toolbar. */
+  .chips { display:flex; gap:.4rem; overflow-x:auto; margin:0 0 .7rem; padding-bottom:.15rem;
+           scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chips button { flex:none; min-height:2.2rem; padding:.3rem .7rem; border-radius:1rem;
+                  font-size:.85rem; color:var(--soft); }
+  .chips button.on { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+
   .searchbar { position:relative; margin:0 0 .7rem; }
   .searchbar input { width:100%; padding-right:2.6rem; }
   .clearq { position:absolute; right:.35rem; top:50%; transform:translateY(-50%);
@@ -481,7 +491,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.78';</script>
+<script>window.__BUILD = '2026-12-21.79';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -598,6 +608,7 @@ import { h, render, useState, useEffect, useRef, useMemo, htm, SimplePool, final
 import {
   observe, clockState, newClientId, newRecipe, mergeRecipe, observeRecipe,
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
+  coursesPresent, filterByCourse,
   ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup, tileFor, difficultyOf,
   fitRecipeToCap,
   asLevel, LEVEL_LABELS,
@@ -1235,7 +1246,7 @@ const store = (() => {
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
-    proxyUrl: '', pantryUrl: '', query: '', importBusy: false, importError: '', importNote: '',
+    proxyUrl: '', pantryUrl: '', query: '', meal: '', importBusy: false, importError: '', importNote: '',
   };
   const subs = new Set();
   return {
@@ -1711,7 +1722,7 @@ async function useCookbook(id) {
   publishCookbooks();
   /* query too: it lives in the store now, and carrying a search into another
    * cookbook would show "0 of 12" over what looks like an empty cookbook. */
-  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null, query: '' });
+  store.set({ recipes: [], diag: null, screen: 'list', editing: null, viewing: null, query: '', meal: '' });
   await adopt(cookbook.sk);
 }
 
@@ -2281,6 +2292,7 @@ const actions = {
    * report how many of the cookbook you are looking at. It also means the search
    * survives opening a recipe and coming back, which local state did not. */
   setQuery: (v) => store.set({ query: v }),
+  setMeal: (v) => store.set({ meal: v }),
   copyAddress: async (value, label) => {
     try { await navigator.clipboard.writeText(value); showToast(`${label} copied`); }
     catch { showToast(value); }
@@ -2478,15 +2490,24 @@ function CookbookSheet({ cookbooks: all, activeCookbookId: active }) {
 
 /* How much of the cookbook is on screen. While a search is running the total on
  * its own would be a lie next to three visible cards, so say both. */
-function countLabel(recipes, query) {
+function narrow(recipes, query, meal) {
+  const byMeal = filterByCourse(recipes, meal);
+  const searching = recipes.length >= SEARCH_FROM && String(query || '').trim();
+  return searching ? filterRecipes(byMeal, query) : byMeal;
+}
+
+/* "12 of 28" whenever anything is hiding recipes, whether that is the search
+ * box or a chip. A bare "12 recipes" under an active filter would read as the
+ * whole cookbook and quietly mislead. */
+function countLabel(recipes, query, meal) {
   const total = recipes.length;
-  const searching = total >= SEARCH_FROM && String(query || '').trim();
-  if (!searching) return `${total} recipe${total === 1 ? '' : 's'}`;
-  return `${filterRecipes(recipes, query).length} of ${total}`;
+  const shown = narrow(recipes, query, meal).length;
+  if (shown === total) return `${total} recipe${total === 1 ? '' : 's'}`;
+  return `${shown} of ${total}`;
 }
 
 function Header({ status, screen, timers, updateReady, cookbookName, cookbookCount, pantryUrl, nsec,
-                 recipes, query, showPantryLink }) {
+                 recipes, query, meal, showPantryLink }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
   const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
   return html`
@@ -2523,7 +2544,7 @@ function Header({ status, screen, timers, updateReady, cookbookName, cookbookCou
          share, and not also a count — at 360px the title was crushed to "R".
          Down here it has room to say "3 of 24" while a search is running. */''}
     ${screen === 'list' && recipes.length
-      ? html`<p class="rcount">${countLabel(recipes, query)}</p>` : null}`;
+      ? html`<p class="rcount">${countLabel(recipes, query, meal)}</p>` : null}`;
 }
 
 /* Shown instead of Setup when the cookbook list should have been there and was
@@ -2842,7 +2863,7 @@ const SEARCH_FROM = 8;
  * real cookbook that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, query }) {
+function List({ recipes, status, query, meal }) {
   const q = query;
   const setQ = actions.setQuery;
 
@@ -2862,8 +2883,21 @@ function List({ recipes, status, query }) {
 
   const anyPictures = rows.some((x) => imageOf(x.r));
   const searchable = recipes.length >= SEARCH_FROM;
-  const keep = searchable && q.trim() ? new Set(filterRecipes(recipes, q)) : null;
+
+  /* Chips come from the cookbook, not from a fixed list: a Breakfast chip on
+   * a cookbook with no breakfast in it is a dead control. Recomputed only
+   * when the recipes change, like the rows above. */
+  const chips = useMemo(() => coursesPresent(recipes), [recipes]);
+  const showChips = chips.length > 1;
+
+  /* A chip the cookbook no longer has — the last pudding was deleted, or we
+   * switched to one that never had any — must not leave the list filtered to
+   * nothing with no way back. */
+  const course = chips.some((c) => c.key === meal) ? meal : '';
+  const kept = narrow(recipes, q, course);
+  const keep = kept.length === recipes.length ? null : new Set(kept);
   const visible = keep ? rows.filter((x) => keep.has(x.r)) : rows;
+  const chipLabel = (chips.find((c) => c.key === course) || {}).label;
 
   return html`
     <div>
@@ -2877,6 +2911,16 @@ function List({ recipes, status, query }) {
             onClick=${() => setQ('')}>×</button>` : null}
         </div>` : null}
 
+      ${showChips ? html`
+        <div class="chips" role="group" aria-label="Filter by course">
+          <button class=${course ? '' : 'on'} aria-pressed=${!course}
+            onClick=${() => actions.setMeal('')}>All</button>
+          ${chips.map((c) => html`
+            <button key=${c.key} class=${course === c.key ? 'on' : ''}
+              aria-pressed=${course === c.key}
+              onClick=${() => actions.setMeal(course === c.key ? '' : c.key)}>${c.label}</button>`)}
+        </div>` : null}
+
       ${recipes.length === 0
         ? html`<div class="empty">
             <p>No recipes yet.</p>
@@ -2884,8 +2928,8 @@ function List({ recipes, status, query }) {
           </div>`
         : visible.length === 0
           ? html`<div class="empty">
-              <p>Nothing matches “${q}”.</p>
-              <button onClick=${() => setQ('')}>Show all ${recipes.length}</button>
+              <p>${q.trim() ? html`Nothing matches “${q}”` : `Nothing under ${chipLabel}`}${course && q.trim() ? ` under ${chipLabel}` : ''}.</p>
+              <button onClick=${() => { setQ(''); actions.setMeal(''); }}>Show all ${recipes.length}</button>
             </div>`
           : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps, hard }) => html`
             <div class="card rcard ${anyPictures ? 'pic' : ''}" key=${r.id} role="button" tabIndex="0"
@@ -3599,7 +3643,7 @@ function App() {
     <${Header} status=${s.status} screen=${s.screen} timers=${s.timers}
       updateReady=${s.updateReady} cookbookName=${s.cookbookName} cookbookCount=${s.cookbooks.length}
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
-      recipes=${s.recipes} query=${s.query} />
+      recipes=${s.recipes} query=${s.query} meal=${s.meal} />
     ${s.helpOpen ? html`<${HelpSheet} showPantryLink=${s.showPantryLink}
       onClose=${actions.closeHelp} />` : null}
     ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
@@ -3612,7 +3656,7 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}

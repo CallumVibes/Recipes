@@ -1005,6 +1005,34 @@ section('nothing leaves this device in the clear');
     !/[?&]k=\$\{/.test(code), 'found ?k= built with a template');
 }
 
+section('the course chips cannot strand a recipe');
+{
+  /* Chips filter the list, so every way they can hide something permanently
+   * is a bug that looks like a missing recipe. Three of them: */
+
+  // A chip that no longer exists must not leave the list filtered to nothing.
+  ok('an unknown chip falls back to showing everything',
+    /chips\.some\(\(c\) => c\.key === meal\) \? meal : ''/.test(html));
+
+  // The chip must not survive a cookbook switch, as the search query once did.
+  ok('switching cookbook clears the chip', /viewing: null, query: '', meal: ''/.test(html));
+
+  // And the empty state has to offer a way out of both filters at once,
+  // or a chip plus a search is a corner with no exit.
+  ok('the empty state clears the search and the chip',
+    /setQ\(''\); actions\.setMeal\(''\);/.test(html));
+
+  /* The count has to follow whatever is hiding recipes. "28 recipes" under
+   * an active chip would read as the whole cookbook. */
+  ok('the count is told about the chip', /countLabel\(recipes, query, meal\)/.test(html));
+  ok('and counts what is actually shown', /const shown = narrow\(recipes, query, meal\)\.length/.test(html));
+
+  /* One row, scrolling sideways. Wrapped, a cookbook with every course in it
+   * pushes the first card off a phone screen. */
+  ok('the chip row scrolls rather than wraps',
+    /\.chips \{[^}]*overflow-x:auto/.test(html) && !/\.chips \{[^}]*flex-wrap/.test(html));
+}
+
 section('every difficulty is drawn, Easy included');
 {
   /* Easy was hidden for a day, on the reasoning that most recipes in a real
