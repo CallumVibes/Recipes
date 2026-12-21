@@ -1046,15 +1046,12 @@ section('a difficulty you pick is a difficulty that gets saved');
   ok('and reopening the editor shows what was saved',
     /difficulty: asLevel\(r\.difficulty\?\.v\)/.test(html));
 
-  /* The Auto button names the counted level. If it ever read the draft's own
-   * difficulty it would echo the override back as the thing being overridden,
-   * and Auto would look like it had been chosen already. */
-  const counted = html.match(/const counted = useMemo\([\s\S]*?\}\), \[[^\]]*\]\);/);
-  ok('the Auto label is computed', !!counted);
-  ok('and never from the field it is offering to replace',
-    // `difficultyOf` contains the word, so match the field's own uses:
-    // reading it off the draft, or passing it into the derivation.
-    !!counted && !/d\.difficulty|difficulty\s*:/.test(counted[0]));
+  /* The Auto button is one word. It used to read "Auto — Easy", naming the
+   * level counting had arrived at, and the first person to see it asked what
+   * it meant — two settings in one label. What Auto decided belongs on the
+   * card, not in the button offering it. */
+  ok('the Auto button carries no computed level',
+    />Auto<\/button>/.test(html));
 }
 
 section('everything the page calls, the page can reach');

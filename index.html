@@ -481,7 +481,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.76';</script>
+<script>window.__BUILD = '2026-12-21.77';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -3173,15 +3173,6 @@ function Edit({ editing, isNew }) {
   }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
 
-  /* What Auto would give for the form as it stands right now, not for the
-   * saved recipe — paste in ten more ingredients and the Auto button moves
-   * while you watch. Built from the draft's own text, with difficulty left
-   * out so this can never read back its own answer. */
-  const counted = useMemo(() => difficultyOf({
-    ingredients: { v: d.ingredients.split('\n').map(parseIngredientLine).filter(Boolean) },
-    steps: { v: d.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean) },
-  }), [d.ingredients, d.steps]);
-
   const saved = imageOf(sync.cookbook[d.id]);
   const shown = pic === null ? saved : pic;
   const pickPic = async (e) => {
@@ -3219,13 +3210,14 @@ function Edit({ editing, isNew }) {
           <input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
       </div>
 
-      ${/* Auto names what the counting arrived at, so picking a level is a
-           visible disagreement with something rather than a guess into
-           space — and so the label on the card is never a surprise. */''}
+      ${/* Auto said "Auto — Easy" at first, to make picking a level a visible
+           disagreement with something. It read as two settings at once and
+           the first person to see it asked what it meant, so it is one word
+           now. What Auto decided shows on the card, where it is wanted. */''}
       <label>Difficulty</label>
       <div class="levelrow" role="group" aria-label="Difficulty">
         <button class=${d.difficulty ? '' : 'on'} aria-pressed=${!d.difficulty}
-          onClick=${() => setD({ ...d, difficulty: '' })}>Auto — ${counted.label}</button>
+          onClick=${() => setD({ ...d, difficulty: '' })}>Auto</button>
         ${LEVEL_LABELS.map((label, i) => html`
           <button key=${label} class=${d.difficulty === String(i + 1) ? 'on' : ''}
             aria-pressed=${d.difficulty === String(i + 1)}
