@@ -751,12 +751,51 @@ section('filtering the list by course');
 
   /* The honest bit. Imported recipes carry course tags; typed ones do not,
    * and without a bucket they would be reachable from no chip at all. */
-  ok('a recipe with no course tag is unsorted', coursesOf(cookies).join() === UNSORTED);
-  ok('and one tagged only by technique is too', coursesOf(gravy).join() === UNSORTED);
+  /* Unsorted is for what nothing can place: no course tag, and a name that
+   * gives nothing away either. Gravy is the real example — "sauce" is a
+   * technique, not a course, and "Gravy" says nothing about when you eat it.
+   * Cookies used to be here too, until the title was read as well. */
+  ok('a recipe nothing can place is unsorted', coursesOf(gravy).join() === UNSORTED);
   ok('unsorted recipes are still reachable',
-    filterByCourse(all, UNSORTED).length === 2);
+    filterByCourse(all, UNSORTED).includes(gravy));
   ok('so every recipe is under at least one chip',
     all.every((r) => coursesPresent(all).some((c) => filterByCourse(all, c.key).includes(r))));
+
+  /* A title is read only when there are no tags to read. Imported recipes
+   * carry course tags; typed ones carry nothing but a name, and the name is
+   * usually enough — "Christmas COOKIES" was sitting in Unsorted while
+   * saying what it was in the title. */
+  ok('cookies are a pudding and a snack',
+    coursesOf(cookies).join() === 'dessert,snack');
+  ok('and that is from the title, since it has no tags',
+    cookies.tags.v === '');
+
+  /* Tags outrank the title, always. A title hint is a guess; a tag is not. */
+  ok('a tag beats a title hint',
+    coursesOf(mk('Christmas COOKIES', 'entr\u00e9e')).join() === 'dinner');
+
+  /* The traps. Each of these would be a dessert under a careless word list,
+   * and each is on the menu of a real British kitchen. */
+  for (const [title, why] of [
+    ['1-Hour Vegan Shepherd\u2019s Pie', 'pie is savoury more often than not'],
+    ['Crab Cakes', 'cake is not always pudding'],
+    ['Thai Fish Cakes', 'nor is it here'],
+    ['Black Pudding Hash', 'pudding is breakfast'],
+    ['Yorkshire Puddings', 'and so is this'],
+  ]) {
+    ok(`not a pudding: ${title}`, !coursesOf(mk(title)).includes('dessert'), why);
+  }
+  ok('a shepherd\u2019s pie is dinner', coursesOf(mk('1-Hour Vegan Shepherd\u2019s Pie')).includes('dinner'));
+
+  /* Ambiguous by nature, so both, the same as fried rice under its tags. */
+  const soup = coursesOf(mk('Tomato and red lentil soup'));
+  ok('soup is a starter and a dinner',
+    soup.includes('starter') && soup.includes('dinner'), soup.join());
+
+  ok('a title hint still matches whole words only',
+    !coursesOf(mk('Scones with clotted cream')).includes('breakfast'));
+  ok('and a name that says nothing stays unsorted',
+    coursesOf(mk('Gravy')).join() === UNSORTED);
 
   /* Chips are drawn from the cookbook, so none of them is ever empty. */
   const chips = coursesPresent(all);

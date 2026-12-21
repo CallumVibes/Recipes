@@ -390,10 +390,61 @@ export const COURSES = [
  * to fix rather than a category. */
 export const UNSORTED = 'unsorted';
 
+/* What a title gives away when there are no tags. Only used as a fallback,
+ * because a tag is a statement and a title is an inference.
+ *
+ * Kept to words a person would not hesitate over. "Cake" is not here: crab
+ * cakes and fish cakes are dinner. "Pie" is not here either, which is the
+ * whole point — a shepherd's pie is the most savoury thing in the book.
+ * "Tart" and "roll" are out for the same reason.
+ *
+ * Biscuits are both a pudding and a snack, and they are allowed to be. */
+const TITLE_HINTS = [
+  ['dessert', ['cookie', 'cookies', 'biscuit', 'biscuits', 'brownie', 'brownies',
+    'cupcake', 'cupcakes', 'cheesecake', 'shortbread', 'flapjack', 'flapjacks',
+    'fudge', 'truffles', 'ice cream', 'sorbet', 'custard', 'trifle', 'crumble',
+    'meringue', 'macaron', 'macarons', 'doughnut', 'doughnuts', 'donut', 'donuts',
+    'eclair', 'eclairs', 'tiramisu', 'panna cotta', 'cinnamon rolls', 'gingerbread']],
+  ['snack', ['cookie', 'cookies', 'biscuit', 'biscuits', 'flapjack', 'flapjacks',
+    'popcorn', 'granola bar', 'granola bars', 'energy balls', 'trail mix',
+    'hummus', 'houmous', 'guacamole', 'dip']],
+  ['breakfast', ['pancake', 'pancakes', 'waffle', 'waffles', 'porridge', 'oatmeal',
+    'granola', 'overnight oats', 'smoothie', 'omelette', 'omelet', 'french toast',
+    'shakshuka', 'muesli']],
+  ['dinner', ['curry', 'stew', 'casserole', 'risotto', 'lasagne', 'lasagna', 'chilli',
+    'chili', 'stir-fry', 'stir fry', 'burger', 'burgers', 'tagine', 'bolognese',
+    'ragu', 'paella', 'biryani', 'enchiladas', 'tacos', 'pizza', 'shepherd\u2019s pie',
+    "shepherd's pie", 'cottage pie', 'pie and mash',
+    /* Soup is a starter in a restaurant and dinner in a kitchen. It is in
+     * both lists for the same reason fried rice sits under two chips. */
+    'soup']],
+  ['side', ['salad', 'slaw', 'coleslaw', 'mash', 'roast potatoes', 'naan', 'flatbread',
+    'focaccia', 'garlic bread', 'rice', 'couscous']],
+  ['starter', ['soup', 'bruschetta', 'antipasti']],
+];
+
+/* "Black pudding" is breakfast, not afters. The search code already had to
+ * learn this one; the hint list would make the same mistake for free. */
+const NOT_DESSERT = ['black pudding', 'blood pudding', 'yorkshire pudding'];
+
 export function coursesOf(recipe) {
-  const hay = fold(field(recipe, 'tags').v || '');
-  const hit = COURSES.filter((c) => c.words.some((w) => wholeWord(hay, fold(w))));
-  return hit.length ? hit.map((c) => c.key) : [UNSORTED];
+  const tags = fold(field(recipe, 'tags').v || '');
+  const tagged = COURSES.filter((c) => c.words.some((w) => wholeWord(tags, fold(w))));
+  if (tagged.length) return tagged.map((c) => c.key);
+
+  /* No tags to go on, so read the name. This is what keeps a hand-typed
+   * "Christmas Cookies" out of Unsorted, where only its tags were looked at
+   * and it had none. */
+  const title = fold(field(recipe, 'title').v || '');
+  const safe = NOT_DESSERT.some((w) => title.includes(fold(w)));
+  const keys = TITLE_HINTS
+    .filter(([key, words]) => !(safe && key === 'dessert')
+      && words.some((w) => wholeWord(title, fold(w))))
+    .map(([key]) => key);
+
+  const order = COURSES.map((c) => c.key);
+  const hit = [...new Set(keys)].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  return hit.length ? hit : [UNSORTED];
 }
 
 /* Only the chips a cookbook can actually fill. An empty Breakfast chip on a
