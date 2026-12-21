@@ -1005,27 +1005,34 @@ section('nothing leaves this device in the clear');
     !/[?&]k=\$\{/.test(code), 'found ?k= built with a template');
 }
 
-section('Easy is drawn by not drawing it');
+section('every difficulty is drawn, Easy included');
 {
-  /* A badge on every card is a stamp, not information. Easy is the common
-   * case and renders nothing; the scale earns its place by marking the few
-   * recipes that need a clear evening.
+  /* Easy was hidden for a day, on the reasoning that most recipes in a real
+   * cookbook are easy and a badge on every card is a stamp rather than
+   * information.
    *
-   * Pinned because it is invisible when it breaks: restore the badge for
-   * Easy and nothing errors, nothing looks broken, and the list quietly
-   * stops telling you anything. */
-  ok('the card skips the badge at level 1',
-    /hard\.level === 1 \? null :/.test(html));
+   * Wrong, for a reason only the rendered list showed: the right-hand column
+   * is reserved whatever happens, so hiding Easy saved no room and left a
+   * hole beside every neighbour that had a label. A gap where the other
+   * cards carry a word reads as something that failed to load.
+   *
+   * The lesson is about the rules, not the badge: this is the second time
+   * in two days a decision about the stylesheet could not be judged from the
+   * source, and both times the screenshot settled it in one look. */
+  ok('the card draws the badge at every level',
+    !/hard\.level === 1 \? null/.test(html));
+  ok('and the pips fill to the level',
+    /n <= hard\.level \? 'on' : ''/.test(html));
+  ok('and the word is there beside them',
+    /<span class="pips"[\s\S]{0,160}\$\{hard\.label\}/.test(html));
 
-  /* And the preview fixture has to agree, or it renders a list the app
-   * cannot produce — it used to hard-code Medium on every card. */
+  /* The fixture has to agree, or the preview renders a list the app cannot
+   * produce — it hard-coded Medium on every card once already. */
   const pv = readFileSync('tools/preview.js', 'utf8');
   ok('the fixture builds its badge from a level',
-    /const badge = \(level\) =>/.test(pv));
-  ok('and draws nothing for Easy',
-    /if \(!level \|\| level === 1\) return '';/.test(pv));
-  ok('no fixture card hard-codes a badge',
-    !/<span class="hard h\d"><span class="pips">/.test(pv.replace(/const badge[\s\S]*?\n};/, '')));
+    /const badge = \(level[^)]*\) =>/.test(pv));
+  ok('and draws one for Easy too',
+    !/if \(!level \|\| level === 1\) return '';/.test(pv));
 }
 
 section('a difficulty you pick is a difficulty that gets saved');

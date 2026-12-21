@@ -481,7 +481,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.77';</script>
+<script>window.__BUILD = '2026-12-21.78';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2912,18 +2912,20 @@ function List({ recipes, status, query }) {
                 onClick=${(e) => { e.stopPropagation(); actions.toggleFavourite(r.id); }}>
                 ${r.favourite?.v ? '★' : '☆'}
               </button>
-              ${/* Easy is not drawn. Most recipes in a real cookbook are
-                   easy, so a badge on every card is a stamp rather than
-                   information — and the one thing a cook scanning a list
-                   wants to know is which few need a clear evening. Absence
-                   is the Easy state, and it costs no room.
+              ${/* Every level is drawn, Easy included. It was hidden for a
+                   while on the reasoning that most recipes are easy, so a
+                   badge on every card is a stamp rather than information.
+                   That was wrong for a reason the layout makes plain: this
+                   column is reserved whatever happens, so hiding Easy saves
+                   no room and leaves a hole beside the cards that have one.
+                   A gap where a label sits on every neighbour reads as
+                   something that failed to load, not as "this one is easy".
 
                    Counted on read unless somebody set it in the editor — see
                    difficultyOf. The dots carry the level for a glance; the
                    word carries it for anyone who cannot tell three greys
                    apart. Both look the same whichever way the level was
                    arrived at: the cook's answer is not a second-class one. */''}
-              ${hard.level === 1 ? null : html`
               <span class=${`hard h${hard.level}`} title=${hard.set
                 ? `${hard.label} \u2014 you set this`
                 : hard.fiddly
@@ -2933,7 +2935,7 @@ function List({ recipes, status, query }) {
                   ${[1, 2, 3].map((n) => html`<i class=${n <= hard.level ? 'on' : ''}></i>`)}
                 </span>
                 ${hard.label}
-              </span>`}
+              </span>
               </div>
             </div>`)}</div>`}
       <button class="primary fab" onClick=${actions.newRecipe}>+ Recipe</button>
