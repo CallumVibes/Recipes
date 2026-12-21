@@ -90,7 +90,7 @@ const card = (title, sub, fav, nopic, level) => `<div class="card rcard pic">
 
 const SCREENS = {
   list: app(header(false) + `<div class="searchbar">
-    <input type="search" placeholder="Search 28 recipes by name, meal, tag or ingredient" value="lentil" />
+    <input type="search" placeholder="Search by name, meal, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div>
   ` + chips('dinner') + `

@@ -1038,8 +1038,13 @@ section('the list does not flash an empty cookbook on the way in');
     !/class="rcount"/.test(readFileSync('tools/preview.js', 'utf8')));
   ok('which draws the chips instead',
     /const chips = \(active = ''\) =>/.test(readFileSync('tools/preview.js', 'utf8')));
-  ok('the total lives in the search placeholder',
-    /Search \$\{recipes\.length\} recipes by name/.test(html));
+  /* The total lives on the All chip and nowhere else. It was briefly in the
+   * placeholder too, which pushed the useful words off the end of the field
+   * on a phone — "Search 29 recipes by name, meal, tag or ingr…". */
+  ok('the placeholder says what you can search by, not how many',
+    /placeholder="Search by name, meal, tag or ingredient"/.test(html));
+  ok('and the total is on the All chip',
+    />All <span class="n">\$\{chipCount\(''\)\}<\/span>/.test(html));
 }
 
 section('a course is chosen before a recipe is saved');

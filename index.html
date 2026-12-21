@@ -69,8 +69,13 @@
     letter-spacing:.08em; text-transform:uppercase; font-weight:600; padding:.8rem 0 .1rem; }
   .steps li.stephead::before { content:''; min-width:1.3rem; }
 
+  /* No rule under the header. It was drawn when the count row sat beneath
+     it and needed separating; with the search box directly below, a line
+     plus a bordered input is two horizontals a few pixels apart. The header
+     is sticky and keeps its own background, so it still reads as fixed when
+     the list scrolls under it. */
   header { display:flex; align-items:center; gap:.6rem; padding:.9rem 0 .7rem; position:sticky; top:0;
-    background:var(--paper); border-bottom:1px solid var(--line); z-index:10; }
+    background:var(--paper); z-index:10; }
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
@@ -498,7 +503,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.83';</script>
+<script>window.__BUILD = '2026-12-21.84';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2930,7 +2935,7 @@ function List({ recipes, status, query, meal }) {
       ${searchable ? html`
         <div class="searchbar">
           <input type="search" value=${q} aria-label="Search recipes"
-            placeholder=${`Search ${recipes.length} recipes by name, meal, tag or ingredient`}
+            placeholder="Search by name, meal, tag or ingredient"
             autocapitalize="off" autocomplete="off" onInput=${(e) => setQ(e.target.value)} />
           ${q ? html`<button class="clearq" aria-label="Clear search"
             onClick=${() => setQ('')}>×</button>` : null}
