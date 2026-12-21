@@ -49,12 +49,13 @@ export function mergeReg(a, b) {
  * That is the deliberate trade — element-wise would need a sequence CRDT, and
  * in a household the realistic conflict is "two people opened the same recipe",
  * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
-export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'difficulty', 'deleted'];
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'difficulty', 'course', 'deleted'];
 const EMPTY_REG = { v: '', t: 0, c: '' };
 const MISSING = {
   ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' },
   image: { v: '', t: 0, c: '' },
   favourite: { v: false, t: 0, c: '' }, difficulty: { v: '', t: 0, c: '' },
+  course: { v: '', t: 0, c: '' },
   deleted: { v: false, t: 0, c: '' },
 };
 const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
@@ -72,6 +73,7 @@ export function newRecipe(c, f = {}, rng) {
     image: reg(f.image || '', c),
     favourite: reg(f.favourite || false, c),
     difficulty: reg(COERCE.difficulty(f.difficulty), c),
+    course: reg(COERCE.course(f.course), c),
     deleted: reg(false, c),
   };
 }
@@ -101,7 +103,7 @@ export function observeRecipe(r) {
  * not '1', '2' or '3' back to counted, which is what kept that bug harmless.
  * This stops junk being stored, synced to other devices and written into
  * backups; it is not what stops it being displayed. */
-const COERCE = { difficulty: asLevel };
+const COERCE = { difficulty: asLevel, course: asCourses };
 
 export function setFields(r, c, patch) {
   const next = { ...r };
@@ -262,6 +264,7 @@ export function exportRecipes(cookbook) {
       steps: stepsOf(r),
       favourite: !!field(r, 'favourite').v,
       difficulty: field(r, 'difficulty').v || '',
+      course: field(r, 'course').v || '',
       image: imageOf(r),
     })),
   };
@@ -306,6 +309,7 @@ export function recipesFromBackup(obj, existingTitles) {
       steps,
       favourite: !!r.favourite,
       difficulty: asLevel(r.difficulty),
+      course: asCourses(r.course),
       image: typeof r.image === 'string' ? r.image : '',
     });
   }
@@ -390,6 +394,23 @@ export const COURSES = [
  * to fix rather than a category. */
 export const UNSORTED = 'unsorted';
 
+/* The stored field, when someone has said which courses a recipe belongs to
+ * rather than leaving it to be guessed. A comma-joined list of COURSES keys,
+ * because a recipe can be two things — soup is a starter and a dinner.
+ *
+ * Anything unrecognised is dropped rather than kept, so a hand-edited backup
+ * or an older build cannot invent a seventh course that no chip can show.
+ * Order is canonical so two devices that pick the same pair agree on the
+ * string and the registers compare equal. */
+export function asCourses(v) {
+  const given = Array.isArray(v) ? v : String(v == null ? '' : v).split(',');
+  const want = new Set(given.map((x) => String(x).trim().toLowerCase()).filter(Boolean));
+  return COURSES.filter((c) => want.has(c.key)).map((c) => c.key).join(',');
+}
+
+export const courseLabel = (key) =>
+  (COURSES.find((c) => c.key === key) || {}).label || '';
+
 /* What a title gives away when there are no tags. Only used as a fallback,
  * because a tag is a statement and a title is an inference.
  *
@@ -428,6 +449,12 @@ const TITLE_HINTS = [
 const NOT_DESSERT = ['black pudding', 'blood pudding', 'yorkshire pudding'];
 
 export function coursesOf(recipe) {
+  /* Chosen in the editor beats everything. The tags and the title are both
+   * guesses at what a person would have told us outright, so once they have,
+   * neither gets a vote. */
+  const chosen = asCourses(field(recipe, 'course').v);
+  if (chosen) return chosen.split(',');
+
   const tags = fold(field(recipe, 'tags').v || '');
   const tagged = COURSES.filter((c) => c.words.some((w) => wholeWord(tags, fold(w))));
   if (tagged.length) return tagged.map((c) => c.key);

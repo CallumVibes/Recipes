@@ -11,7 +11,7 @@ import {
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
   parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
-  coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED,
+  coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -822,6 +822,56 @@ section('filtering the list by course');
     ok(`${c.label} matches its own first word`,
       coursesOf(mk('x', c.words[0])).includes(c.key), c.words[0]);
   }
+}
+
+section('a course chosen in the editor');
+{
+  const mk = (title, tags) => newRecipe('t', { title, tags });
+
+  /* Chosen beats guessed, because the guess exists only until someone says. */
+  const pie = mk('1-Hour Vegan Shepherd\u2019s Pie', 'entr\u00e9e');
+  ok('tags place it as a main', coursesOf(pie).join() === 'dinner');
+  ok('but a chosen course wins',
+    coursesOf(setFields(pie, 'dev', { course: 'dessert' })).join() === 'dessert');
+
+  const cookies = mk('Christmas COOKIES', '');
+  ok('a title hint is overridden too',
+    coursesOf(setFields(cookies, 'dev', { course: 'breakfast' })).join() === 'breakfast');
+
+  /* Two courses, the case the toggles exist for. */
+  const soup = setFields(mk('Soup', ''), 'dev', { course: 'starter,dinner' });
+  ok('a recipe can be saved as two courses', coursesOf(soup).length === 2);
+  ok('and appears under both chips',
+    filterByCourse([soup], 'starter').length === 1 && filterByCourse([soup], 'dinner').length === 1);
+
+  /* Canonical order, or two devices that pick the same pair in a different
+   * sequence store different strings and never compare equal. */
+  ok('order does not depend on which was tapped first',
+    asCourses('side,dinner') === asCourses('dinner,side'));
+  ok('and duplicates collapse', asCourses('side,side') === 'side');
+
+  /* Junk is dropped rather than stored, so no chip can be invented that the
+   * list has no way to show. */
+  for (const junk of ['nonsense', 'unsorted', 'all', 'DINNER;side', null, undefined, 42, {}]) {
+    const got = asCourses(junk);
+    ok(`rejects ${JSON.stringify(junk)}`,
+      got === '' || got.split(',').every((k) => COURSES.some((c) => c.key === k)), got);
+  }
+  ok('and the chip row never offers All as a course',
+    !COURSES.some((c) => c.key === 'all' || c.label === 'All'));
+
+  /* A chosen course must survive the trip to the tablet and back out of a
+   * backup, or it is just a local note. */
+  const saved = setFields(mk('Naan', ''), 'dev', { course: 'side,snack' });
+  ok('it survives a merge', coursesOf(mergeRecipe(saved, JSON.parse(JSON.stringify(saved)))).length === 2);
+  const file = exportRecipes([saved]);
+  ok('a backup carries it', file.recipes[0].course === 'side,snack');
+  ok('and a restore puts it back', recipesFromBackup(file, []).fields[0].course === 'side,snack');
+
+  /* Clearing it falls back to guessing rather than stranding the recipe. */
+  ok('clearing returns it to the guess',
+    coursesOf(setFields(setFields(cookies, 'a', { course: 'breakfast' }), 'b', { course: '' }))
+      .join() === 'dessert,snack');
 }
 
 section('a recipe that will not fit sheds its picture, never its words');

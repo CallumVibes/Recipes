@@ -96,6 +96,10 @@
   textarea { resize:vertical; line-height:1.55; }
   label { display:block; font-size:.82rem; color:var(--soft); margin:.9rem 0 .3rem; font-weight:500; }
   .hint { font-size:.8rem; color:var(--faint); margin:.3rem 0 0; }
+  /* Says what to do rather than scolding: the Save button is already
+     disabled, so this only needs to explain why. */
+  .hint.warn { color:var(--soft); }
+  button[disabled] { opacity:.45; cursor:default; }
 
   .card { background:var(--card); border:1px solid var(--edge); border-radius:.8rem; padding:.75rem .9rem; margin:.5rem 0; }
   /* Scrolls sideways rather than wrapping: a cookbook with every course in
@@ -491,7 +495,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.80';</script>
+<script>window.__BUILD = '2026-12-21.81';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -610,7 +614,7 @@ import {
   setFields, markDeleted, restore, setFavourite, visibleRecipes, filterRecipes, equal, isRecipePayload,
   coursesPresent, filterByCourse,
   ingredientsOf, stepsOf, imageOf, exportRecipes, recipesFromBackup, tileFor, difficultyOf,
-  fitRecipeToCap,
+  fitRecipeToCap, COURSES, UNSORTED, coursesOf, asCourses,
   asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
@@ -1929,6 +1933,7 @@ const actions = {
       steps: draft.steps.split(/\n\s*\n|\n/).map((x) => x.trim()).filter(Boolean),
       // '' puts the recipe back to being counted; see difficultyOf.
       difficulty: asLevel(draft.difficulty),
+      course: asCourses(draft.course),
     };
     // A picture fetched during the import, which landed while this was
     // still a draft and so could not be written anywhere else.
@@ -2359,7 +2364,18 @@ function draftFromFields(f) {
     ingredients: (f.ingredients || []).map((i) => formatIngredient(i)).join('\n'),
     steps: (f.steps || []).join('\n'),
     difficulty: asLevel(f.difficulty),
+    /* Prefilled from the imported tags, so the usual case is confirming a
+     * correct guess rather than answering a question. */
+    course: guessCourse({ tags: { v: f.tags || '' }, title: { v: f.title || '' } }),
   };
+}
+
+/* coursesOf returns [UNSORTED] when it cannot place a recipe, which is a
+ * real answer for a chip and no answer at all for the editor — there is no
+ * Unsorted button to preselect. Empty means "you tell us". */
+function guessCourse(r) {
+  const c = coursesOf(r);
+  return c[0] === UNSORTED ? '' : c.join(',');
 }
 
 function draftFrom(r) {
@@ -2372,6 +2388,7 @@ function draftFrom(r) {
     ingredients: ingredientsOf(r).map((i) => formatIngredient(i)).join('\n'),
     steps: stepsOf(r).join('\n'),
     difficulty: asLevel(r.difficulty?.v),
+    course: asCourses(r.course?.v) || guessCourse(r),
   };
 }
 
@@ -3218,6 +3235,7 @@ function Edit({ editing, isNew }) {
     setPic(parked());
   }, [editing.id]);
   const set = (k) => (e) => setD({ ...d, [k]: e.target.value });
+  const courseSet = new Set((d.course || '').split(',').filter(Boolean));
 
   const saved = imageOf(sync.cookbook[d.id]);
   const shown = pic === null ? saved : pic;
@@ -3255,6 +3273,25 @@ function Edit({ editing, isNew }) {
         <div class="grow"><label>Tags</label>
           <input value=${d.tags} onInput=${set('tags')} placeholder="soup, batch" /></div>
       </div>
+
+      ${/* Required, and prefilled from the tags or the title wherever those
+           give it away, so the usual case is confirming rather than
+           answering. A recipe can be two courses — soup is a starter and a
+           dinner — so these toggle instead of replacing each other. */''}
+      <label>Course</label>
+      <div class="levelrow" role="group" aria-label="Course">
+        ${COURSES.map((c) => {
+          const on = courseSet.has(c.key);
+          return html`
+          <button key=${c.key} class=${on ? 'on' : ''} aria-pressed=${on}
+            onClick=${() => {
+              const next = new Set(courseSet);
+              if (on) next.delete(c.key); else next.add(c.key);
+              setD({ ...d, course: asCourses([...next]) });
+            }}>${c.label}</button>`;
+        })}
+      </div>
+      ${courseSet.size ? null : html`<p class="hint warn">Pick at least one, so it shows up when you filter the list.</p>`}
 
       ${/* Auto said "Auto — Easy" at first, to make picking a level a visible
            disagreement with something. It read as two settings at once and
@@ -3308,7 +3345,9 @@ function Edit({ editing, isNew }) {
       ${/* Sticky, because the two long cookbooks used to push Save off the
            bottom of a phone and nothing is saved until it is pressed. */''}
       <div class="editbar">
-        <button class="primary grow" onClick=${() => actions.saveDraft(d)}>Save</button>
+        <button class="primary grow" disabled=${!courseSet.size}
+          title=${courseSet.size ? '' : 'Pick a course first'}
+          onClick=${() => actions.saveDraft(d)}>Save</button>
         <button onClick=${actions.cancel}>Cancel</button>
       </div>
 

@@ -1005,6 +1005,29 @@ section('nothing leaves this device in the clear');
     !/[?&]k=\$\{/.test(code), 'found ?k= built with a template');
 }
 
+section('a course is chosen before a recipe is saved');
+{
+  /* The chips could only sort what the tags and the title gave away, which
+   * is nothing for a recipe typed by hand. Asking once, in the editor, is
+   * the fix for the cause rather than better guessing. */
+  ok('the editor offers the courses', /aria-label="Course"/.test(html));
+  ok('built from the same list the chips use', /\$\{COURSES\.map\(\(c\) => \{/.test(html));
+  ok('they toggle rather than replace, so a recipe can be two',
+    /if \(on\) next\.delete\(c\.key\); else next\.add\(c\.key\);/.test(html));
+  ok('Save is refused until one is picked', /disabled=\$\{!courseSet\.size\}/.test(html));
+  ok('and says why rather than just going grey',
+    /Pick at least one, so it shows up when you filter/.test(html));
+  ok('what is saved is validated, not taken as typed',
+    /course: asCourses\(draft\.course\)/.test(html));
+
+  /* Prefilled from the tags or the title, so confirming is the usual case
+   * and answering is the exception. Unsorted is not a button, so it must
+   * never be preselected. */
+  ok('a new recipe starts from the guess', /course: guessCourse\(/.test(html));
+  ok('and an unplaceable one starts empty rather than Unsorted',
+    /c\[0\] === UNSORTED \? '' : c\.join\(','\)/.test(html));
+}
+
 section('the course chips cannot strand a recipe');
 {
   /* Chips filter the list, so every way they can hide something permanently
