@@ -1070,6 +1070,20 @@ section('a course is chosen before a recipe is saved');
     /c\[0\] === UNSORTED \? '' : c\.join\(','\)/.test(html));
 }
 
+section('favourites rise inside a course, not in the whole cookbook');
+{
+  /* A favourite is only relevant in context. A starred breakfast at the top
+   * of the whole list is in the way of looking for dinner, and the top of
+   * an unfiltered cookbook becomes a breakfast, a pudding and a main
+   * together — not a useful group. Inside Mains they share a context and
+   * the order answers a question the list is already asking. */
+  ok('the plain list does not float favourites',
+    !/favourite.*\? 1 : 0.*favourite/.test(html.replace(/\n/g, ' ')));
+  ok('the float is applied only with a course on', /if \(course\) \{/.test(html));
+  ok('and it reorders the kept list, not the whole cookbook',
+    /favouritesFirst\(kept\)/.test(html));
+}
+
 section('the favourites star');
 {
   /* Appears only once more than one recipe is starred. With a single star

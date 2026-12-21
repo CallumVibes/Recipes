@@ -149,17 +149,33 @@ export function mergeCookbook(a, b) {
   return out;
 }
 
+/* Plain order: numbers, then A to Z, with the creation time settling two
+ * identical titles so nothing swaps places between renders.
+ *
+ * Favourites are NOT floated here, though they used to be. The reasoning was
+ * that the dozen you actually cook should not be scattered through the
+ * alphabet, and that is true — but a favourite is only relevant in context.
+ * A starred breakfast sitting at the top of the whole cookbook is in the way
+ * when you are looking for dinner, and the top of an unfiltered list becomes
+ * a mixed handful of a breakfast, a pudding and a main, which is not useful
+ * as a group. So the float moved to where the context is: see
+ * favouritesFirst, applied once a course is chosen. */
 export function visibleRecipes(cookbook) {
   return Object.values(cookbook)
     .filter((r) => !field(r, 'deleted').v)
-    .sort((x, y) => {
-      // Favourites first: in a cookbook of two hundred, the dozen you actually
-      // cook should not be scattered through the alphabet.
-      const f = (field(y, 'favourite').v ? 1 : 0) - (field(x, 'favourite').v ? 1 : 0);
-      if (f) return f;
-      const t = field(x, 'title').v.localeCompare(field(y, 'title').v);
-      return t || x.born - y.born;
-    });
+    .sort((x, y) =>
+      field(x, 'title').v.localeCompare(field(y, 'title').v) || x.born - y.born);
+}
+
+/* Inside a course, favourites rise. Here they share a context — these are
+ * all mains, and these are the mains you cook — so the order answers a
+ * question the list is already asking. Stable: everything else keeps the
+ * order it came in with, which is the plain one above. */
+export function favouritesFirst(list) {
+  const fav = (r) => (field(r, 'favourite').v ? 0 : 1);
+  return list.map((r, i) => [r, i])
+    .sort(([a, i], [b, j]) => fav(a) - fav(b) || i - j)
+    .map(([r]) => r);
 }
 
 /* Search across the cookbook. Matches every word of the query independently, so

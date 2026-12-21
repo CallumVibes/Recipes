@@ -11,7 +11,7 @@ import {
   canonical, equal, isRecipePayload, visibleRecipes, parseQty, formatQty, scaleQty,
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
   parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
-  coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses,
+  coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses, favouritesFirst,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -342,8 +342,14 @@ section('favourites');
   ok('a missing field reads as not-favourite', mergeRecipe(old, old).favourite.v === false);
 }
 
-section('favourites come first in the list');
+section('favourites come first inside a course, and nowhere else');
 {
+  /* They used to float in every view. A favourite is only relevant in
+   * context, though: a starred breakfast at the top of the whole cookbook
+   * is in the way of looking for dinner, and the top of an unfiltered list
+   * becomes a breakfast, a pudding and a main sitting together, which is
+   * not useful as a group. So the plain list is plain, and the float
+   * happens inside a course, where everything shares a context. */
   const c = 'dev1';
   const cookbook = {};
   for (const name of ['Apple cake', 'Dal', 'Zucchini fritters']) {
@@ -354,18 +360,31 @@ section('favourites come first in the list');
 
   const z = Object.values(cookbook).find((r) => r.title.v.startsWith('Zucchini'));
   cookbook[z.id] = setFavourite(z, c, true);
-  ok('a favourite jumps to the top',
-    vis(cookbook).map((r) => r.title.v).join() === 'Zucchini fritters,Apple cake,Dal');
+  ok('a favourite does not jump the queue in the whole cookbook',
+    vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Dal,Zucchini fritters');
+
+  ok('but it does once they share a context',
+    favouritesFirst(vis(cookbook)).map((r) => r.title.v).join()
+      === 'Zucchini fritters,Apple cake,Dal');
 
   const a = Object.values(cookbook).find((r) => r.title.v.startsWith('Apple'));
   cookbook[a.id] = setFavourite(a, c, true);
-  ok('and favourites are alphabetical among themselves',
-    vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+  ok('and favourites keep the plain order among themselves',
+    favouritesFirst(vis(cookbook)).map((r) => r.title.v).join()
+      === 'Apple cake,Zucchini fritters,Dal');
+  ok('as do the rest, so nothing shuffles for no reason',
+    favouritesFirst(vis(cookbook)).map((r) => r.title.v)[2] === 'Dal');
 
   cookbook[z.id] = markDeleted(cookbook[z.id], c);
   ok('a deleted favourite is still gone', vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Dal');
   cookbook[z.id] = restore(cookbook[z.id], c);
-  ok('and comes back where it was', vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Zucchini fritters,Dal');
+  ok('and comes back where it was',
+    vis(cookbook).map((r) => r.title.v).join() === 'Apple cake,Dal,Zucchini fritters');
+
+  /* The sort has to be stable, or two recipes with no favourite between
+   * them swap places between renders for no reason. */
+  const twice = favouritesFirst(vis(cookbook)).map((r) => r.title.v).join();
+  ok('and it is stable', favouritesFirst(vis(cookbook)).map((r) => r.title.v).join() === twice);
 }
 
 section('reading ingredients and steps off a document you did not write');
