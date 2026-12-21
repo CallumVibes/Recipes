@@ -1026,11 +1026,19 @@ section('the list does not flash an empty cookbook on the way in');
   ok('switching cookbook goes back to loading, not to an empty list',
     /recipes: \[\], diag: null, screen: 'loading'/.test(html));
 
-  /* And the count row only exists while something is hiding recipes, so it
-   * is not a permanent strip between the header and the search box. */
-  ok('the count appears only when the list is narrowed',
-    /screen === 'list' && narrowed\(recipes, query, meal\)/.test(html));
-  ok('and the total lives in the search placeholder instead',
+  /* And there is no count row at all. It restated what the list shows, and
+   * the version that appeared only while filtering shoved the list down on
+   * every chip tap — a strip that comes and goes is worse than one that
+   * stays. The total is in the search placeholder, the rest is on the
+   * chips, and nothing on this screen appears or disappears as you tap. */
+  ok('there is no count row', !/class="rcount"/.test(html));
+  /* Including in the fixture, which kept rendering "24 recipes" after the
+   * row was deleted — the third time it has drifted from the component. */
+  ok('and none in the preview fixture',
+    !/class="rcount"/.test(readFileSync('tools/preview.js', 'utf8')));
+  ok('which draws the chips instead',
+    /const chips = \(active = ''\) =>/.test(readFileSync('tools/preview.js', 'utf8')));
+  ok('the total lives in the search placeholder',
     /Search \$\{recipes\.length\} recipes by name/.test(html));
 }
 
@@ -1074,10 +1082,17 @@ section('the course chips cannot strand a recipe');
   ok('the empty state clears the search and the chip',
     /setQ\(''\); actions\.setMeal\(''\);/.test(html));
 
-  /* The count has to follow whatever is hiding recipes. "28 recipes" under
-   * an active chip would read as the whole cookbook. */
-  ok('the count is told about the chip', /countLabel\(recipes, query, meal\)/.test(html));
-  ok('and counts what is actually shown', /const shown = narrow\(recipes, query, meal\)\.length/.test(html));
+  /* Each chip counts what it would show, against whatever the search has
+   * already left — so the numbers follow as you type rather than claiming
+   * the whole cookbook. */
+  ok('a chip counts what it would show',
+    /const chipCount = \(key\) => narrow\(recipes, q, key\)\.length/.test(html));
+  ok('and counts after the search, not before it',
+    /narrow\(recipes, q, key\)/.test(html) && !/narrow\(recipes, '', key\)/.test(html));
+
+  /* A chip that would show nothing is disabled rather than removed, or the
+   * row reshuffles under your thumb while you are typing. */
+  ok('an empty chip is disabled, not dropped', /disabled=\$\{n === 0\}/.test(html));
 
   /* One row, scrolling sideways. Wrapped, a cookbook with every course in it
    * pushes the first card off a phone screen. */

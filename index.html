@@ -74,7 +74,6 @@
   header h1 { font-size:1.15rem; margin:0; font-weight:600; letter-spacing:-.01em;
                overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .dot { width:.6rem; height:.6rem; border-radius:50%; background:var(--faint); flex:none; }
-  .rcount { margin:-.1rem 0 .7rem; font-size:.78rem; color:var(--soft); }
   .hspacer { flex:1; min-width:0; }
   .statusbtn { display:flex; align-items:center; gap:.4rem; flex:none; background:none;
                border:0; padding:.5rem .3rem; margin:-.5rem 0; cursor:pointer; color:var(--soft); }
@@ -111,6 +110,10 @@
   .chips button { flex:none; min-height:2.2rem; padding:.3rem .7rem; border-radius:1rem;
                   font-size:.85rem; color:var(--soft); }
   .chips button.on { background:var(--ink); color:var(--paper); border-color:var(--ink); }
+  .chips button[disabled] { opacity:.4; }
+  /* Quieter than the label: the word is what you are choosing, the number is
+     only how much of it there is. */
+  .chips .n { opacity:.55; font-variant-numeric:tabular-nums; }
 
   .searchbar { position:relative; margin:0 0 .7rem; }
   .searchbar input { width:100%; padding-right:2.6rem; }
@@ -495,7 +498,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.82';</script>
+<script>window.__BUILD = '2026-12-21.83';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2520,18 +2523,6 @@ function narrow(recipes, query, meal) {
   return searching ? filterRecipes(byMeal, query) : byMeal;
 }
 
-/* "12 of 28" whenever anything is hiding recipes, whether that is the search
- * box or a chip. A bare "12 recipes" under an active filter would read as the
- * whole cookbook and quietly mislead. */
-const narrowed = (recipes, query, meal) => narrow(recipes, query, meal).length !== recipes.length;
-
-function countLabel(recipes, query, meal) {
-  const total = recipes.length;
-  const shown = narrow(recipes, query, meal).length;
-  if (shown === total) return `${total} recipe${total === 1 ? '' : 's'}`;
-  return `${shown} of ${total}`;
-}
-
 function Header({ status, screen, timers, updateReady, cookbookName, cookbookCount, pantryUrl, nsec,
                  recipes, query, meal, showPantryLink }) {
   const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
@@ -2566,14 +2557,11 @@ function Header({ status, screen, timers, updateReady, cookbookName, cookbookCou
       ${updateReady ? html`<button class="pill updatepill" onClick=${actions.applyUpdate}>Update ready</button>` : null}
       <${TimerPills} timers=${timers} />
     </header>
-    ${/* Only while something is hiding recipes. "28 recipes" over the whole
-         list was a permanent row restating what the list already shows, and
-         it sat between the header rule and the search box looking like a
-         third toolbar. The total still appears, in the search placeholder,
-         where it costs no height. "12 of 28" is the part worth a line, and
-         it only exists while a chip or a search is on. */''}
-    ${screen === 'list' && narrowed(recipes, query, meal)
-      ? html`<p class="rcount">${countLabel(recipes, query, meal)}</p>` : null}`;
+    ${/* No count row. It said "28 recipes" over the whole list, which
+         restates what the list shows, and once it appeared only while
+         filtering it shoved everything down on every chip tap — a strip
+         that comes and goes is worse than one that stays. The numbers are
+         on the chips now, where the row already exists and nothing moves. */''}`;
 }
 
 /* Shown instead of Setup when the cookbook list should have been there and was
@@ -2923,6 +2911,14 @@ function List({ recipes, status, query, meal }) {
    * switched to one that never had any — must not leave the list filtered to
    * nothing with no way back. */
   const course = chips.some((c) => c.key === meal) ? meal : '';
+
+  /* Each chip says how many it would show, counted against whatever the
+   * search has already left — type "vegan" and the numbers follow. It is
+   * the answer the count row was reaching for, in the row that already
+   * exists, so nothing appears or disappears as you tap. A chip that would
+   * show nothing is disabled rather than hidden, so the row does not
+   * reshuffle under your thumb mid-search. */
+  const chipCount = (key) => narrow(recipes, q, key).length;
   const kept = narrow(recipes, q, course);
   const keep = kept.length === recipes.length ? null : new Set(kept);
   const visible = keep ? rows.filter((x) => keep.has(x.r)) : rows;
@@ -2943,11 +2939,15 @@ function List({ recipes, status, query, meal }) {
       ${showChips ? html`
         <div class="chips" role="group" aria-label="Filter by course">
           <button class=${course ? '' : 'on'} aria-pressed=${!course}
-            onClick=${() => actions.setMeal('')}>All</button>
-          ${chips.map((c) => html`
+            onClick=${() => actions.setMeal('')}>All <span class="n">${chipCount('')}</span></button>
+          ${chips.map((c) => {
+            const n = chipCount(c.key);
+            return html`
             <button key=${c.key} class=${course === c.key ? 'on' : ''}
-              aria-pressed=${course === c.key}
-              onClick=${() => actions.setMeal(course === c.key ? '' : c.key)}>${c.label}</button>`)}
+              aria-pressed=${course === c.key} disabled=${n === 0}
+              onClick=${() => actions.setMeal(course === c.key ? '' : c.key)}
+              >${c.label} <span class="n">${n}</span></button>`;
+          })}
         </div>` : null}
 
       ${recipes.length === 0

@@ -55,7 +55,18 @@ const header = (back, state = 'on') => `<header>${back ? '<button class="ghost">
   `${back ? '' : '<button class="ghost sharebtn">Share</button>'}` +
   `<button class="statusbtn"><span class="dot ${state}"></span>` +
   `${state === 'on' ? '' : `<span class="statusword">${state === 'pending' ? 'syncing' : 'offline'}</span>`}` +
-  `</button></header>${back ? '' : '<p class="rcount">24 recipes</p>'}`;
+  `</button></header>`;
+
+/* The chips the list now carries, with their counts. There is no count row
+   any more — the numbers live here, so a fixture still showing "24 recipes"
+   renders a screen the app cannot produce. */
+const chips = (active = '') => `<div class="chips">` +
+  [['', 'All', 28], ['breakfast', 'Breakfast', 3], ['dinner', 'Mains', 9],
+   ['side', 'Sides', 4], ['dessert', 'Puddings', 6], ['snack', 'Snacks', 0]]
+    .map(([key, label, n]) =>
+      `<button class="${active === key ? 'on' : ''}"${n === 0 ? ' disabled' : ''}>` +
+      `${label} <span class="n">${n}</span></button>`).join('') +
+  `</div>`;
 const page = (body) => `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><style>${style}</style>
 <style>*,*::before,*::after{animation:none!important;transition:none!important}</style></head>
@@ -79,9 +90,10 @@ const card = (title, sub, fav, nopic, level) => `<div class="card rcard pic">
 
 const SCREENS = {
   list: app(header(false) + `<div class="searchbar">
-    <input type="search" placeholder="Search by name, meal, tag or ingredient" value="lentil" />
+    <input type="search" placeholder="Search 28 recipes by name, meal, tag or ingredient" value="lentil" />
     <button class="clearq" aria-label="Clear search">&times;</button>
   </div>
+  ` + chips('dinner') + `
   <div class="auto-cols">
     ${card('1-Bowl Vegan Chocolate Cake', '10 ingredients &middot; 8 steps &middot; serves 4 &middot; dessert, vegan')}
     ${card('Easy Vegan Naan', '13 ingredients &middot; 12 steps &middot; serves 6 &middot; vegan naan, side, snack, indian-inspired, vegan')}
