@@ -904,6 +904,49 @@ section('stored names survived the rename');
   ok('no screen still says box', visible.length === 0, visible.slice(0, 3).join(' | '));
 }
 
+section('the stylesheet refers only to things that exist');
+{
+  /* Two bugs, both silent, both already made once.
+   *
+   * A colour: `color: var(--bg)` where the palette has no --bg. The
+   * declaration is dropped, the text inherits --ink, and a selected button
+   * renders black on black. There is a comment in index.html recording this
+   * happening before — recorded as prose, never as a rule, so it happened
+   * again the next time someone typed --bg from memory.
+   *
+   * And a keyword: renaming "box" to "cookbook" across the app replaced
+   * `box-sizing: border-box` with `border-cookbook`, and `-webkit-box` with
+   * `-webkit-cookbook`. The global border-box reset stopped applying, so
+   * every padded element was wider than intended, and the line clamping on
+   * recipe cards stopped working and clipped text mid-word instead.
+   *
+   * CSS fails silently by design: an unknown property or value is skipped,
+   * not reported. Nothing but a rule like this will catch either. */
+  const style = html.match(/<style>([\s\S]*?)<\/style>/);
+  ok('there is a stylesheet', !!style);
+  const css = (style ? style[1] : '').replace(/\/\*[\s\S]*?\*\//g, ' ');
+
+  /* Declared in the stylesheet, or set inline on an element — .noshot takes
+   * its hue that way, from the recipe title. Both count. */
+  const declared = new Set([...html.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
+  const used = new Set([...css.matchAll(/var\((--[\w-]+)/g)].map((m) => m[1]));
+  const undeclared = [...used].filter((v) => !declared.has(v));
+  ok('every custom property used is declared', undeclared.length === 0, undeclared.join(' '));
+
+  /* "cookbook" is this app's word for a collection of recipes. It is not a
+   * CSS keyword and can never legitimately appear in one, so its presence
+   * in a declaration means a rename went somewhere it should not have. */
+  const inCss = [...css.matchAll(/^[^{}]*\b(cookbook)\b[^{}]*$/gim)]
+    .map((m) => m[0].trim()).filter((l) => l.includes(':'));
+  ok('no CSS declaration contains the word cookbook', inCss.length === 0, inCss.join(' | '));
+
+  /* The two the rename actually broke, named so a regression says which. */
+  ok('the global border-box reset is intact', /box-sizing:\s*border-box/.test(css));
+  ok('line clamping still has its display and orient',
+    (css.match(/display:\s*-webkit-box\b/g) || []).length
+      === (css.match(/-webkit-line-clamp/g) || []).length);
+}
+
 section('nothing leaves this device in the clear');
 {
   /* The promise the app makes is that a cookbook is readable only by someone
