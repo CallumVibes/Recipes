@@ -1,0 +1,62 @@
+# Every suite, on every push.
+#
+# This did not exist until it was looked for. The repo had workflows to
+# deploy the worker, check the vendored Pantry copy and bundle dependencies,
+# and nothing that ran the tests — so 400-odd tests and 360-odd static rules
+# only ran when someone remembered to run them locally. In a project whose
+# whole method is "pin the property so it cannot regress", that left the
+# rules enforced by habit.
+#
+# No path filter on purpose. The suite takes seconds, and a filter is one
+# more thing that can be wrong in a way nobody notices.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      # Two commits, so the build-bump check below can see what changed.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # SKIP_DRIFT because comparing against Pantry needs that repo checked
+      # out; the Pantry CRDT drift workflow does it properly and on its own.
+      - name: Run every suite
+        run: SKIP_DRIFT=1 ./run-tests.sh
+
+      # check-app asserts __BUILD and CACHE_VERSION match each other. It
+      # cannot see that they were bumped at all, and a shipped change with
+      # the old build leaves installed tablets on the previous shell —
+      # silently, because everything still works, just not the new version.
+      - name: A shipped change must bump the build
+        if: github.event_name == 'push'
+        run: |
+          set -eu
+          shipped=$(git diff --name-only HEAD^ HEAD -- \
+            index.html sw.js crdt.js cooking.js importer.js install.js \
+            nav.js pantry.js settings.js vision.js manifest.webmanifest vendor/)
+          if [ -z "$shipped" ]; then
+            echo "No shipped file changed — nothing to bump."
+            exit 0
+          fi
+          before=$(git show HEAD^:index.html | sed -n "s/.*__BUILD = '\([^']*\)'.*/\1/p")
+          after=$(sed -n "s/.*__BUILD = '\([^']*\)'.*/\1/p" index.html)
+          echo "changed: $(echo "$shipped" | tr '\n' ' ')"
+          echo "build:   $before -> $after"
+          if [ "$before" = "$after" ]; then
+            echo "::error::Shipped files changed but window.__BUILD is still $after."
+            echo "Bump it and CACHE_VERSION in sw.js to the same new value, or"
+            echo "installed tablets keep running the old shell."
+            exit 1
+          fi
