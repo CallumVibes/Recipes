@@ -507,7 +507,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-21.88';</script>
+<script>window.__BUILD = '2026-12-22.89';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -2914,9 +2914,13 @@ function List({ recipes, status, query, meal, fav }) {
     ingredients: ingredientsOf(r).length,
     steps: groupSteps(stepsOf(r)).length,
     hard: difficultyOf(r),
+    /* Read once here rather than twice in the card below — once to ask
+     * whether there is a picture and once for the src — and a third time
+     * for anyPictures. Validating a data URL means walking the whole thing. */
+    shot: imageOf(r),
   })), [recipes]);
 
-  const anyPictures = rows.some((x) => imageOf(x.r));
+  const anyPictures = rows.some((x) => x.shot);
   const searchable = recipes.length >= SEARCH_FROM;
 
   /* Chips come from the cookbook, not from a fixed list: a Breakfast chip on
@@ -3005,13 +3009,13 @@ function List({ recipes, status, query, meal, fav }) {
               <p>${q.trim() ? html`Nothing matches “${q}”` : `Nothing under ${chipLabel}`}${course && q.trim() ? ` under ${chipLabel}` : ''}.</p>
               <button onClick=${() => { setQ(''); actions.setMeal(''); actions.setFav(false); }}>Show all ${recipes.length}</button>
             </div>`
-          : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps, hard }) => html`
+          : html`<div class="auto-cols">${visible.map(({ r, ingredients, steps, hard, shot }) => html`
             <div class="card rcard ${anyPictures ? 'pic' : ''}" key=${r.id} role="button" tabIndex="0"
               onClick=${() => actions.open(r.id)}
               onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); actions.open(r.id); } }}>
               ${anyPictures
-                ? (imageOf(r)
-                    ? html`<img class="shot" src=${imageOf(r)} alt="" loading="lazy" />`
+                ? (shot
+                    ? html`<img class="shot" src=${shot} alt="" loading="lazy" />`
                     : html`<span class="noshot" aria-hidden="true"
                         style=${`--h:${tileFor(r.title?.v).hue}`}>${tileFor(r.title?.v).initial}</span>`)
                 : null}
@@ -3080,13 +3084,15 @@ function PantryLink({ pantryUrl, nsec }) {
 
 function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl, nsec }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
+  const hero = imageOf(recipe);
   const ings = ingredientsOf(recipe);
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
   return html`
     <div class="card">
       <div class="headrow">
-        ${imageOf(recipe)
-          ? html`<img class="hero" src=${imageOf(recipe)} alt="" />`
+        ${/* Once, not twice: validating a data URL walks the whole string. */''}
+        ${hero
+          ? html`<img class="hero" src=${hero} alt="" />`
           : html`<span class="hero noshot" aria-hidden="true"
               style=${`--h:${tileFor(recipe.title?.v).hue};font-size:2.6rem`}>${tileFor(recipe.title?.v).initial}</span>`}
         <div class="grow titlerow">

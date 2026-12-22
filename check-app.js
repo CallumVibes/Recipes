@@ -1084,6 +1084,28 @@ section('favourites rise inside a course, not in the whole cookbook');
     /favouritesFirst\(kept\)/.test(html));
 }
 
+section('the list reads each picture once');
+{
+  /* imageOf validates the whole data URL, so a picture is tens of thousands
+   * of characters walked per call. The card used to call it twice — once to
+   * ask whether there was one, once for the src — with a third pass for
+   * anyPictures. It is read once, into the row memo, alongside the other
+   * per-recipe work that is already kept off the keystroke path. */
+  ok('the picture is read in the row memo', /shot: imageOf\(r\),/.test(html));
+  ok('and the card uses that, not another call',
+    /\{ r, ingredients, steps, hard, shot \}/.test(html)
+      && /src=\$\{shot\}/.test(html));
+  ok('anyPictures reads the same row, not the recipe again',
+    /rows\.some\(\(x\) => x\.shot\)/.test(html));
+  ok('and the detail view reads its picture once too',
+    /const hero = imageOf\(recipe\);/.test(html) && /src=\$\{hero\}/.test(html));
+
+  /* Nothing in the list should call it per render any more. */
+  const list = html.slice(html.indexOf('function List('), html.indexOf('function View('));
+  ok('no imageOf call survives in the list render',
+    !/imageOf\(/.test(list.replace(/shot: imageOf\(r\),/, '')));
+}
+
 section('the favourites star');
 {
   /* Appears only once more than one recipe is starred. With a single star

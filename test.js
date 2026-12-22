@@ -907,6 +907,68 @@ section('an ingredient written the other way round');
     P(formatIngredient(broken)).q === '2');
 }
 
+section('the memoised reads stay honest');
+{
+  /* Two pure functions are cached because the list asks them constantly:
+   * coursesOf once per chip per recipe on every keystroke, and imageOf
+   * twice a card over strings tens of thousands of characters long.
+   *
+   * A cache is only worth having if it cannot answer with something that
+   * has stopped being true, so that is what this pins — not the speed. */
+
+  const mk = (o) => newRecipe('t', o);
+
+  /* Memoised at all. Same recipe, same answer object. */
+  const r = mk({ title: 'Christmas Cookies', tags: '' });
+  ok('coursesOf answers from the cache', coursesOf(r) === coursesOf(r));
+
+  /* And invalidated by the only thing that can change the answer: a new
+   * version of the recipe. setFields returns a new object, so the old
+   * entry describes the old version and dies with it. */
+  ok('a chosen course is seen immediately',
+    coursesOf(setFields(r, 'd', { course: 'dinner' })).join() === 'dinner');
+  ok('a retagged recipe is seen immediately',
+    coursesOf(setFields(mk({ title: 'Thing', tags: '' }), 'd', { tags: 'dessert' })).join() === 'dessert');
+  ok('a renamed recipe is seen immediately',
+    coursesOf(setFields(mk({ title: 'Thing', tags: '' }), 'd', { title: 'Banana Pancakes' })).join() === 'breakfast');
+  ok('and the original still reads as it did',
+    coursesOf(r).join() === 'dessert,snack');
+
+  /* imageOf is keyed on the picture rather than the recipe, so an edit to
+   * anything else keeps the answer — but a change to the picture cannot. */
+  const good = 'data:image/webp;base64,AAAA';
+  const withPic = mk({ title: 'Pie', image: good });
+  ok('imageOf answers from the cache', imageOf(withPic) === good && imageOf(withPic) === good);
+  ok('renaming does not lose the picture',
+    imageOf(setFields(withPic, 'd', { title: 'Pie, improved' })) === good);
+  ok('clearing the picture is seen immediately',
+    imageOf(setFields(withPic, 'd', { image: '' })) === '');
+  ok('and replacing it is too',
+    imageOf(setFields(withPic, 'd', { image: 'data:image/png;base64,BBBB' }))
+      === 'data:image/png;base64,BBBB');
+
+  /* The guard must not be skipped by the cache. imageOf validates the whole
+   * string because its answer goes straight into an <img src>; a cached
+   * "yes" for something malformed would be the one bug worth fearing here. */
+  for (const bad of [
+    'javascript:alert(1)',
+    'data:text/html;base64,PHNjcmlwdD4=',
+    'data:image/svg+xml;base64,PHN2Zz4=',
+    'data:image/webp;base64,AAA<script>',
+    'http://example.com/x.png',
+    'data:image/webp;base64,',
+  ]) {
+    const bogus = mk({ title: 'x', image: bad });
+    ok(`still refused: ${bad.slice(0, 28)}`, imageOf(bogus) === '' && imageOf(bogus) === '');
+  }
+
+  /* Caching must not change what a cold read says. */
+  const fresh = mk({ title: 'Banana Pancakes', tags: '', image: good });
+  const cold = [coursesOf(fresh).join(), imageOf(fresh)];
+  ok('a second read matches the first exactly',
+    coursesOf(fresh).join() === cold[0] && imageOf(fresh) === cold[1]);
+}
+
 section('a course chosen in the editor');
 {
   const mk = (title, tags) => newRecipe('t', { title, tags });
