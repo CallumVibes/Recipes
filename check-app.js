@@ -1084,6 +1084,48 @@ section('favourites rise inside a course, not in the whole cookbook');
     /favouritesFirst\(kept\)/.test(html));
 }
 
+section('a cookbook is stored one recipe at a time');
+{
+  /* It used to be one record holding every recipe, so an edit rewrote the
+   * collection and a cold start rewrote it once per arriving event — a sync
+   * of twenty-nine recipes wrote the whole cookbook twenty-nine times. Fine
+   * for a small box, wrong for one that fills up over years. */
+  ok('an edit writes one recipe and the head',
+    /_persistRecipe\(next\.id\)/.test(html) && /_persistRecipe\(incoming\.id\)/.test(html));
+  ok('and the head no longer carries the recipes',
+    /_persist\(\) \{\s*saveHead\(this\.cookbookId, \{\s*at: this\.at/.test(html)
+      && !/saveHead\([^)]*cookbook: this\.cookbook/.test(html));
+
+  /* Reading a cookbook must not read the others. There may be several on a
+   * device and the point of this change is that they get large. */
+  ok('recipes are read by key range, not by filtering the store',
+    /IDBKeyRange\.bound\(lo, hi\)/.test(html));
+
+  /* The migration's safety is entirely in its order: every recipe stored
+   * before the old blob is cleared, so an interruption loses nothing. */
+  const mig = /async function migrateSnapshot[\s\S]*?\n\}/.exec(html);
+  ok('there is a migration', !!mig);
+  ok('it writes the recipes before it rewrites the head',
+    !!mig && mig[0].indexOf('saveRecipeRecord') < mig[0].indexOf('saveHead'));
+  ok('and the loader can read a half-migrated cookbook',
+    /assembleCookbook\(records, snap\?\.cookbook\)/.test(html));
+
+  /* The schema bump must not drop what v1 stored. */
+  ok('the upgrade only adds stores, never replaces them',
+    /if \(!d\.objectStoreNames\.contains\('boxes'\)\)/.test(html)
+      && /if \(!d\.objectStoreNames\.contains\('recipes'\)\)/.test(html));
+  ok('and the database version went up', /indexedDB\.open\(DBN, 2\)/.test(html));
+
+  ok('removing a cookbook clears its recipes', /dropCookbookRecords\(/.test(html));
+
+  /* Recipes with no head is not a shape we write, but it is what a crash
+   * between the two writes leaves, and the recipes are the part worth
+   * keeping — a lost dirty set costs a republish, a skipped cookbook looks
+   * like the recipes are gone. */
+  ok('a cookbook loads from records even with no head',
+    /if \(snap \|\| records\.length\)/.test(html));
+}
+
 section('the list reads each picture once');
 {
   /* imageOf validates the whole data URL, so a picture is tens of thousands

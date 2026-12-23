@@ -507,7 +507,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-22.89';</script>
+<script>window.__BUILD = '2026-12-23.90';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -631,6 +631,7 @@ import {
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
+import { recipeKey, recipeRange, splitSnapshot, assembleCookbook, needsMigration, headOf } from './store.js';
 import { backFrom } from './nav.js';
 import {
   visionRequest, readVisionResponse, deriveAuthSecret, signRequest, DEFAULT_VISION_MODEL, MAX_PAGES,
@@ -736,8 +737,18 @@ let _db;
 function db() {
   if (_db) return _db;
   _db = new Promise((res, rej) => {
-    const r = indexedDB.open(DBN, 1);
-    r.onupgradeneeded = () => { r.result.createObjectStore('boxes'); r.result.createObjectStore('meta'); };
+    const r = indexedDB.open(DBN, 2);
+    /* v2 adds 'recipes', one record per recipe, keyed `<cookbookId>:<id>`.
+     * createObjectStore throws if it already exists, so each is guarded —
+     * onupgradeneeded runs for a fresh database and for a v1 upgrade alike,
+     * and the v1 data in 'boxes' is left exactly where it is. It is read and
+     * split on first load; see migrateSnapshot. */
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      if (!d.objectStoreNames.contains('boxes')) d.createObjectStore('boxes');
+      if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
+      if (!d.objectStoreNames.contains('recipes')) d.createObjectStore('recipes');
+    };
     r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
   });
   return _db;
@@ -780,8 +791,46 @@ const markHadCookbooks = () => { try { localStorage.setItem(HAD_COOKBOOKS, '1');
 const everHadCookbooks = () => { try { return localStorage.getItem(HAD_COOKBOOKS) === '1'; } catch { return false; } };
 const setMeta = (k, v) => idb('meta', 'readwrite', (s) => s.put(v, k));
 const delMeta = (k) => idb('meta', 'readwrite', (s) => s.delete(k));
-const loadSnap = (id) => idb('boxes', 'readonly', (s) => s.get(id));
-const saveSnap = (id, snap) => idb('boxes', 'readwrite', (s) => s.put(snap, id));
+const loadHead = (id) => idb('boxes', 'readonly', (s) => s.get(id));
+const saveHead = (id, head) => idb('boxes', 'readwrite', (s) => s.put(head, id));
+
+/* One recipe. This is the write that used to be the whole cookbook. */
+const saveRecipeRecord = (cookbookId, r) =>
+  idb('recipes', 'readwrite', (s) => s.put(r, recipeKey(cookbookId, r.id)));
+
+/* Every recipe of one cookbook, by key range rather than by reading the
+ * store and filtering — the other cookbooks on this device may be large. */
+async function loadRecipeRecords(cookbookId) {
+  const [lo, hi] = recipeRange(cookbookId);
+  return (await idb('recipes', 'readonly',
+    (s) => s.getAll(IDBKeyRange.bound(lo, hi)))) || [];
+}
+
+/* Removing a cookbook left its snapshot behind before this, so dead
+ * cookbooks accumulated quietly. They accumulate faster one record per
+ * recipe, so removal clears them now. */
+const dropCookbookRecords = (cookbookId) => {
+  const [lo, hi] = recipeRange(cookbookId);
+  return Promise.all([
+    idb('recipes', 'readwrite', (s) => s.delete(IDBKeyRange.bound(lo, hi))),
+    idb('boxes', 'readwrite', (s) => s.delete(cookbookId)),
+  ]);
+};
+
+/* Moving a v1 cookbook to v2, once, on the first load after the change.
+ *
+ * Order matters and is the whole safety argument: every recipe is written to
+ * its own record FIRST, and only once all of them are stored is the old blob
+ * cleared. Interrupted at any point, the next load finds the records that
+ * made it plus an old blob that still holds everything — assembleCookbook
+ * prefers the records and fills the gaps from the blob, so nothing is lost
+ * and the migration simply finishes. */
+async function migrateSnapshot(cookbookId, snap) {
+  const { head, recipes } = splitSnapshot(snap);
+  for (const r of recipes) await saveRecipeRecord(cookbookId, r);
+  await saveHead(cookbookId, head);
+  return head;
+}
 
 /* --- identity + encryption ------------------------------------------------ */
 function identityFrom(sk) {
@@ -881,14 +930,20 @@ class RecipeSync {
     this.clientId = (await getMeta('clientId')) || (await (async () => {
       const c = newClientId(); await setMeta('clientId', c); return c;
     })());
-    const snap = await loadSnap(this.cookbookId);
-    if (snap) {
-      this.cookbook = snap.cookbook || {};
-      this.at = snap.at || {};
-      this.bytes = snap.bytes || {};
-      for (const id of snap.dirty || []) this.dirty.add(id);
-      if (snap.pantry) { this.pantry = { ...this.pantry, ...snap.pantry }; observePantry(this.pantry.state); }
-      if (snap.settings) { this.settings = { ...this.settings, ...snap.settings }; observeSettings(this.settings.doc); }
+    let snap = await loadHead(this.cookbookId);
+    if (needsMigration(snap)) snap = await migrateSnapshot(this.cookbookId, snap);
+    const records = await loadRecipeRecords(this.cookbookId);
+    /* Records without a head is not a shape we write, but it is the shape a
+     * crash between the two leaves behind, and the recipes are the part
+     * worth saving — a lost dirty set costs a republish, a skipped cookbook
+     * looks like the recipes are gone. */
+    if (snap || records.length) {
+      this.cookbook = assembleCookbook(records, snap?.cookbook);
+      this.at = snap?.at || {};
+      this.bytes = snap?.bytes || {};
+      for (const id of snap?.dirty || []) this.dirty.add(id);
+      if (snap?.pantry) { this.pantry = { ...this.pantry, ...snap.pantry }; observePantry(this.pantry.state); }
+      if (snap?.settings) { this.settings = { ...this.settings, ...snap.settings }; observeSettings(this.settings.doc); }
       // Pull the clock past everything we restored, or an edit made in the
       // first millisecond after a cold start can lose to our own old write.
       for (const r of Object.values(this.cookbook)) observeRecipe(r);
@@ -978,7 +1033,7 @@ class RecipeSync {
     this.cookbook[incoming.id] = merged;
     if (!prev) this.stats.recipes++;
     if (ev.created_at > (this.at[incoming.id] || 0)) this.at[incoming.id] = ev.created_at;
-    if (changed || senderBehind) this._persist();
+    if (changed || senderBehind) this._persistRecipe(incoming.id);
     if (senderBehind) {
       this.stats.healed++;
       this.log(`peer behind on ${incoming.id} — republishing`);
@@ -1146,7 +1201,7 @@ class RecipeSync {
     this.cookbook[next.id] = next;
     this.dirty.add(next.id);
     this.emit();
-    this._persist();
+    this._persistRecipe(next.id);
     this._schedule();
   }
 
@@ -1209,12 +1264,23 @@ class RecipeSync {
     this.emit();
   }
 
+  /* The head: clocks, sizes, the dirty set, the shopping list, the settings.
+   * Everything except the recipes, so it stays small however the cookbook
+   * grows, and writing it on every change costs little. */
   _persist() {
-    saveSnap(this.cookbookId, {
-      cookbook: this.cookbook, at: this.at, bytes: this.bytes, dirty: [...this.dirty],
+    saveHead(this.cookbookId, {
+      at: this.at, bytes: this.bytes, dirty: [...this.dirty],
       pantry: this.pantry,
       settings: this.settings,
     });
+  }
+
+  /* One recipe and the head. This is what an edit writes now, instead of the
+   * whole collection. */
+  _persistRecipe(id) {
+    const r = this.cookbook[id];
+    if (r) saveRecipeRecord(this.cookbookId, r);
+    this._persist();
   }
 
   diagnostics() {
@@ -2093,6 +2159,11 @@ const actions = {
     const cookbook = cookbooks.find((b) => b.id === id);
     if (!cookbook) return;
     cookbooks = cookbooks.filter((b) => b.id !== id);
+    /* Its cached recipes go too. They were left behind before, so removed
+     * cookbooks sat in storage forever; one record per recipe makes that
+     * pile up faster. Nothing is lost that the key cannot restore — the
+     * relays still hold it, which is what the sheet warns about. */
+    try { await dropCookbookRecords(`${nip19.decode(cookbook.id).data}:recipes`); } catch {}
     if (!cookbooks.length) {
       activeCookbookId = null;
       await persistCookbooks();

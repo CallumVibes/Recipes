@@ -21,7 +21,7 @@ if [ -z "$SKIP_DRIFT" ]; then
     echo 'SKIP (set PANTRY_SRC)'
   fi
 fi
-for suite in test.js importer.test.js pantry.test.js cooking.test.js nav.test.js vision.test.js settings.test.js install.test.js \
+for suite in test.js importer.test.js pantry.test.js cooking.test.js nav.test.js store.test.js vision.test.js settings.test.js install.test.js \
              worker/recipe-proxy.test.js check-app.js; do
   printf '%-28s ' "$suite"
   node "$suite" | grep -E '^(PASS|FAIL)' || { node "$suite"; exit 1; }
