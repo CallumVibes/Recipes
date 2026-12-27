@@ -87,32 +87,14 @@ async function device() {
 /** Add a recipe through the editor, as a person would. */
 /* `full` adds ingredients and steps. A recipe with no steps has no "Start
  * cooking" button, so anything that walks into cook mode needs one. */
-/* "Wait for a condition, never for a duration." A sleep after Save passed on
- * an idle machine and dropped the edit on a busy one, which is the harness
- * inventing the very bug it is here to catch. Ask the database instead: the
- * record is on disk when the title is in the recipes store. */
-async function persisted(pg, text) {
-  await pg.waitFor(`"${text}" to be written to IndexedDB`, (t) => new Promise((res) => {
-    const r = indexedDB.open('recipebox', 2);
-    r.onsuccess = () => {
-      const d = r.result;
-      let tx;
-      try { tx = d.transaction('recipes', 'readonly'); } catch { return res(false); }
-      const rq = tx.objectStore('recipes').getAll();
-      rq.onsuccess = () => res(JSON.stringify(rq.result || []).includes(t));
-      rq.onerror = () => res(false);
-    };
-    r.onerror = () => res(false);
-  }), { timeout: 15000, arg: text });
-}
 
 async function addRecipe(pg, title, { full = false } = {}) {
   await pg.evaluate(() => document.querySelector('.fab').click());
   await pg.waitFor('the editor', () => !!document.querySelector('[aria-label="Course"]'));
-  await pg.type('input[placeholder="Tomato and red lentil soup"]', title);
+  await setField(pg, 'input[placeholder="Tomato and red lentil soup"]', title);
   if (full) {
-    await pg.type('textarea[placeholder^="2 tbsp olive oil"]', '1 onion, diced\n200g red lentils');
-    await pg.type('textarea[placeholder^="Heat the oil"]', 'Soften the onion.\nAdd the lentils.\nSimmer 25 minutes.');
+    await setField(pg, 'textarea[placeholder^="2 tbsp olive oil"]', '1 onion, diced\n200g red lentils');
+    await setField(pg, 'textarea[placeholder^="Heat the oil"]', 'Soften the onion.\nAdd the lentils.\nSimmer 25 minutes.');
   }
   await pg.evaluate(() => document.querySelector('[aria-label="Course"] button').click());
   await pg.waitFor('Save to be allowed', () => {
@@ -125,13 +107,45 @@ async function addRecipe(pg, title, { full = false } = {}) {
   await pg.waitFor(`"${title}" in the list`,
     (t) => [...document.querySelectorAll('h3')].some((h) => h.textContent.includes(t)),
     { timeout: 10000, arg: title });
-  await persisted(pg, title);
+  await onList(pg);
 }
 
 const titles = (pg) => pg.evaluate(() =>
   [...document.querySelectorAll('h3')].map((h) => h.textContent.trim()));
 
+/* Type, then check it stuck, and type again if it did not.
+ *
+ * The editor seeds its draft from state after it mounts, so a value typed in
+ * the gap is overwritten and Save then reads a blank title — saveDraft treats
+ * a blank recipe as a cancel and goes back without creating anything. On a
+ * loaded machine that happened often enough to look like random data loss. */
+async function setField(pg, selector, value) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    await pg.type(selector, value);
+    try {
+      await pg.waitFor(`${selector} to hold its value`,
+        (a) => document.querySelector(a.sel)?.value === a.v,
+        { timeout: 1500, every: 100, arg: { sel: selector, v: value } });
+      return;
+    } catch { /* overwritten by a re-render; type it again */ }
+  }
+  throw new Error(`could not get a value to stick in ${selector}`);
+}
+
 async function reopen(pg) {
+  /* A short settle before navigating, and the one duration in this file.
+   *
+   * mutate() starts its IndexedDB write synchronously, but a reload can abort
+   * a transaction that has not committed, and the harness was racing it — a
+   * recipe would be missing after a reopen perhaps one run in twenty, which
+   * reads exactly like the data loss these tests exist to catch.
+   *
+   * The commit is not observable from here without harm: a probe connection
+   * that opens this database competes with the writes being measured, and if
+   * it wins the race to create it, it creates it with no object stores at all
+   * and breaks the app outright. Both were tried. Waiting is the honest
+   * option, so it waits, and says why. */
+  await new Promise((r) => setTimeout(r, 600));
   await pg.goto(origin + '/');
   await booted(pg);
 }
@@ -266,11 +280,12 @@ await check('offline: open, read, cook, edit, reopen', async (pg) => {
       document.querySelector('input[placeholder="Tomato and red lentil soup"]')?.value || ''),
     { timeout: 10000 });
   // type() selects the field first, so give it the whole new title.
-  await pg.type('input[placeholder="Tomato and red lentil soup"]', 'Airplane Mode Dahl, edited');
+  await setField(pg, 'input[placeholder="Tomato and red lentil soup"]', 'Airplane Mode Dahl, edited');
   await pg.evaluate(() => {
     [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save').click();
   });
-  await persisted(pg, 'Airplane Mode Dahl, edited');
+  await pg.waitFor('the edited title on the recipe page',
+    () => /Airplane Mode Dahl, edited/.test(document.body.textContent || ''), { timeout: 10000 });
   await reopen(pg);
   await pg.waitFor('the offline edit after reopening',
     () => [...document.querySelectorAll('h3')].some((h) => /Dahl, edited/.test(h.textContent)),
