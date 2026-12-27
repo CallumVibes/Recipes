@@ -21,8 +21,28 @@ if [ -z "$SKIP_DRIFT" ]; then
     echo 'SKIP (set PANTRY_SRC)'
   fi
 fi
+# Last, because it is the slowest by a wide margin and needs a real browser:
+# it drives Chrome over the DevTools protocol against a local server that can
+# be cut off mid-request. SKIP_BROWSER=1 where there is no Chrome.
+run_browser() {
+  if [ -n "$SKIP_BROWSER" ]; then
+    printf '%-28s ' 'browser offline'; echo 'SKIP (SKIP_BROWSER)'; return 0
+  fi
+  if [ ! -x /usr/bin/google-chrome ] && ! command -v google-chrome >/dev/null 2>&1; then
+    printf '%-28s ' 'browser offline'; echo 'SKIP (no chrome)'; return 0
+  fi
+  printf '%-28s ' 'browser offline'
+  if node tests/browser-offline.mjs >/tmp/browser-offline.log 2>&1; then
+    echo PASS
+  else
+    echo FAIL; tail -30 /tmp/browser-offline.log; exit 1
+  fi
+}
+
 for suite in test.js importer.test.js pantry.test.js cooking.test.js nav.test.js store.test.js vision.test.js settings.test.js install.test.js \
              worker/recipe-proxy.test.js check-app.js; do
   printf '%-28s ' "$suite"
   node "$suite" | grep -E '^(PASS|FAIL)' || { node "$suite"; exit 1; }
 done
+
+run_browser

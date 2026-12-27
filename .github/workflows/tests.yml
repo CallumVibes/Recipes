@@ -32,8 +32,21 @@ jobs:
 
       # SKIP_DRIFT because comparing against Pantry needs that repo checked
       # out; the Pantry CRDT drift workflow does it properly and on its own.
+      # SKIP_BROWSER here because the browser suite gets its own step below,
+      # where a missing Chrome is a failure rather than a quiet skip.
       - name: Run every suite
-        run: SKIP_DRIFT=1 ./run-tests.sh
+        run: SKIP_DRIFT=1 SKIP_BROWSER=1 ./run-tests.sh
+
+      # The offline behaviour this pins can only be tested in a real browser:
+      # a dropped IndexedDB connection, a half-downloaded service worker
+      # update, and a cold start with the server refusing to answer. Chrome is
+      # preinstalled on the GitHub runner; if it ever is not, this must fail
+      # rather than skip, or the suite silently stops running.
+      - name: Offline behaviour, in a browser
+        run: |
+          set -eu
+          command -v google-chrome >/dev/null || { echo "::error::no Chrome on the runner"; exit 1; }
+          CHROME=$(command -v google-chrome) node tests/browser-offline.mjs
 
       # check-app asserts __BUILD and CACHE_VERSION match each other. It
       # cannot see that they were bumped at all, and a shipped change with
