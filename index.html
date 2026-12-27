@@ -507,7 +507,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-23.90';</script>
+<script>window.__BUILD = '2026-12-27.1';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -736,7 +736,8 @@ const DBN = 'recipebox';
 let _db;
 function db() {
   if (_db) return _db;
-  _db = new Promise((res, rej) => {
+  let mine;
+  mine = new Promise((res, rej) => {
     const r = indexedDB.open(DBN, 2);
     /* v2 adds 'recipes', one record per recipe, keyed `<cookbookId>:<id>`.
      * createObjectStore throws if it already exists, so each is guarded —
@@ -749,18 +750,52 @@ function db() {
       if (!d.objectStoreNames.contains('meta')) d.createObjectStore('meta');
       if (!d.objectStoreNames.contains('recipes')) d.createObjectStore('recipes');
     };
-    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+    /* iOS closes the connection out from under a backgrounded tab. Cached
+     * forever, the dead handle made every later save fail silently, so drop
+     * it the moment it goes and let the next call open a fresh one. Only the
+     * handle this promise owns is cleared — a newer one is not ours to drop. */
+    r.onsuccess = () => {
+      const d = r.result;
+      d.onclose = () => { if (_db === mine) _db = null; };
+      d.onversionchange = () => { try { d.close(); } catch {} if (_db === mine) _db = null; };
+      res(d);
+    };
+    /* A failed open must not be remembered either, or one bad moment at
+     * startup locks the app out of its own data for the rest of the session. */
+    r.onerror = () => { if (_db === mine) _db = null; rej(r.error); };
+    r.onblocked = () => { if (_db === mine) _db = null; rej(new Error('indexedDB open blocked')); };
   });
+  _db = mine;
   return _db;
 }
+
+/* One transaction, retried once on a fresh connection.
+ *
+ * Two rules worth keeping. A write is done when the TRANSACTION completes,
+ * not when the request reports success: on iOS a request can report success
+ * and the transaction still abort as the connection drops, which is exactly
+ * how edits went missing. And any failure invalidates the cached handle, so
+ * the retry gets a new one rather than the corpse that just failed. */
+async function runTx(store, mode, fn) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const d = await db();
+      return await new Promise((res, rej) => {
+        const tx = d.transaction(store, mode);
+        const rq = fn(tx.objectStore(store));
+        tx.oncomplete = () => res(rq ? rq.result : undefined);
+        tx.onerror = tx.onabort = () =>
+          rej(tx.error || (rq && rq.error) || new Error('transaction aborted'));
+      });
+    } catch (e) {
+      if (_db) _db = null;
+      if (attempt) throw e;
+    }
+  }
+}
 async function idb(store, mode, fn) {
-  try {
-    const d = await db();
-    return await new Promise((res, rej) => {
-      const rq = fn(d.transaction(store, mode).objectStore(store));
-      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
-    });
-  } catch (e) { console.warn('[idb]', e); return undefined; }
+  try { return await runTx(store, mode, fn); }
+  catch (e) { console.warn('[idb]', e); return undefined; }
 }
 const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
 
@@ -772,11 +807,10 @@ const getMeta = (k) => idb('meta', 'readonly', (s) => s.get(k));
  * had one. This read says which of the two happened. */
 async function readMeta(k) {
   try {
-    const d = await db();
-    const value = await new Promise((res, rej) => {
-      const rq = d.transaction('meta', 'readonly').objectStore('meta').get(k);
-      rq.onsuccess = () => res(rq.result); rq.onerror = () => rej(rq.error);
-    });
+    /* Same retry as every other read. A dropped connection here used to read
+     * as an empty store, which is the difference between "your cookbooks are
+     * loading" and a setup screen offering to start over. */
+    const value = await runTx('meta', 'readonly', (s) => s.get(k));
     return { ok: true, value };
   } catch (e) { console.warn('[idb:read]', k, e); return { ok: false, error: String(e && e.message || e) }; }
 }
@@ -2614,8 +2648,13 @@ function narrow(recipes, query, meal, fav) {
 
 function Header({ status, screen, timers, updateReady, cookbookName, cookbookCount, pantryUrl, nsec,
                  recipes, query, meal, showPantryLink }) {
-  const cls = status.error ? 'off' : status.pending ? 'pending' : status.online ? 'on' : 'off';
-  const label = status.error ? 'error' : status.pending ? 'syncing' : status.online ? 'synced' : 'offline';
+  /* Offline beats pending, in that order and not the other way round. With
+   * unsent edits and no network this used to read "syncing", which is a claim
+   * about something that cannot be happening — in a supermarket or a kitchen
+   * with the wifi down it is the one moment the label has to be trusted. The
+   * edits are safe either way; "offline" says so without pretending. */
+  const cls = status.error ? 'off' : !status.online ? 'off' : status.pending ? 'pending' : 'on';
+  const label = status.error ? 'error' : !status.online ? 'offline' : status.pending ? 'syncing' : 'synced';
   return html`
     <header>
       ${screen !== 'list' && screen !== 'setup'

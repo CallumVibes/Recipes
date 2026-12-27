@@ -1303,5 +1303,47 @@ section('everything the page calls, the page can reach');
   ok('nothing is called that was never imported', missing.length === 0, missing.join(', '));
 }
 
+section('offline reliability');
+{
+  /* Comments stripped: each rule below forbids something its own comment has
+   * to name, and an unstripped rule fires on its own documentation. */
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const sw = strip(readFileSync('sw.js', 'utf8'));
+  const app = strip(html);
+
+  /* A cached IndexedDB handle outlives the connection on iOS, so a save after
+   * the tab was backgrounded went nowhere. Pin the recovery, not the shape of
+   * it: the handle must be dropped somewhere, and a transaction must be able
+   * to run again afterwards. */
+  ok('a closed database drops the cached handle', /onclose\s*=/.test(app) && /_db = null/.test(app));
+  ok('a failed open is not remembered', (app.match(/_db = null/g) || []).length >= 2);
+  /* The bug was counting a write as done on request success while the
+   * transaction went on to abort. Pin the commit, not the helper's name. */
+  ok('a write waits for the transaction to commit', /oncomplete\s*=/.test(app));
+  ok('an aborted transaction is a failure', /onabort\s*=/.test(app));
+
+  /* A half-downloaded version used to take over and then delete the only
+   * working copy. Pin that something is awaited all-or-nothing before
+   * skipWaiting — allSettled alone cannot fail an install. */
+  ok('the service worker has a required set', /REQUIRED_ASSETS/.test(sw));
+  ok('the required set is all-or-nothing', /Promise\.all\(/.test(sw));
+  for (const need of ['./index.html', './vendor/deps.js']) {
+    ok(`${need} is required, not optional`,
+      new RegExp(`REQUIRED_ASSETS[\\s\\S]*?'${need.replace(/[.\/]/g, '\\$&')}'[\\s\\S]*?\\]`).test(sw));
+  }
+
+  /* Loaded on demand, so cacheFirst only ever cached it after first use — and
+   * activate wipes that cache on every version bump, which took QR sharing
+   * offline one release later. */
+  ok('vendor/qrcode.js is in the shell', sw.includes("'./vendor/qrcode.js'"));
+
+  /* "syncing" with no network is a claim about something that cannot be
+   * happening. Whatever carries it, offline has to be tested before pending. */
+  const label = app.match(/const label = status\.[^;]+;/);
+  ok('the status label is honest offline', !!label
+    && label[0].indexOf('online') < label[0].indexOf('pending'),
+    label ? label[0] : 'no status label found');
+}
+
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
 process.exit(fail === 0 ? 0 : 1);
