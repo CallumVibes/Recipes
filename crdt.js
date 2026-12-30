@@ -819,6 +819,77 @@ export function formatIngredient(ing, factor = 1) {
   return [q, ing.u, ing.n].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
 }
 
+/* ---- a recipe as plain text, for sending to someone ---------------------- */
+
+/* Sent to a person, not to a device: plain text that reads the same in a
+ * message, an email or a note, with no markdown and no app required at the
+ * other end.
+ *
+ * **It must never carry the share link.** That link holds the cookbook's
+ * secret key, and this is for sending one recipe to someone outside the
+ * household — a friend who should get the stew, not the stew, the shopping
+ * list and the ability to rewrite both. Text only, and a test pins it.
+ *
+ * Quantities take the same `factor` the screen is showing, so a recipe scaled
+ * to "cooking for 8" sends the list for 8 rather than silently reverting to
+ * what the recipe was written for. Ingredients come through quantityLabel so
+ * the sent line reads exactly like the line on screen.
+ *
+ * `steps` takes either plain strings or the { text, label } shape groupSteps
+ * produces; section labels become their own heading line and the numbering
+ * runs straight through them, as it does on the recipe page. */
+export function recipeShareText(recipe = {}, opts = {}) {
+  const parts = opts.parts || 'both';
+  const factor = typeof opts.scale === 'number' && opts.scale > 0 ? opts.scale : 1;
+  const wantIngredients = parts === 'both' || parts === 'ingredients';
+  const wantMethod = parts === 'both' || parts === 'method';
+
+  const title = String(recipe.title == null ? '' : recipe.title).trim();
+  const ings = Array.isArray(recipe.ingredients) ? recipe.ingredients : [];
+  const steps = Array.isArray(recipe.steps) ? recipe.steps : [];
+  const out = [];
+
+  if (title) out.push(title);
+
+  /* Scaling is the whole reason this line matters: without it a halved or
+   * doubled list arrives with no sign that it is not the original. */
+  const servings = Number(recipe.servings);
+  if (wantIngredients && Number.isFinite(servings) && servings > 0) {
+    const n = formatQty(servings * factor);
+    if (n) out.push(`Serves ${n}`);
+  }
+
+  if (wantIngredients && ings.length) {
+    out.push('', 'Ingredients');
+    for (const ing of ings) {
+      if (!ing || typeof ing !== 'object') continue;
+      const name = String(ing.n == null ? '' : ing.n).trim();
+      if (!name) continue;
+      const q = quantityLabel(ing, factor);
+      out.push(`- ${q ? `${q} ${name}` : name}`);
+    }
+  }
+
+  if (wantMethod && steps.length) {
+    out.push('', 'Method');
+    let n = 0;
+    let shown = '';
+    for (const raw of steps) {
+      const step = typeof raw === 'string' ? { text: raw, label: '' } : (raw || {});
+      const text = String(step.text == null ? '' : step.text).trim();
+      if (!text) continue;
+      const label = String(step.label == null ? '' : step.label).trim();
+      if (label && label !== shown) { out.push('', label); shown = label; }
+      out.push(`${++n}. ${text}`);
+    }
+  }
+
+  const notes = String(recipe.notes == null ? '' : recipe.notes).trim();
+  if (parts === 'both' && notes) out.push('', 'Notes', notes);
+
+  return out.join('\n').trim();
+}
+
 /* ---- how hard a recipe looks -------------------------------------------- */
 
 /* Cookbooks print a difficulty and recipe sites almost never do, so for the

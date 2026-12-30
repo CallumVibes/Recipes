@@ -130,6 +130,16 @@ async function newPage(conn, { } = {}) {
         await new Promise((r) => setTimeout(r, every));
       }
     },
+    /* A picture of the page, for looking at a screen rather than asserting
+     * about it. Returns base64 PNG. */
+    async screenshot() {
+      const r = await call('Page.captureScreenshot', { format: 'png' });
+      return r.data;
+    },
+    async setViewport(width, height) {
+      await call('Emulation.setDeviceMetricsOverride',
+        { width, height, deviceScaleFactor: 2, mobile: true });
+    },
     text: (sel) => page.evaluate((s) => document.querySelector(s)?.textContent ?? null, sel),
     /* Real typing. Setting .value and dispatching an event looks right and
      * is not: a controlled Preact input re-renders from its own state and

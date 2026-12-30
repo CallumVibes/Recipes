@@ -9,7 +9,7 @@
  * No orientation lock and no share target yet; neither is needed by the
  * harness. Bump CACHE_VERSION to push a new shell to installed clients.
  */
-const CACHE_VERSION = '2026-12-27.1';
+const CACHE_VERSION = '2026-12-30.1';
 const SHELL = `shell-${CACHE_VERSION}`;
 /* Kept, unversioned, only so that activate does not delete a cache older
  * clients may still be reading from mid-update. Nothing is written to it now

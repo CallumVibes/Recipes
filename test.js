@@ -12,6 +12,7 @@ import {
   parseIngredientLine, formatIngredient, normaliseFractions, quantityLabel,
   parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
   coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses, favouritesFirst,
+  recipeShareText,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -1176,6 +1177,70 @@ section('overriding how hard a recipe looks');
 
   ok('a backup of a counted recipe carries no override',
     exportRecipes([newRecipe('a', { title: 'Toast' })]).recipes[0].difficulty === '');
+}
+
+
+section('a recipe as plain text, for sending to someone');
+{
+  const r = {
+    title: 'Vegan Stew',
+    servings: 6,
+    ingredients: [
+      { q: '3', u: 'tbsp', n: 'Olive Oil' },
+      { q: '1', u: '', n: 'Medium Onion (Chopped)' },
+      { q: '480', u: 'g', n: 'Cremini Mushrooms' },
+    ],
+    steps: [{ text: 'Soften the onion.', label: '' }, { text: 'Add the stock.', label: 'For the sauce' }],
+    notes: 'Freezes well.',
+  };
+
+  const both = recipeShareText(r);
+  ok('the title leads', both.split('\n')[0] === 'Vegan Stew');
+  ok('ingredients are listed', both.includes('- 3 tbsp Olive Oil'));
+  ok('the method is numbered', both.includes('1. Soften the onion.'));
+  ok('notes come along with the full recipe', both.includes('Freezes well.'));
+
+  const ing = recipeShareText(r, { parts: 'ingredients' });
+  ok('ingredients only leaves the method out', !ing.includes('Soften the onion.'), ing);
+  ok('ingredients only still has the ingredients', ing.includes('480g Cremini Mushrooms'));
+  ok('ingredients only leaves the notes out', !ing.includes('Freezes well.'));
+
+  const method = recipeShareText(r, { parts: 'method' });
+  ok('method only leaves the ingredients out', !method.includes('Olive Oil'), method);
+  ok('method only keeps the section heading', method.includes('For the sauce'));
+  ok('numbering runs through a section heading', method.includes('2. Add the stock.'));
+  ok('method only drops the serving count',
+    !/Serves/.test(method), method);
+
+  /* The screen is showing doubled quantities; sending the original list
+     would be wrong in a way the reader cannot see. */
+  const doubled = recipeShareText(r, { parts: 'ingredients', scale: 2 });
+  ok('quantities follow the servings control', doubled.includes('- 6 tbsp Olive Oil'), doubled);
+  ok('the serving count follows too', doubled.includes('Serves 12'), doubled);
+  ok('units stay tight where they are tight', doubled.includes('960g Cremini Mushrooms'));
+
+  /* The one that matters. The cookbook's share link carries the secret key;
+     this goes to people outside the household, so it carries words only. */
+  const key = 'nsec1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq';
+  const leaky = recipeShareText({ ...r, title: 'Stew' }, { parts: 'both' });
+  ok('no key, link or fragment is ever in the text',
+    !/nsec|npub|https?:|#/.test(leaky), leaky);
+  ok('a key pasted into a recipe field is not a reason to send one',
+    !recipeShareText({ title: 'X', ingredients: [], steps: [], notes: '' },
+      { parts: 'both' }).includes(key));
+
+  ok('an empty recipe sends nothing rather than a bare heading',
+    recipeShareText({ title: '', ingredients: [], steps: [] }) === '');
+  ok('a title with no content is just the title',
+    recipeShareText({ title: 'Toast', ingredients: [], steps: [] }) === 'Toast');
+  ok('plain-string steps work as well as grouped ones',
+    recipeShareText({ title: 'T', steps: ['Boil it.'] }, { parts: 'method' }).includes('1. Boil it.'));
+  ok('an unknown serving count says nothing about servings',
+    !/Serves/.test(recipeShareText({ title: 'T', ingredients: [{ q: '1', u: '', n: 'egg' }] })));
+  ok('a blank ingredient name is skipped',
+    !recipeShareText({ title: 'T', ingredients: [{ q: '1', u: 'g', n: '  ' }] }).includes('- 1g'));
+  ok('rubbish in the ingredient array cannot throw',
+    typeof recipeShareText({ title: 'T', ingredients: [null, 'x', 7] }) === 'string');
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

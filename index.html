@@ -136,6 +136,7 @@
   .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
   .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
   .titlerow h2 { flex:1; }
+  .sharebtn { padding:.25rem .5rem; margin-left:-.5rem; font-size:.85rem; }
   /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
      and a ragged row of cards is harder to read than a cropped one. */
   .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
@@ -219,6 +220,17 @@
            padding:1.1rem 1.1rem calc(1.1rem + env(safe-area-inset-bottom));
            max-height:88vh; overflow:auto; box-shadow:0 -.5rem 2rem #0003; }
   .sheet h2 { margin:.1rem 0 .8rem; font-size:1.1rem; }
+  /* Full-width targets with the explanation inside them, because the choice
+     between sending the shopping half and the whole recipe is made by
+     reading, not by aiming. */
+  .sharepicks { display:flex; flex-direction:column; gap:.5rem; margin-top:.4rem; }
+  .sharepick { display:flex; flex-direction:column; align-items:flex-start; gap:.15rem;
+               width:100%; text-align:left; padding:.7rem .85rem; min-height:3.1rem;
+               background:var(--card); border:1px solid var(--line); border-radius:var(--r-md);
+               font:inherit; color:inherit; cursor:pointer; }
+  .sharepick:active { background:var(--line); }
+  .sharepick .pickname { font-weight:500; }
+  .sharepick .hint { margin:0; }
   .cbrow { display:flex; align-items:center; gap:.4rem; padding:.35rem 0;
             border-bottom:1px solid var(--line); flex-wrap:wrap; }
   .cbrow .tick { width:1.2rem; color:var(--good); }
@@ -507,7 +519,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-27.1';</script>
+<script>window.__BUILD = '2026-12-30.1';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -629,6 +641,7 @@ import {
   fitRecipeToCap, COURSES, UNSORTED, coursesOf, asCourses,
   asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
+  recipeShareText,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
 import { recipeKey, recipeRange, splitSnapshot, assembleCookbook, needsMigration, headOf } from './store.js';
@@ -1355,7 +1368,7 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true,
-    photoPages: [], dishPhoto: '', shareOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    photoPages: [], dishPhoto: '', shareOpen: false, recipeShareOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     cookbooks: [], activeCookbookId: null, cookbookName: 'Recipes', cookbookSheet: false,
@@ -2473,6 +2486,28 @@ const actions = {
   closeHelp: () => store.set({ helpOpen: false }),
   openShare: () => store.set({ shareOpen: true }),
   closeShare: () => store.set({ shareOpen: false }),
+  openRecipeShare: () => store.set({ recipeShareOpen: true }),
+  closeRecipeShare: () => store.set({ recipeShareOpen: false }),
+
+  /* Send one recipe to a person. Text only, deliberately — see
+   * recipeShareText. The cookbook's own Share screen sends the link that
+   * carries the key; this sends words, and the two must not be confused.
+   *
+   * Same shape as nativeShare: the system sheet where there is one, the
+   * clipboard where there is not, and a cancelled share is a non-event. */
+  sendRecipeText: async (text, title) => {
+    store.set({ recipeShareOpen: false });
+    if (!text) return;
+    try {
+      if (navigator.share) { await navigator.share({ title: title || 'Recipe', text }); return; }
+      await navigator.clipboard.writeText(text);
+      showToast('Copied \u2014 paste it into a message');
+    } catch (e) {
+      if (String(e).includes('Abort')) return;
+      try { await navigator.clipboard.writeText(text); showToast('Copied'); }
+      catch { showToast('Couldn\u2019t share or copy that'); }
+    }
+  },
   copyLink: async () => {
     try { await navigator.clipboard.writeText(shareLink()); pushLog('share link copied'); }
     catch { pushLog('clipboard refused — the link is shown in diagnostics'); }
@@ -3192,12 +3227,65 @@ function PantryLink({ pantryUrl, nsec }) {
     </a>`;
 }
 
-function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl, nsec }) {
+/* Three ways to send one recipe to someone: the shopping half, the cooking
+ * half, or the lot.
+ *
+ * Both halves are offered because they go to different people at different
+ * moments — "here's what to buy" to whoever is passing the shop, "here's how
+ * I make it" to whoever asked for the recipe. One combined button would make
+ * the common case send twice what was wanted.
+ *
+ * Quantities follow the servings control, so what is sent is what is on
+ * screen. */
+function RecipeShareSheet({ recipe, ings, steps, scale, baseServings, onClose }) {
+  const title = recipe.title?.v || 'Recipe';
+  const build = (parts) => recipeShareText({
+    title,
+    servings: baseServings,
+    ingredients: ings,
+    steps,
+    notes: recipe.notes?.v || '',
+  }, { parts, scale });
+
+  const row = (parts, label, hint) => html`
+    <button class="sharepick" onClick=${() => actions.sendRecipeText(build(parts), title)}>
+      <span class="pickname">${label}</span>
+      <span class="hint">${hint}</span>
+    </button>`;
+
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) onClose();
+    }}>
+      <div class="sheet">
+        <div class="row" style="margin-bottom:.2rem">
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Send this recipe</h2>
+          <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
+        </div>
+        <div class="sharepicks">
+          ${ings.length ? row('ingredients', 'Ingredients',
+            baseServings ? `The shopping half, for ${Math.round(baseServings * scale)}` : 'The shopping half') : null}
+          ${steps.length ? row('method', 'Method', 'Just how it\u2019s made') : null}
+          ${ings.length && steps.length ? row('both', 'Full recipe', 'Everything, including your notes') : null}
+        </div>
+        ${/* Says what it does not do. The cookbook Share screen hands over the
+             key; this hands over words, and someone reaching for "share" may
+             well mean either. */''}
+        <p class="hint" style="margin:.7rem 0 0">
+          Sends plain text. To give someone the whole cookbook instead, use Share at the top.
+        </p>
+      </div>
+    </div>`;
+}
+
+function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pantryUrl: shoppingPantryUrl, nsec, shareOpen }) {
   if (!recipe) return html`<div class="empty">Gone.</div>`;
   const hero = imageOf(recipe);
   const ings = ingredientsOf(recipe);
   const steps = groupSteps(stepsOf(recipe));   // same grouping cooking mode uses
   return html`
+    ${shareOpen ? html`<${RecipeShareSheet} recipe=${recipe} ings=${ings} steps=${steps}
+        scale=${scale} baseServings=${baseServings} onClose=${actions.closeRecipeShare} />` : null}
     <div class="card">
       <div class="headrow">
         ${/* Once, not twice: validating a data URL walks the whole string. */''}
@@ -3206,7 +3294,15 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
           : html`<span class="hero noshot" aria-hidden="true"
               style=${`--h:${tileFor(recipe.title?.v).hue};font-size:2.6rem`}>${tileFor(recipe.title?.v).initial}</span>`}
         <div class="grow titlerow">
-        <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
+        ${/* Under the title, in the space the hero image leaves empty.
+             Beside Edit it wrapped the servings stepper onto its own line at
+             phone width, and on the title's line it cost the title its line.
+             Here it crowds nothing and is still the first thing under the
+             name of the recipe you are looking at. */''}
+        <div class="grow">
+          <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
+          <button class="ghost sharebtn" onClick=${actions.openRecipeShare}>Share</button>
+        </div>
         <button class="star ${recipe.favourite?.v ? 'on' : ''}"
           aria-label=${recipe.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
           aria-pressed=${!!recipe.favourite?.v}
@@ -3871,6 +3967,7 @@ function App() {
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} fav=${s.fav} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
+        shareOpen=${s.recipeShareOpen}
         pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'edit' ? html`<${Edit} editing=${s.editing} isNew=${s.isNew} />` : null}
     ${s.screen === 'import' ? html`<${Import} proxyUrl=${s.proxyUrl} pantryUrl=${s.pantryUrl} importBusy=${s.importBusy}

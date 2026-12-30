@@ -1303,6 +1303,26 @@ section('everything the page calls, the page can reach');
   ok('nothing is called that was never imported', missing.length === 0, missing.join(', '));
 }
 
+section('sending one recipe');
+{
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const app = strip(html);
+
+  /* The cookbook's Share screen hands over a link carrying the secret key.
+   * Sending one recipe goes to people outside the household, so it must hand
+   * over words and nothing else. Pin the absence, narrowly: the body of the
+   * action that does the sending, not the file, which is full of legitimate
+   * links. */
+  const body = app.match(/sendRecipeText:[\s\S]*?\n  \},/);
+  ok('the recipe-sending action exists', !!body);
+  if (body) {
+    ok('sending a recipe never attaches a url', !/\burl\b/.test(body[0]), body[0].slice(0, 200));
+    ok('sending a recipe never reaches for the share link', !/shareLink/.test(body[0]));
+    ok('sending a recipe never reaches for a key', !/nsec|sk\b|identity/.test(body[0]));
+  }
+  ok('the share text is built by the tested function', /recipeShareText\(/.test(app));
+}
+
 section('offline reliability');
 {
   /* Comments stripped: each rule below forbids something its own comment has
