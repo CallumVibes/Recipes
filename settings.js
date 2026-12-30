@@ -12,7 +12,10 @@
  */
 import { reg, mergeReg, observe } from './crdt.js';
 
-export const SETTINGS_FIELDS = ['proxyUrl', 'visionModel', 'pantryUrl'];
+/* 'suggestions' is 'off' or absent-meaning-on. Household state like the rest
+ * of these, so turning the dinner suggestions off for a cookbook turns them
+ * off on every device holding that key — the same contract proxyUrl has. */
+export const SETTINGS_FIELDS = ['proxyUrl', 'visionModel', 'pantryUrl', 'suggestions'];
 const MISSING = { v: '', t: 0, c: '' };
 
 export const EMPTY_SETTINGS = {};

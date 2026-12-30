@@ -140,6 +140,33 @@
      it read as a label rather than a control — the same mistake "on list"
      made once, and for the same reason: a word on its own does not look
      like something you can press. */
+  .tonight { display:block; width:100%; text-align:left; margin:.1rem 0 .7rem;
+             padding:.6rem .8rem; min-height:2.8rem; background:var(--card);
+             border:1px solid var(--edge); border-radius:var(--r-md);
+             font:inherit; color:inherit; }
+  .tonight .tsub { display:block; font-size:.78rem; color:var(--soft); margin-top:.1rem; }
+  .picks { display:flex; flex-direction:column; gap:.5rem; margin-top:.4rem; }
+  .pick { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap;
+          padding:.6rem .7rem; background:var(--card); border:1px solid var(--line);
+          border-radius:var(--r-md); }
+  .pick .pbody { flex:1 1 9rem; min-width:0; display:flex; flex-direction:column;
+                 align-items:flex-start; gap:.1rem; }
+  .pick .popen { display:flex; flex-direction:column; align-items:flex-start; gap:.1rem;
+                 background:none; border:0; padding:0; min-height:auto;
+                 font:inherit; color:inherit; text-align:left; }
+  .pick .forawhile { background:none; border:0; padding:.15rem 0; min-height:auto;
+                     font:inherit; font-size:.76rem; color:var(--faint);
+                     text-decoration:underline; }
+  .pick .ptitle { font-weight:500; font-size:1.02rem; }
+  .pick .why { font-size:.8rem; color:var(--soft); }
+  .pick .nope { flex:none; background:none; border:1px solid var(--edge);
+                border-radius:var(--r-sm); color:var(--soft); font-size:.76rem;
+                padding:.3rem .5rem; min-height:2rem; }
+  .snoozebar { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
+               padding:.45rem .7rem; margin:.5rem 0 0; border:1px dashed var(--edge);
+               border-radius:var(--r-md); font-size:.82rem; color:var(--soft); }
+  .snoozebar button { background:none; border:0; padding:.2rem 0; min-height:auto;
+                      font:inherit; color:var(--ink); text-decoration:underline; }
   .sharebtn { padding:.35rem .7rem; min-height:2.1rem; border:1px solid var(--edge);
               border-radius:var(--r-md); background:none; color:var(--soft);
               font-size:.82rem; white-space:nowrap; }
@@ -525,7 +552,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-30.2';</script>
+<script>window.__BUILD = '2026-12-30.3';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -647,7 +674,7 @@ import {
   fitRecipeToCap, COURSES, UNSORTED, coursesOf, asCourses,
   asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
-  recipeShareText,
+  recipeShareText, dinnerPool, mains, pickThree, isSnoozed, snoozedUntilOf, snoozeUntil,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
 import { recipeKey, recipeRange, splitSnapshot, assembleCookbook, needsMigration, headOf } from './store.js';
@@ -1374,11 +1401,12 @@ const store = (() => {
     screen: 'loading', recipes: [], editing: null, diag: null, logs: [],
     status: { online: false, pending: false }, identity: null, setupError: '',
     persisted: null, recoverReason: '', recoverDetail: '', showPantryLink: true,
-    photoPages: [], dishPhoto: '', shareOpen: false, recipeShareOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
+    photoPages: [], dishPhoto: '', shareOpen: false, recipeShareOpen: false, tonightOpen: false, scanOpen: false, helpOpen: false, scale: 1, servings: null, baseServings: null, cameFrom: null, viewing: null, returnTo: 'list', toast: null, toastAction: null,
     updateReady: false, importMode: 'link',
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     cookbooks: [], activeCookbookId: null, cookbookName: 'Recipes', cookbookSheet: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
+    suggestions: '',
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
     proxyUrl: '', pantryUrl: '', query: '', meal: '', fav: false, importBusy: false, importError: '', importNote: '',
@@ -1741,7 +1769,11 @@ async function adopt(skHex) {
       const p = settingValue(doc, 'proxyUrl');
       const m = settingValue(doc, 'visionModel');
       const pu = settingValue(doc, 'pantryUrl');
+      const sg = settingValue(doc, 'suggestions');
       const patch = {};
+      /* Unlike the others, '' is a real answer here and means "on" — so this
+       * one adopts a change in either direction rather than only a value. */
+      if (sg !== store.get().suggestions) { patch.suggestions = sg; setMeta('suggestions', sg); }
       if (p && p !== store.get().proxyUrl) { patch.proxyUrl = p; setMeta('proxyUrl', p); }
       if (m && m !== store.get().visionModel) { patch.visionModel = m; setMeta('visionModel', m); }
       if (pu && pu !== store.get().pantryUrl) { patch.pantryUrl = pu; setMeta('pantryUrl', pu); }
@@ -1873,6 +1905,7 @@ async function boot() {
   store.set({
     proxyUrl: (await getMeta('proxyUrl')) || '',
     pantryUrl: (await getMeta('pantryUrl')) || '',
+    suggestions: (await getMeta('suggestions')) || '',
     /* Device-local, unlike the other settings. Whether you want a way through
      * to the shopping list on your own screen is not a fact about the
      * household, and syncing it would hide the link on everyone's phone
@@ -2243,6 +2276,21 @@ const actions = {
     sync.mutate(id, (r, c) => setFavourite(r, c, on));
     showToast(on ? 'Added to favourites' : 'Removed from favourites');
   },
+  /* Boredom, recorded when it is felt, rather than inferred from a history
+   * that cannot be collected: nobody opens cook mode for a meal they know,
+   * so there is no honest record of what was actually cooked. One tap at the
+   * moment the suggestion is wrong says more than any log would. */
+  snooze: (id) => {
+    const cur = sync.cookbook[id];
+    if (!cur) return;
+    sync.mutate(id, (r, c) => setFields(r, c, { snoozedUntil: snoozeUntil() }));
+    showToast(`Not suggested for three weeks \u2014 ${cur.title?.v || 'that recipe'}`);
+  },
+  unsnooze: (id) => {
+    if (!sync.cookbook[id]) return;
+    sync.mutate(id, (r, c) => setFields(r, c, { snoozedUntil: 0 }));
+    showToast('Back in the suggestions');
+  },
   deleteDraft: (id) => {
     const title = sync.cookbook[id]?.title?.v || 'That recipe';
     sync.mutate(id, (cur, c) => (cur ? markDeleted(cur, c) : null));
@@ -2492,6 +2540,14 @@ const actions = {
   closeHelp: () => store.set({ helpOpen: false }),
   openShare: () => store.set({ shareOpen: true }),
   closeShare: () => store.set({ shareOpen: false }),
+  setSuggestions: (on) => {
+    const v = on ? '' : 'off';
+    store.set({ suggestions: v });
+    setMeta('suggestions', v);
+    sync.setSetting('suggestions', v);          // household state, like the proxy
+  },
+  openTonight: () => store.set({ tonightOpen: true }),
+  closeTonight: () => store.set({ tonightOpen: false }),
   openRecipeShare: () => store.set({ recipeShareOpen: true }),
   closeRecipeShare: () => store.set({ recipeShareOpen: false }),
 
@@ -2675,6 +2731,13 @@ function CookbookSheet({ cookbooks: all, activeCookbookId: active }) {
  * its own would be a lie next to three visible cards, so say both. */
 const isFavourite = (r) => !!r.favourite?.v;
 
+/* "20 Jan", in the reader's own locale. A snooze is three weeks long, so the
+ * year is noise and the day of the week tells nobody anything. */
+const snoozeDate = (ms) => {
+  try { return new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }); }
+  catch { return 'later'; }
+};
+
 /* Favourites appear once there is more than one of them. With a single star
  * the sort has already put it at the top of the list, so a filter would be a
  * control that saves no scrolling at all. */
@@ -2781,7 +2844,7 @@ function Recover({ reason, detail }) {
  * Bold lead-in and a sentence, ruled off, rather than headings — it is read
  * by scanning for the one line you need, not from the top.
  */
-function HelpSheet({ showPantryLink, onClose }) {
+function HelpSheet({ showPantryLink, suggestions, onClose }) {
   return html`
     <div class="sheet-overlay" onClick=${(e) => {
       if (e.target.classList.contains('sheet-overlay')) onClose();
@@ -2834,6 +2897,16 @@ function HelpSheet({ showPantryLink, onClose }) {
           <input type="checkbox" checked=${showPantryLink}
             onChange=${(e) => actions.setShowPantryLink(e.target.checked)} />
           <span>Show the Pantry link</span>
+        </label>
+
+        <p><strong>What\u2019s for dinner.</strong> Offers three of your mains at
+          random, to rule out rather than choose from. Unlike the Pantry link
+          above, this one is part of the cookbook \u2014 turning it off turns it
+          off on every device sharing this cookbook.</p>
+        <label class="toggle">
+          <input type="checkbox" checked=${suggestions !== 'off'}
+            onChange=${(e) => actions.setSuggestions(e.target.checked)} />
+          <span>Suggest a dinner</span>
         </label>
 
         <div class="credit">
@@ -3043,13 +3116,22 @@ function Setup({ setupError }) {
 // Below this many recipes the cookbook fits on a screen and a search field is
 // just something else to look at.
 const SEARCH_FROM = 8;
+/* Below this the cookbook has no decision problem worth a button. Counted
+ * against the mains the cookbook holds, never against what is left after
+ * snoozing — see mains(). */
+const SUGGEST_FROM = 8;
 
 /* Screens swap by state rather than by navigation, so the list unmounts when
  * a recipe opens and comes back scrolled to the top. On a tablet holding a
  * real cookbook that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, query, meal, fav }) {
+function List({ recipes, status, query, meal, fav, suggestions, tonightOpen }) {
+  /* Hidden below a handful of recipes rather than needing to be switched
+   * off: a cookbook that small has no decision problem, and a feature that
+   * does not appear until it is useful beats one you have to go and
+   * disable. Off is explicit; anything else, including unset, is on. */
+  const suggestOn = suggestions !== 'off' && mains(recipes).length >= SUGGEST_FROM;
   const q = query;
   const setQ = actions.setQuery;
 
@@ -3117,6 +3199,8 @@ function List({ recipes, status, query, meal, fav }) {
 
   return html`
     <div>
+      ${tonightOpen && suggestOn
+        ? html`<${TonightSheet} recipes=${recipes} onClose=${actions.closeTonight} />` : null}
       ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
       ${searchable ? html`
         <div class="searchbar">
@@ -3127,8 +3211,21 @@ function List({ recipes, status, query, meal, fav }) {
             onClick=${() => setQ('')}>×</button>` : null}
         </div>` : null}
 
+      ${/* Outside the chips block, which hides itself when the cookbook has
+           only one course — a cookbook of nothing but mains is exactly the
+           one this button is for. Under the search rather than beside the
+           chips because the chips are a which-of-these and this is not one
+           of them. Reachable at any hour on purpose: the decision wants
+           making before anybody is hungry, and a button you only find at
+           six has already lost. */''}
+      ${suggestOn ? html`
+        <button class="tonight" onClick=${actions.openTonight}>
+          <strong>What\u2019s for dinner?</strong>
+          <span class="tsub">Three from your mains, picked at random</span>
+        </button>` : null}
+
       ${showChips ? html`
-        <div class="chips" role="group" aria-label="Filter by course">
+      <div class="chips" role="group" aria-label="Filter by course">
           ${/* Left of All, and a toggle rather than another choice in the
                row: the courses are a what, this is a which-of-them, so it
                has to combine with them. Star plus Mains is the whole point
@@ -3233,6 +3330,84 @@ function PantryLink({ pantryUrl, nsec }) {
     </a>`;
 }
 
+/* Three of your mains, at random, to be ruled out rather than chosen.
+ *
+ * "Knock one out" and not "pick one" on purpose: asking a second person to
+ * choose is what produces "I don't mind", while vetoing is a low-stakes job
+ * anyone will do. The research note in the project has the reasoning.
+ *
+ * Nothing is scored, learned or remembered. With a self-curated cookbook,
+ * random IS the variety engine — it turns up the mains you own and have
+ * forgotten, and it cannot be confidently wrong about anything, which a
+ * ranking built on what the app can observe certainly would be. */
+function TonightSheet({ recipes, onClose }) {
+  const pool = useMemo(() => dinnerPool(recipes), [recipes]);
+  const [picks, setPicks] = useState(() => pickThree(pool));
+
+  /* Re-roll one card from what is left, so knocking one out never offers
+   * the same thing back or duplicates a card already on screen. */
+  const reroll = (id) => setPicks((cur) => {
+    const keep = cur.filter((r) => r.id !== id);
+    const seen = new Set(cur.map((r) => r.id));
+    const rest = pool.filter((r) => !seen.has(r.id));
+    const next = pickThree(rest, Math.random, 1);
+    return next.length ? [...keep.slice(0, 2), next[0]] : keep;
+  });
+
+  const why = (r) => {
+    const d = difficultyOf(r);
+    const secs = stepsOf(r).reduce((n, t) => n + (parseStepDuration(t) || 0), 0);
+    return secs ? `${d.label} \u00b7 about ${durationLabel(secs)}` : d.label;
+  };
+
+  return html`
+    <div class="sheet-overlay" onClick=${(e) => {
+      if (e.target.classList.contains('sheet-overlay')) onClose();
+    }}>
+      <div class="sheet">
+        <div class="row" style="margin-bottom:.2rem">
+          <h2 class="grow" style="margin:0;font-size:1.05rem">Knock one out</h2>
+          <button class="ghost" aria-label="Close" onClick=${onClose}>\u00d7</button>
+        </div>
+        ${picks.length === 0
+          ? html`<p class="hint" style="margin:.3rem 0 .2rem">
+              Nothing to suggest \u2014 either no recipes are filed under Mains, or
+              everything there is snoozed.</p>`
+          : html`
+            <p class="hint" style="margin:.1rem 0 .6rem">
+              ${picks.length === 1 ? 'One main' : `${picks.length === 2 ? 'Two' : 'Three'} of your mains`}.
+              Rule out what you don\u2019t fancy.
+            </p>
+            <div class="picks">
+              ${picks.map((r) => html`
+                <div class="pick" key=${r.id}>
+                  <div class="pbody">
+                    <button class="popen" onClick=${() => { onClose(); actions.open(r.id); }}>
+                      <span class="ptitle">${r.title?.v || '(untitled)'}</span>
+                      <span class="why">${why(r)}</span>
+                    </button>
+                    ${/* Knocking one out is not being bored of it: "not this"
+                         swaps the card now, the snooze keeps it away for three
+                         weeks. Two sizes because they are not equally common —
+                         side by side as equals they squeezed the title, which
+                         is the thing being chosen between. */''}
+                    <button class="forawhile" title="Stop suggesting this for three weeks"
+                      onClick=${() => { actions.snooze(r.id); reroll(r.id); }}>not for a while</button>
+                  </div>
+                  <button class="nope" onClick=${() => reroll(r.id)}>not this</button>
+                </div>`)}
+            </div>
+            <div class="row" style="margin-top:.8rem">
+              <button class="grow" onClick=${() => setPicks(pickThree(pool))}>Shuffle all three</button>
+              <button class="ghost" onClick=${() => {
+                const text = `What do you fancy?\n\n${picks.map((r) => `\u2022 ${r.title?.v || '(untitled)'}`).join('\n')}`;
+                actions.sendRecipeText(text, 'Dinner');
+              }}>Send these</button>
+            </div>`}
+      </div>
+    </div>`;
+}
+
 /* Three ways to send one recipe to someone: the shopping half, the cooking
  * half, or the lot.
  *
@@ -3318,6 +3493,16 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
         </div>
       </div>
 
+      ${/* Visible and reversible from the recipe itself. A snooze that only
+           lived in the suggester would be state you cannot see and cannot
+           undo, which is worse than no feature: the recipe would quietly
+           stop being offered with nothing on screen to explain it. Snooze
+           never hides a recipe — not from the list, not from search. */''}
+      ${isSnoozed(recipe) ? html`
+        <div class="snoozebar">
+          Not suggested until ${snoozeDate(snoozedUntilOf(recipe))}
+          <button onClick=${() => actions.unsnooze(recipe.id)}>bring it back</button>
+        </div>` : null}
       ${recipe.tags?.v ? html`<div class="meta" style="font-size:.82rem;color:var(--faint)">${recipe.tags.v}</div>` : null}
       ${/* Edit sits up here rather than beside Start cooking, where it was a
            second button to scroll past the whole recipe to reach. It is
@@ -3958,7 +4143,7 @@ function App() {
       updateReady=${s.updateReady} cookbookName=${s.cookbookName} cookbookCount=${s.cookbooks.length}
       pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec} showPantryLink=${s.showPantryLink}
       recipes=${s.recipes} query=${s.query} meal=${s.meal} />
-    ${s.helpOpen ? html`<${HelpSheet} showPantryLink=${s.showPantryLink}
+    ${s.helpOpen ? html`<${HelpSheet} showPantryLink=${s.showPantryLink} suggestions=${s.suggestions}
       onClose=${actions.closeHelp} />` : null}
     ${s.shareOpen ? html`<${ShareSheet} onClose=${actions.closeShare} />` : null}
     ${s.scanOpen ? html`<${ScanSheet} onClose=${actions.closeScan} />` : null}
@@ -3970,7 +4155,8 @@ function App() {
       ? html`<${InstallGate} joined=${s.joined} canPrompt=${s.canPrompt}
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
-    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} fav=${s.fav} />` : null}
+    ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} fav=${s.fav}
+        suggestions=${s.suggestions} tonightOpen=${s.tonightOpen} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         shareOpen=${s.recipeShareOpen}

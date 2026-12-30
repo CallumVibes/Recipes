@@ -49,13 +49,13 @@ export function mergeReg(a, b) {
  * That is the deliberate trade — element-wise would need a sequence CRDT, and
  * in a household the realistic conflict is "two people opened the same recipe",
  * not "two people edited step 4 simultaneously". Revisit if it ever bites. */
-export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'difficulty', 'course', 'deleted'];
+export const RECIPE_FIELDS = ['title', 'servings', 'tags', 'notes', 'ingredients', 'steps', 'image', 'favourite', 'difficulty', 'course', 'snoozedUntil', 'deleted'];
 const EMPTY_REG = { v: '', t: 0, c: '' };
 const MISSING = {
   ingredients: { v: [], t: 0, c: '' }, steps: { v: [], t: 0, c: '' },
   image: { v: '', t: 0, c: '' },
   favourite: { v: false, t: 0, c: '' }, difficulty: { v: '', t: 0, c: '' },
-  course: { v: '', t: 0, c: '' },
+  course: { v: '', t: 0, c: '' }, snoozedUntil: { v: 0, t: 0, c: '' },
   deleted: { v: false, t: 0, c: '' },
 };
 const field = (r, k) => r[k] || MISSING[k] || EMPTY_REG;
@@ -103,7 +103,7 @@ export function observeRecipe(r) {
  * not '1', '2' or '3' back to counted, which is what kept that bug harmless.
  * This stops junk being stored, synced to other devices and written into
  * backups; it is not what stops it being displayed. */
-const COERCE = { difficulty: asLevel, course: asCourses };
+const COERCE = { difficulty: asLevel, course: asCourses, snoozedUntil: asSnooze };
 
 export function setFields(r, c, patch) {
   const next = { ...r };
@@ -141,10 +141,21 @@ export function fitRecipeToCap(recipe, c, measure, cap) {
 
 /* --- the cookbook (a local map of recipes; never published as one document) ---- */
 export function mergeCookbook(a, b) {
-  const out = { ...a };
+  /* Every recipe in the result goes through mergeRecipe, including those
+   * only one side holds, so both arguments are treated alike. */
+  const out = {};
+  for (const [id, ar] of Object.entries(a)) out[id] = mergeRecipe(ar, ar);
   for (const [id, br] of Object.entries(b)) {
     observeRecipe(br);
-    out[id] = out[id] ? mergeRecipe(out[id], br) : br;
+    /* mergeRecipe fills in any field a document predates — downstream relies
+     * on that — so copying a one-sided recipe verbatim left the two paths
+     * disagreeing, and merge stopped being commutative and idempotent the
+     * moment a field was added to RECIPE_FIELDS: one pass gave a recipe
+     * without `snoozedUntil`, two passes gave one with it. Since `equal` is
+     * what decides whether state changed, every recipe written before a new
+     * field would have looked edited on its next merge and republished
+     * itself. Normalising costs one walk of the field list per recipe. */
+    out[id] = out[id] ? mergeRecipe(out[id], br) : mergeRecipe(br, br);
   }
   return out;
 }
@@ -817,6 +828,61 @@ export function quantityLabel(ing, factor = 1) {
 export function formatIngredient(ing, factor = 1) {
   const q = factor === 1 ? ing.q : scaleQty(ing.q, factor);
   return [q, ing.u, ing.n].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+}
+
+/* ---- what's for dinner --------------------------------------------------- */
+
+/* Three recipes, at random, from the mains you already own.
+ *
+ * No ranking, no history, no learning. With a self-curated cookbook of a few
+ * dozen, uniform sampling IS the variety engine: it surfaces the ones you own
+ * and have forgotten without claiming to know anything it does not. The one
+ * signal worth having — what you actually cooked — cannot be collected
+ * honestly, because nobody opens cook mode for a meal they know by heart.
+ * See "Research — should Recipes suggest dinner" in the project. */
+
+export const SNOOZE_DAYS = 21;
+export const snoozeUntil = (from = Date.now()) => from + SNOOZE_DAYS * 86400000;
+
+/* An absolute instant, never a duration: the clocks here disagree — a cheap
+ * tablet drifts and the two apps keep separate monotonic clocks, which has
+ * already caused one real merge bug. "Expires on the 20th" reads the same
+ * everywhere; "three weeks" does not. */
+export function asSnooze(v) {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
+export const snoozedUntilOf = (recipe) => asSnooze(field(recipe, 'snoozedUntil').v);
+export const isSnoozed = (recipe, now = Date.now()) => snoozedUntilOf(recipe) > now;
+
+/* Nothing expires a snooze. The filter is a comparison at read time, so the
+ * recipe comes back by itself and the stale number is harmless until it is
+ * overwritten. No sweep, no tombstone, no migration. */
+/* Every main, snoozed or not. The suggester hides itself below a handful of
+ * recipes, and that count has to be of what the cookbook HOLDS: counting the
+ * pool after snoozes meant snoozing a couple of things could take the button
+ * off the screen, which is a feature disappearing as a punishment for using
+ * it. */
+export function mains(recipes) {
+  const list = Array.isArray(recipes) ? recipes : visibleRecipes(recipes || {});
+  return list.filter((r) => r && !field(r, 'deleted').v && coursesOf(r).includes('dinner'));
+}
+
+export function dinnerPool(recipes, now = Date.now()) {
+  return mains(recipes).filter((r) => !isSnoozed(r, now));
+}
+
+/* Fewer than `n` rather than padding from outside the pool: a shuffle that
+ * reaches past the mains to fill a third slot has broken the promise the
+ * button makes, and three bad suggestions are worse than two good ones. */
+export function pickThree(pool, rng = Math.random, n = 3) {
+  const left = Array.isArray(pool) ? pool.slice() : [];
+  const out = [];
+  while (out.length < n && left.length) {
+    const i = Math.min(left.length - 1, Math.max(0, Math.floor(rng() * left.length)));
+    out.push(left.splice(i, 1)[0]);
+  }
+  return out;
 }
 
 /* ---- a recipe as plain text, for sending to someone ---------------------- */

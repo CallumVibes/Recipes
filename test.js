@@ -13,6 +13,7 @@ import {
   parseServings, servingsFactor, filterRecipes, fold, difficultyOf, setFavourite, restore, visibleRecipes as vis, ingredientsOf, stepsOf, imageOf, exportRecipes, isBackup, recipesFromBackup, BACKUP_KIND, tileFor, asLevel, fitRecipeToCap,
   coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses, favouritesFirst,
   recipeShareText,
+  dinnerPool, mains, pickThree, asSnooze, isSnoozed, snoozeUntil, SNOOZE_DAYS,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -1241,6 +1242,70 @@ section('a recipe as plain text, for sending to someone');
     !recipeShareText({ title: 'T', ingredients: [{ q: '1', u: 'g', n: '  ' }] }).includes('- 1g'));
   ok('rubbish in the ingredient array cannot throw',
     typeof recipeShareText({ title: 'T', ingredients: [null, 'x', 7] }) === 'string');
+}
+
+
+section('what\u2019s for dinner');
+{
+  const NOW = 1_700_000_000_000;
+  const mk = (id, course, snooze) => ({
+    id, born: 1, title: { v: id, t: 1 }, course: { v: course, t: 1 },
+    ...(snooze === undefined ? {} : { snoozedUntil: { v: snooze, t: 1 } }),
+  });
+
+  const pool = [mk('stew', 'dinner'), mk('cake', 'dessert'), mk('dahl', 'dinner'),
+    mk('soup', 'dinner', NOW + 86400000), mk('pie', 'dinner', NOW - 86400000)];
+
+  const got = dinnerPool(pool, NOW).map((r) => r.id);
+  ok('only mains reach the pool', !got.includes('cake'), got.join(','));
+  ok('a live snooze is excluded', !got.includes('soup'), got.join(','));
+  ok('an expired snooze is back in', got.includes('pie'), got.join(','));
+  ok('ordinary mains are in', got.includes('stew') && got.includes('dahl'));
+  ok('a deleted recipe never reaches the pool',
+    !dinnerPool([{ ...mk('gone', 'dinner'), deleted: { v: true, t: 1 } }], NOW).length);
+  ok('a recipe with no snooze field is eligible',
+    dinnerPool([mk('plain', 'dinner')], NOW).length === 1);
+
+  /* The button hides itself below a handful of recipes. Counting the pool
+     after snoozes meant snoozing two things could take the feature off the
+     screen — a feature disappearing as a punishment for using it. */
+  ok('mains counts snoozed recipes too',
+    mains(pool).length === 4 && dinnerPool(pool, NOW).length === 3);
+  ok('mains still excludes other courses and deletions',
+    !mains(pool).some((r) => r.id === 'cake')
+    && !mains([{ ...mk('gone', 'dinner'), deleted: { v: true, t: 1 } }]).length);
+
+  /* The promise of the button is "three of your mains". Padding from outside
+     the pool to reach three would break it in the one way that matters. */
+  const three = pickThree(dinnerPool(pool, NOW), () => 0);
+  ok('three come back when three are there', three.length === 3);
+  ok('no recipe appears twice in one set', new Set(three.map((r) => r.id)).size === 3);
+  ok('a short pool returns what it has, not padding',
+    pickThree([mk('a', 'dinner'), mk('b', 'dinner')], () => 0).length === 2);
+  ok('an empty pool returns nothing', pickThree([], () => 0).length === 0);
+  ok('junk in place of a pool cannot throw', pickThree(null, () => 0).length === 0);
+  ok('a seeded rng is deterministic',
+    JSON.stringify(pickThree(dinnerPool(pool, NOW), () => 0.5).map((r) => r.id))
+    === JSON.stringify(pickThree(dinnerPool(pool, NOW), () => 0.5).map((r) => r.id)));
+  /* rng() returning 1 would index off the end of the array. */
+  ok('an rng at the top of its range stays in bounds',
+    pickThree([mk('a', 'dinner'), mk('b', 'dinner')], () => 1).length === 2);
+
+  ok('a snooze is a positive whole number of milliseconds or nothing',
+    asSnooze('x') === 0 && asSnooze(-5) === 0 && asSnooze(null) === 0
+    && asSnooze('1700') === 1700 && asSnooze(12.7) === 12);
+  ok('isSnoozed reads the field', isSnoozed(mk('x', 'dinner', NOW + 1), NOW));
+  ok('isSnoozed is false at the moment it lapses', !isSnoozed(mk('x', 'dinner', NOW), NOW));
+  ok('a snooze lands three weeks out',
+    snoozeUntil(NOW) === NOW + SNOOZE_DAYS * 86400000 && SNOOZE_DAYS === 21);
+
+  /* A malformed value must be coerced on the way in, not filtered on the way
+     out — the same treatment difficulty and course get. */
+  const bad = setFields(newRecipe('c1', { title: 'T' }), 'c1', { snoozedUntil: 'soon' });
+  ok('a malformed snooze is coerced away before it is stored', bad.snoozedUntil.v === 0);
+  const good = setFields(newRecipe('c1', { title: 'T' }), 'c1', { snoozedUntil: NOW + 10 });
+  ok('a real snooze survives setFields', good.snoozedUntil.v === NOW + 10);
+  ok('a coerced snooze still merges', mergeRecipe(good, bad).snoozedUntil !== undefined);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);

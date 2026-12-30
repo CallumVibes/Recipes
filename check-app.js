@@ -1303,6 +1303,44 @@ section('everything the page calls, the page can reach');
   ok('nothing is called that was never imported', missing.length === 0, missing.join(', '));
 }
 
+section('suggesting a dinner');
+{
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const app = strip(html);
+  const lib = strip(readFileSync('crdt.js', 'utf8'));
+
+  /* Three bad suggestions are worse than no button, and the one documented
+   * failure of this design was a pool the user had not chosen. Pin that the
+   * pool is filtered by course, wherever that filtering ends up living. */
+  ok('the dinner pool is restricted by course', /function mains[\s\S]{0,400}?coursesOf/.test(lib));
+  ok('the suggester draws from the tested pool', /dinnerPool\(/.test(app));
+  ok('the picking is the tested function, not an ad-hoc shuffle',
+    /pickThree\(/.test(app) && !/Math\.random\(\)\s*\*\s*(pool|mains)/.test(app));
+
+  /* Snooze affects suggestions only. A recipe that quietly stopped appearing
+   * in the list or in search would be state with no way out. */
+  /* Read the two function bodies, not the file: dinnerPool legitimately
+   * mentions both visibleRecipes and isSnoozed a line apart, and a looser
+   * match fired on that. */
+  const body = (name) => {
+    const m = lib.match(new RegExp(`export function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`));
+    return m ? m[0] : '';
+  };
+  ok('visibleRecipes exists to be checked', !!body('visibleRecipes'));
+  ok('snooze does not reach the visible list', !/[sS]nooz/.test(body('visibleRecipes')));
+  ok('snooze does not reach the search', !/[sS]nooz/.test(body('filterRecipes')));
+  ok('a snooze is reversible from the recipe', /unsnooze/.test(app) && /snoozebar/.test(app));
+
+  /* The shopping list records what was bought, not what is in the cupboard,
+   * so the app must never claim a recipe is cookable tonight. */
+  ok('nothing claims a recipe can be made',
+    !/you can make|can make (this|it) (tonight|now)|everything you need/i.test(app));
+
+  /* A field absent from RECIPE_FIELDS is a field that never syncs. */
+  ok('the snooze field is replicated', /RECIPE_FIELDS = \[[^\]]*'snoozedUntil'/.test(lib));
+  ok('the snooze field is validated', /COERCE = \{[^}]*snoozedUntil/.test(lib));
+}
+
 section('sending one recipe');
 {
   const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

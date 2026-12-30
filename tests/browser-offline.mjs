@@ -88,7 +88,7 @@ async function device() {
 /* `full` adds ingredients and steps. A recipe with no steps has no "Start
  * cooking" button, so anything that walks into cook mode needs one. */
 
-async function addRecipe(pg, title, { full = false } = {}) {
+async function addRecipe(pg, title, { full = false, course = '' } = {}) {
   await pg.evaluate(() => document.querySelector('.fab').click());
   await pg.waitFor('the editor', () => !!document.querySelector('[aria-label="Course"]'));
   await setField(pg, 'input[placeholder="Tomato and red lentil soup"]', title);
@@ -96,7 +96,10 @@ async function addRecipe(pg, title, { full = false } = {}) {
     await setField(pg, 'textarea[placeholder^="2 tbsp olive oil"]', '1 onion, diced\n200g red lentils');
     await setField(pg, 'textarea[placeholder^="Heat the oil"]', 'Soften the onion.\nAdd the lentils.\nSimmer 25 minutes.');
   }
-  await pg.evaluate(() => document.querySelector('[aria-label="Course"] button').click());
+  await pg.evaluate((want) => {
+    const bs = [...document.querySelectorAll('[aria-label="Course"] button')];
+    (bs.find((b) => b.textContent.trim() === want) || bs[0]).click();
+  }, course);
   await pg.waitFor('Save to be allowed', () => {
     const s = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Save');
     return s && !s.disabled;
@@ -290,6 +293,54 @@ await check('offline: open, read, cook, edit, reopen', async (pg) => {
   await pg.waitFor('the offline edit after reopening',
     () => [...document.querySelectorAll('h3')].some((h) => /Dahl, edited/.test(h.textContent)),
     { timeout: 10000 });
+});
+
+/* All local computation over state already in memory, so it has to work with
+ * the server refusing to answer — a kitchen with the wifi down is exactly
+ * when "what shall we have" gets asked. */
+await check('suggesting a dinner works with no signal', async (pg) => {
+  for (const name of ['Pool Stew', 'Pool Dahl', 'Pool Pie', 'Pool Curry',
+    'Pool Pasta', 'Pool Chilli', 'Pool Bake', 'Pool Soup']) {
+    await addRecipe(pg, name, { course: 'Mains' });
+  }
+  mode = 'offline';
+  await pg.setOffline(true);
+  await reopen(pg);
+  await onList(pg);
+  await pg.waitFor('the dinner button', () => !!document.querySelector('.tonight'), { timeout: 10000 });
+  await pg.evaluate(() => document.querySelector('.tonight').click());
+  await pg.waitFor('three suggestions',
+    () => document.querySelectorAll('.pick .ptitle').length === 3, { timeout: 10000 });
+
+  const first = await pg.evaluate(() => [...document.querySelectorAll('.pick .ptitle')].map((e) => e.textContent));
+  if (new Set(first).size !== 3) throw new Error(`a recipe was offered twice: ${first.join(', ')}`);
+
+  // Knocking one out must replace it, not leave a gap, and not repeat.
+  await pg.evaluate(() => document.querySelector('.pick .nope').click());
+  await pg.waitFor('a replacement', (prev) => {
+    const now = [...document.querySelectorAll('.pick .ptitle')].map((e) => e.textContent);
+    return now.length === 3 && now[2] !== prev[2] || now.join() !== prev.join();
+  }, { timeout: 10000, arg: first });
+  const after = await pg.evaluate(() => [...document.querySelectorAll('.pick .ptitle')].map((e) => e.textContent));
+  if (new Set(after).size !== after.length) throw new Error(`duplicate after re-roll: ${after.join(', ')}`);
+
+  // A snooze survives a reopen and never hides the recipe from the list.
+  const gone = await pg.evaluate(() => {
+    const p = document.querySelector('.pick');
+    const t = p.querySelector('.ptitle').textContent;
+    p.querySelector('.forawhile').click();
+    return t;
+  });
+  await reopen(pg);
+  await onList(pg);
+  const inList = await pg.evaluate((t) => [...document.querySelectorAll('h3')]
+    .some((h) => h.textContent === t), gone);
+  if (!inList) throw new Error(`snoozing hid "${gone}" from the list`);
+  await pg.evaluate(() => document.querySelector('.tonight').click());
+  await pg.waitFor('suggestions again', () => !!document.querySelector('.pick'), { timeout: 10000 });
+  const offered = await pg.evaluate((t) => [...document.querySelectorAll('.pick .ptitle')]
+    .some((e) => e.textContent === t), gone);
+  if (offered) throw new Error(`"${gone}" was snoozed and offered anyway`);
 });
 
 await check('the sync label does not claim to be syncing with no network', async (pg) => {
