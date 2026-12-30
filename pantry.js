@@ -289,8 +289,37 @@ const PREP = new RegExp('^(?:finely |roughly |thinly |coarsely |freshly |very |w
   + '|optional|plus more\\b.*|or more\\b.*|cut into\\b.*|preferably\\b.*|if needed\\b.*'
   + '|if using\\b.*|about\\b.*|such as\\b.*)\\s*$', 'i');
 
+// Removes a ")" or "]" that closes nothing.
+function dropStrayClosers(text) {
+  const open = [];
+  return Array.from(text).filter((ch) => {
+    if (ch === '(' || ch === '[') open.push(ch);
+    else if (ch === ')' || ch === ']') return open.pop() !== undefined;
+    return true;
+  }).join('');
+}
+
+/* "large potatoes peeled and chopped)" — the bracket that opened the aside is
+ * missing, so the closer is the only sign there was one. Cut at the earliest
+ * word from which everything left is preparation. Only for a line that ends in
+ * a stray closer: without one, "tomatoes chopped" may be what the tin says. */
+function dropUnopenedAside(text) {
+  const s = text.trim();
+  const plain = dropStrayClosers(s);
+  if (plain === s || !/[)\]]$/.test(s) || /[)\]]$/.test(plain)) return plain;
+  const words = plain.trim().split(/\s+/);
+  for (let i = 1; i < words.length; i++) {
+    const clauses = words.slice(i).join(' ').split(/\s*(?:,|&|\band\b)\s*/);
+    if (clauses.every((c) => PREP.test(c))) return words.slice(0, i).join(' ');
+  }
+  return plain;
+}
+
 export function tidyName(name) {
-  let s = String(name == null ? '' : name);
+  // Web imports have their brackets balanced, but a typed or pasted line does
+  // not. Fixed here and not in the recipe, where the bracket is the only clue
+  // that what precedes it was an aside.
+  let s = dropUnopenedAside(String(name == null ? '' : name));
 
   /* An amount written in words, or a unit left stranded by an older import.
    * Done here as well as at import time so recipes already in the cookbook are

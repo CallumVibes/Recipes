@@ -197,6 +197,18 @@ section('an ingredient line becomes a shopping list line');
   is('chicken stock (or vegetable', 'Chicken stock');
   is('gluten-free oat flour* (we recommend grinding from rolled oats)', 'Gluten-free oat flour');
 
+  /* The opening bracket never made it into the recipe. Both of these were on
+   * a real shopping list. */
+  is('Large Potatoes peeled and chopped)', 'Large Potatoes');
+  is('Can Kidney Beans Drained)', 'Kidney Beans');
+  is('(15 oz) Can Kidney Beans Drained)', 'Can Kidney Beans');
+  is('onion, finely diced)', 'Onion');
+  ok('and from a typed line, all the way through',
+    ours.tidyName(pantryLine('2 large potatoes peeled and chopped)').n) === 'Large potatoes');
+  is('Oat milk unsweetened)', 'Oat milk unsweetened');
+  is('Dried oregano)', 'Dried oregano');
+  is('tomatoes chopped', 'Tomatoes chopped');
+
   // Trailing preparation is an instruction, not a thing to buy.
   is('onion, finely diced', 'Onion');
   is('butter, melted', 'Butter');
