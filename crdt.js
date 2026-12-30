@@ -885,6 +885,71 @@ export function pickThree(pool, rng = Math.random, n = 3) {
   return out;
 }
 
+/* ---- staples: the things always in the house ----------------------------- */
+
+/* Derived, not asked for.
+ *
+ * A screen that asks what you keep in is a questionnaire, and setup cost is
+ * the most reliably cited reason these features get abandoned. The cookbook
+ * already knows: count ingredient names across every recipe and the common
+ * ones are the staples, mostly right before anybody touches it.
+ *
+ * `normalise` is passed in rather than imported because the right normaliser
+ * is Pantry's tidyName — the same one the shopping-list matching uses, so the
+ * names agree with the list by construction — and pantry.js imports this
+ * file, so importing it back would be a cycle.
+ */
+export function suggestedStaples(recipes, normalise = (x) => x, limit = 14) {
+  const list = Array.isArray(recipes) ? recipes : visibleRecipes(recipes || {});
+  const seen = new Map();
+  for (const r of list) {
+    if (!r || field(r, 'deleted').v) continue;
+    /* Once per recipe, not once per line: a recipe calling for oil twice is
+     * still one recipe that wants oil, and counting lines would push
+     * whatever a single long recipe repeats to the top. */
+    const here = new Set();
+    for (const ing of ingredientsOf(r)) {
+      const n = String(normalise(ing && ing.n) || '').trim().toLowerCase();
+      if (n.length < 2) continue;
+      here.add(n);
+    }
+    for (const n of here) seen.set(n, (seen.get(n) || 0) + 1);
+  }
+  return [...seen.entries()]
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, limit)
+    .map(([name, count]) => ({ name, count }));
+}
+
+/* Stored as one newline-separated string, because the settings event holds
+ * strings. No JSON to mis-parse, and it stays readable in diagnostics. */
+export const parseStaples = (s) => String(s == null ? '' : s)
+  .split('\n').map((x) => x.trim().toLowerCase()).filter(Boolean);
+export const joinStaples = (list) => [...new Set((list || [])
+  .map((x) => String(x || '').trim().toLowerCase()).filter(Boolean))].join('\n');
+
+/* What a recipe still needs: not a staple, not already on the list.
+ *
+ * Deliberately phrased as "missing", never as "you can make this". The
+ * shopping list records what was bought, not what is in the cupboard, and a
+ * staple being a staple is not proof there is any left. Naming what to buy
+ * is useful and can only be a little wrong; claiming a recipe is cookable
+ * tonight is a confident wrong answer about dinner. */
+export function missingFor(recipe, staples, onList, normalise = (x) => x) {
+  const keep = new Set(staples || []);
+  const have = new Set(onList || []);
+  const out = [];
+  for (const ing of ingredientsOf(recipe)) {
+    const raw = String((ing && ing.n) || '').trim();
+    if (!raw) continue;
+    const n = String(normalise(raw) || raw).trim().toLowerCase();
+    if (!n || keep.has(n) || have.has(n) || out.some((x) => x.key === n)) continue;
+    out.push({ key: n, name: raw });
+  }
+  return out;
+}
+
 /* ---- a recipe as plain text, for sending to someone ---------------------- */
 
 /* Sent to a person, not to a device: plain text that reads the same in a

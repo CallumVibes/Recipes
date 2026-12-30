@@ -1341,6 +1341,36 @@ section('suggesting a dinner');
   ok('the snooze field is validated', /COERCE = \{[^}]*snoozedUntil/.test(lib));
 }
 
+section('staples');
+{
+  const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const app = strip(html);
+  const lib = strip(readFileSync('crdt.js', 'utf8'));
+
+  /* Derived from the cookbook, not asked for: setup cost is what kills these
+   * features, and the app already knows which ingredients recur. */
+  ok('the staples list is derived from the recipes', /function suggestedStaples/.test(lib));
+  ok('the screen uses the derived list', /suggestedStaples\(/.test(app));
+  /* tidyName, so the names agree with the shopping list by construction —
+   * the same normaliser addIngredientToList runs. */
+  ok('staples are normalised the way the list is', /suggestedStaples\(recipes, tidyName\)/.test(app));
+
+  /* Writing to Pantry's list is a guest action: adds only, through the one
+   * path, never a direct write, a delete or a rename. */
+  const add = app.match(/addStaplesToList:[\s\S]*?\n  \},/);
+  ok('the staples action exists', !!add);
+  if (add) {
+    ok('staples reach the list through the add path', /sync\.addToPantry\(/.test(add[0]));
+    ok('staples never delete or rename on the list',
+      !/removeItem|renameItem|setFields|\.state\s*=/.test(add[0]), add[0].slice(0, 200));
+  }
+
+  /* A staple is a standing fact, never a stock level: the app cannot know
+   * how much is left and must not imply it does. */
+  ok('nothing claims to know what is in the cupboard',
+    !/in stock|you have \d|in the cupboard\b(?![^.]*cannot)/i.test(app));
+}
+
 section('sending one recipe');
 {
   const strip = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');

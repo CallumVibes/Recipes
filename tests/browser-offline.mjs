@@ -88,10 +88,11 @@ async function device() {
 /* `full` adds ingredients and steps. A recipe with no steps has no "Start
  * cooking" button, so anything that walks into cook mode needs one. */
 
-async function addRecipe(pg, title, { full = false, course = '' } = {}) {
+async function addRecipe(pg, title, { full = false, course = '', ingredients = '' } = {}) {
   await pg.evaluate(() => document.querySelector('.fab').click());
   await pg.waitFor('the editor', () => !!document.querySelector('[aria-label="Course"]'));
   await setField(pg, 'input[placeholder="Tomato and red lentil soup"]', title);
+  if (ingredients) await setField(pg, 'textarea[placeholder^="2 tbsp olive oil"]', ingredients);
   if (full) {
     await setField(pg, 'textarea[placeholder^="2 tbsp olive oil"]', '1 onion, diced\n200g red lentils');
     await setField(pg, 'textarea[placeholder^="Heat the oil"]', 'Soften the onion.\nAdd the lentils.\nSimmer 25 minutes.');
@@ -341,6 +342,46 @@ await check('suggesting a dinner works with no signal', async (pg) => {
   const offered = await pg.evaluate((t) => [...document.querySelectorAll('.pick .ptitle')]
     .some((e) => e.textContent === t), gone);
   if (offered) throw new Error(`"${gone}" was snoozed and offered anyway`);
+});
+
+/* Deriving staples reads the cookbook that is already in memory, so it has
+ * to work with the server refusing to answer. Adding them to the shopping
+ * list does need the list to have been read once, and says so. */
+await check('staples can be set with no signal', async (pg) => {
+  for (const name of ['Keep Stew', 'Keep Dahl', 'Keep Pie', 'Keep Curry',
+    'Keep Pasta', 'Keep Chilli', 'Keep Bake', 'Keep Soup']) {
+    await addRecipe(pg, name, { course: 'Mains', ingredients: '3 tbsp olive oil\n1 onion, chopped' });
+  }
+  mode = 'offline';
+  await pg.setOffline(true);
+  await reopen(pg);
+  await onList(pg);
+  await pg.waitFor('the staples link', () => !!document.querySelector('.staplelink'), { timeout: 10000 });
+  await pg.evaluate(() => document.querySelector('.staplelink').click());
+  await pg.waitFor('the derived picker',
+    () => /always keep in/i.test(document.body.textContent || ''), { timeout: 10000 });
+
+  const derived = await pg.evaluate(() => [...document.querySelectorAll('.staple .sname')].map((e) => e.textContent));
+  if (!derived.includes('olive oil')) throw new Error(`nothing derived: ${derived.join(', ')}`);
+  const allTicked = await pg.evaluate(() =>
+    [...document.querySelectorAll('.staple input')].every((i) => i.checked));
+  if (!allTicked) throw new Error('the derived list arrived unticked, so it is a questionnaire');
+
+  await pg.evaluate(() => [...document.querySelectorAll('button')]
+    .find((b) => b.textContent.trim() === 'Save').click());
+  await pg.waitFor('the running-low list',
+    () => /Running low/i.test(document.body.textContent || ''), { timeout: 10000 });
+
+  // Survives a reopen, and the add button is honest about needing the list.
+  await reopen(pg);
+  await onList(pg);
+  await pg.evaluate(() => document.querySelector('.staplelink').click());
+  await pg.waitFor('the saved staples',
+    () => /Running low/i.test(document.body.textContent || ''), { timeout: 10000 });
+  const kept = await pg.evaluate(() => [...document.querySelectorAll('.staple .sname')].map((e) => e.textContent));
+  if (!kept.includes('olive oil')) throw new Error(`staples did not survive a reopen: ${kept.join(', ')}`);
+  const honest = await pg.evaluate(() => /hasn\u2019t been read yet/.test(document.body.textContent || ''));
+  if (!honest) throw new Error('offered to add to a shopping list it has never read');
 });
 
 await check('the sync label does not claim to be syncing with no network', async (pg) => {

@@ -162,6 +162,16 @@
   .pick .nope { flex:none; background:none; border:1px solid var(--edge);
                 border-radius:var(--r-sm); color:var(--soft); font-size:.76rem;
                 padding:.3rem .5rem; min-height:2rem; }
+  .staplelink { display:block; margin:-.35rem 0 .7rem; padding:.2rem 0; min-height:auto;
+                background:none; border:0; font:inherit; font-size:.8rem;
+                color:var(--soft); text-decoration:underline; }
+  .staple { display:flex; align-items:center; gap:.6rem; padding:.55rem 0;
+            border-bottom:1px solid var(--line); }
+  .staple:last-of-type { border-bottom:0; }
+  .staple input { width:1.25rem; height:1.25rem; flex:none; accent-color:var(--good); }
+  .staple .sname { flex:1; min-width:0; }
+  .staple.done .sname { color:var(--soft); }
+  .staple .seen { font-size:.74rem; color:var(--faint); font-family:var(--mono); }
   .snoozebar { display:flex; align-items:center; gap:.5rem; flex-wrap:wrap;
                padding:.45rem .7rem; margin:.5rem 0 0; border:1px dashed var(--edge);
                border-radius:var(--r-md); font-size:.82rem; color:var(--soft); }
@@ -552,7 +562,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-30.3';</script>
+<script>window.__BUILD = '2026-12-30.4';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -675,6 +685,7 @@ import {
   asLevel, LEVEL_LABELS,
   parseIngredientLine, formatIngredient, scaleQty, quantityLabel, parseServings, servingsFactor,
   recipeShareText, dinnerPool, mains, pickThree, isSnoozed, snoozedUntilOf, snoozeUntil,
+  suggestedStaples, parseStaples, joinStaples, missingFor,
 } from './crdt.js';
 import { groupSteps, parseStepDuration, formatClock, durationLabel, timerRows, timerLabelFor } from './cooking.js';
 import { recipeKey, recipeRange, splitSnapshot, assembleCookbook, needsMigration, headOf } from './store.js';
@@ -687,7 +698,7 @@ import {
 } from './settings.js';
 import {
   EMPTY_STATE as PANTRY_EMPTY, mergeList as pantryMerge, statesEqual as pantryEqual,
-  liveItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry,
+  liveItems as pantryItems, addIngredientToList, validForPantry, observeState as observePantry, tidyName,
   listStatus, toggleTicked, pantryAppUrl, PANTRY_URL, shoppingQuantity,
 } from './pantry.js';
 import { importRecipe, importFromBlocks, importPastedText } from './importer.js';
@@ -1406,7 +1417,7 @@ const store = (() => {
     joined: false, canPrompt: false, installDismissed: false, gateReady: false,
     cookbooks: [], activeCookbookId: null, cookbookName: 'Recipes', cookbookSheet: false,
     visionBusy: false, visionError: '', visionModel: DEFAULT_VISION_MODEL, authSecret: '',
-    suggestions: '',
+    suggestions: '', staples: '', staplesEdit: false,
     cookIndex: 0, drawerOpen: false, wakeState: 'off',
     timers: [],
     proxyUrl: '', pantryUrl: '', query: '', meal: '', fav: false, importBusy: false, importError: '', importNote: '',
@@ -1770,10 +1781,12 @@ async function adopt(skHex) {
       const m = settingValue(doc, 'visionModel');
       const pu = settingValue(doc, 'pantryUrl');
       const sg = settingValue(doc, 'suggestions');
+      const st = settingValue(doc, 'staples');
       const patch = {};
       /* Unlike the others, '' is a real answer here and means "on" — so this
        * one adopts a change in either direction rather than only a value. */
       if (sg !== store.get().suggestions) { patch.suggestions = sg; setMeta('suggestions', sg); }
+      if (st && st !== store.get().staples) { patch.staples = st; setMeta('staples', st); }
       if (p && p !== store.get().proxyUrl) { patch.proxyUrl = p; setMeta('proxyUrl', p); }
       if (m && m !== store.get().visionModel) { patch.visionModel = m; setMeta('visionModel', m); }
       if (pu && pu !== store.get().pantryUrl) { patch.pantryUrl = pu; setMeta('pantryUrl', pu); }
@@ -1906,6 +1919,7 @@ async function boot() {
     proxyUrl: (await getMeta('proxyUrl')) || '',
     pantryUrl: (await getMeta('pantryUrl')) || '',
     suggestions: (await getMeta('suggestions')) || '',
+    staples: (await getMeta('staples')) || '',
     /* Device-local, unlike the other settings. Whether you want a way through
      * to the shopping list on your own screen is not a fact about the
      * household, and syncing it would hide the link on everyone's phone
@@ -2546,6 +2560,31 @@ const actions = {
     setMeta('suggestions', v);
     sync.setSetting('suggestions', v);          // household state, like the proxy
   },
+  openStaples: () => store.set({ screen: 'staples', staplesEdit: !parseStaples(store.get().staples).length }),
+  editStaples: (on) => store.set({ staplesEdit: !!on }),
+  saveStaples: (list) => {
+    const v = joinStaples(list);
+    store.set({ staples: v, staplesEdit: false });
+    setMeta('staples', v);
+    sync.setSetting('staples', v);          // household state, like the proxy
+    showToast(v ? `${parseStaples(v).length} staples saved` : 'Staples cleared');
+  },
+  addStaplesToList: (names) => {
+    let added = 0, already = 0;
+    for (const n of names) {
+      const res = sync.addToPantry(n, '');
+      if (!res.ok && res.outcome === 'unseen') {
+        showToast('Haven\u2019t been able to read the shopping list yet \u2014 try once you\u2019re online');
+        return;
+      }
+      if (!res.ok) continue;
+      if (res.outcome === 'already') already++; else added++;
+    }
+    const bits = [];
+    if (added) bits.push(`${added} added to the list`);
+    if (already) bits.push(`${already} already there`);
+    if (bits.length) showToast(bits.join(', '));
+  },
   openTonight: () => store.set({ tonightOpen: true }),
   closeTonight: () => store.set({ tonightOpen: false }),
   openRecipeShare: () => store.set({ recipeShareOpen: true }),
@@ -3126,7 +3165,7 @@ const SUGGEST_FROM = 8;
  * real cookbook that means losing your place every time you look something up. */
 let listScroll = 0;
 
-function List({ recipes, status, query, meal, fav, suggestions, tonightOpen }) {
+function List({ recipes, status, query, meal, fav, suggestions, tonightOpen, staples, shopping }) {
   /* Hidden below a handful of recipes rather than needing to be switched
    * off: a cookbook that small has no decision problem, and a feature that
    * does not appear until it is useful beats one you have to go and
@@ -3200,7 +3239,8 @@ function List({ recipes, status, query, meal, fav, suggestions, tonightOpen }) {
   return html`
     <div>
       ${tonightOpen && suggestOn
-        ? html`<${TonightSheet} recipes=${recipes} onClose=${actions.closeTonight} />` : null}
+        ? html`<${TonightSheet} recipes=${recipes} staples=${staples} shopping=${shopping}
+            onClose=${actions.closeTonight} />` : null}
       ${status.error ? html`<div class="warnbox">${status.error}</div>` : null}
       ${searchable ? html`
         <div class="searchbar">
@@ -3223,6 +3263,14 @@ function List({ recipes, status, query, meal, fav, suggestions, tonightOpen }) {
           <strong>What\u2019s for dinner?</strong>
           <span class="tsub">Three from your mains, picked at random</span>
         </button>` : null}
+
+      ${/* A quiet link rather than a second full-width button: checking the
+           cupboard is a weekly job, not a per-visit one, and two big
+           buttons stacked above the chips would be the clutter this screen
+           has twice been cleared of. Shown whether or not the suggestions
+           are on, since the staples feed the shopping list either way. */''}
+      ${recipes.length >= SUGGEST_FROM ? html`
+        <button class="staplelink" onClick=${actions.openStaples}>Running low on staples?</button>` : null}
 
       ${showChips ? html`
       <div class="chips" role="group" aria-label="Filter by course">
@@ -3330,6 +3378,95 @@ function PantryLink({ pantryUrl, nsec }) {
     </a>`;
 }
 
+/* Staples: one screen, two states.
+ *
+ * Empty, it is the derived picker — the cookbook already knows what turns up
+ * most often, so the list arrives mostly right and the job is unticking the
+ * odd wrong one rather than thinking up a list from scratch.
+ *
+ * Set, it is the thing that earns its keep: tick what needs buying and it
+ * goes on the shopping list. The app asks the one question only a person can
+ * answer — is there any left — at the moment the answer is known, and the
+ * answer lands in the list you carry to the shop.
+ *
+ * A staple is a standing fact ("we keep oil in"), never a stock level. The
+ * app cannot know there is 50g left and does not pretend to. */
+function Staples({ recipes, staples, editing, shopping, pantryReady }) {
+  const chosen = useMemo(() => parseStaples(staples), [staples]);
+  const derived = useMemo(() => suggestedStaples(recipes, tidyName), [recipes]);
+  /* Everything derived starts ticked. The screen is meant to arrive mostly
+   * right so the job is unticking the odd wrong one — starting empty would
+   * make it the questionnaire this deliberately is not. */
+  const [ticked, setTicked] = useState(() => new Set(
+    chosen.length ? chosen : derived.map((d) => d.name)));
+  const [low, setLow] = useState(() => new Set());
+
+  const rows = editing
+    ? (derived.length ? derived : chosen.map((name) => ({ name, count: 0 })))
+    : chosen.map((name) => ({ name, count: 0 }));
+  const onList = useMemo(() => new Set(
+    (shopping && shopping.seen ? pantryItems(shopping.state) : [])
+      .map((i) => String(tidyName(i.name?.v || '') || '').toLowerCase())), [shopping]);
+
+  const flip = (set, key, update) => {
+    const next = new Set(set);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    update(next);
+  };
+
+  return html`
+    <div class="card narrow">
+      ${editing ? html`
+        <h2 style="margin:.1rem 0 .3rem;font-size:1.15rem">What do you always keep in?</h2>
+        <p class="hint" style="margin:.1rem 0 .9rem">
+          ${derived.length
+            ? html`These turn up most often across your recipes. Ticked ones stop
+                being counted as missing when the app suggests dinner.`
+            : html`Nothing turns up often enough across your recipes to guess from
+                yet. Add a few more and come back.`}
+        </p>
+        ${rows.map(({ name, count }) => html`
+          <label class="staple" key=${name}>
+            <input type="checkbox" checked=${ticked.has(name)}
+              onChange=${() => flip(ticked, name, setTicked)} />
+            <span class="sname">${name}</span>
+            ${count ? html`<span class="seen">${count} recipes</span>` : null}
+          </label>`)}
+        <div class="row" style="margin-top:.9rem">
+          <button class="primary grow" onClick=${() => actions.saveStaples([...ticked])}>Save</button>
+          ${chosen.length
+            ? html`<button class="ghost" onClick=${() => actions.editStaples(false)}>Cancel</button>`
+            : html`<button class="ghost" onClick=${() => store.set({ screen: 'list' })}>Skip</button>`}
+        </div>`
+        : html`
+        <div class="row" style="margin-bottom:.2rem">
+          <h2 class="grow" style="margin:0;font-size:1.15rem">Running low?</h2>
+          <button class="ghost" onClick=${() => actions.editStaples(true)}>Edit</button>
+        </div>
+        <p class="hint" style="margin:.1rem 0 .8rem">
+          Tap anything that needs buying. It goes straight onto the shopping list.
+        </p>
+        ${rows.map(({ name }) => {
+          const already = onList.has(name);
+          return html`
+            <label class="staple ${already ? 'done' : ''}" key=${name}>
+              <input type="checkbox" disabled=${already} checked=${already || low.has(name)}
+                onChange=${() => flip(low, name, setLow)} />
+              <span class="sname">${name}</span>
+              ${already ? html`<span class="seen">on the list</span>` : null}
+            </label>`;
+        })}
+        ${!pantryReady ? html`<p class="hint" style="margin-top:.7rem">The shopping list
+          hasn\u2019t been read yet \u2014 adding needs one online moment first.</p>` : null}
+        <div class="row" style="margin-top:.9rem">
+          <button class="primary grow" disabled=${!low.size || !pantryReady}
+            onClick=${() => { actions.addStaplesToList([...low]); setLow(new Set()); }}>
+            ${low.size ? `Add ${low.size} to the list` : 'Nothing ticked'}
+          </button>
+        </div>`}
+    </div>`;
+}
+
 /* Three of your mains, at random, to be ruled out rather than chosen.
  *
  * "Knock one out" and not "pick one" on purpose: asking a second person to
@@ -3340,7 +3477,7 @@ function PantryLink({ pantryUrl, nsec }) {
  * random IS the variety engine — it turns up the mains you own and have
  * forgotten, and it cannot be confidently wrong about anything, which a
  * ranking built on what the app can observe certainly would be. */
-function TonightSheet({ recipes, onClose }) {
+function TonightSheet({ recipes, staples, shopping, onClose }) {
   const pool = useMemo(() => dinnerPool(recipes), [recipes]);
   const [picks, setPicks] = useState(() => pickThree(pool));
 
@@ -3354,7 +3491,27 @@ function TonightSheet({ recipes, onClose }) {
     return next.length ? [...keep.slice(0, 2), next[0]] : keep;
   });
 
+  const keep = useMemo(() => parseStaples(staples), [staples]);
+  const onList = useMemo(() => (shopping && shopping.seen ? pantryItems(shopping.state) : [])
+    .map((i) => String(tidyName(i.name?.v || '') || '').toLowerCase()), [shopping]);
+
+  /* One line, and the more decision-relevant fact wins: what you would have
+   * to go out for beats how long it takes.
+   *
+   * Only once staples are set, though. Without them the shopping list is the
+   * only evidence, and it records what was bought rather than what is in the
+   * cupboard — so every recipe would read as missing the olive oil and the
+   * number would be noise. And it is always "missing X and Y", never "you
+   * can make this": naming what to buy can be a little wrong, claiming a
+   * recipe is cookable tonight is a confident wrong answer about dinner. */
   const why = (r) => {
+    if (keep.length) {
+      const miss = missingFor(r, keep, onList, tidyName);
+      if (miss.length) {
+        const names = miss.slice(0, 2).map((x) => x.name.toLowerCase()).join(', ');
+        return `Missing ${miss.length} \u2014 ${names}${miss.length > 2 ? '\u2026' : ''}`;
+      }
+    }
     const d = difficultyOf(r);
     const secs = stepsOf(r).reduce((n, t) => n + (parseStepDuration(t) || 0), 0);
     return secs ? `${d.label} \u00b7 about ${durationLabel(secs)}` : d.label;
@@ -4156,7 +4313,8 @@ function App() {
           skipped=${s.installDismissed} ready=${s.gateReady} />`
       : null}
     ${s.screen === 'list' ? html`<${List} recipes=${s.recipes} status=${s.status} query=${s.query} meal=${s.meal} fav=${s.fav}
-        suggestions=${s.suggestions} tonightOpen=${s.tonightOpen} />` : null}
+        suggestions=${s.suggestions} tonightOpen=${s.tonightOpen}
+        staples=${s.staples} shopping=${s.shopping} />` : null}
     ${s.screen === 'view' ? html`<${View} recipe=${s.recipes.find((r) => r.id === s.viewing) || (sync && sync.cookbook[s.viewing])}
         scale=${s.scale} servings=${s.servings} baseServings=${s.baseServings} shopping=${s.shopping} pantryUrl=${s.pantryUrl} nsec=${s.identity?.nsec}
         shareOpen=${s.recipeShareOpen}
@@ -4166,6 +4324,9 @@ function App() {
       photoPages=${s.photoPages} picBusy=${s.picBusy} dishPhoto=${s.dishPhoto}
         importError=${s.importError} importNote=${s.importNote} visionBusy=${s.visionBusy}
         visionError=${s.visionError} visionModel=${s.visionModel} importMode=${s.importMode} />` : null}
+    ${s.screen === 'staples' ? html`<${Staples} recipes=${s.recipes} staples=${s.staples}
+        editing=${s.staplesEdit} shopping=${s.shopping}
+        pantryReady=${!!(s.diag && (s.diag.pantry.seen || s.diag.pantry.checked))} />` : null}
     ${s.screen === 'diag' ? html`<${Diag} diag=${s.diag} logs=${s.logs} status=${s.status}
         identity=${s.identity} persisted=${s.persisted} updateReady=${s.updateReady}
         showPantryLink=${s.showPantryLink}

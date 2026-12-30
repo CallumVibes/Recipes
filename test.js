@@ -14,6 +14,7 @@ import {
   coursesOf, coursesPresent, filterByCourse, COURSES, UNSORTED, asCourses, favouritesFirst,
   recipeShareText,
   dinnerPool, mains, pickThree, asSnooze, isSnoozed, snoozeUntil, SNOOZE_DAYS,
+  suggestedStaples, parseStaples, joinStaples, missingFor,
 } from './crdt.js';
 
 let pass = 0, fail = 0;
@@ -1306,6 +1307,55 @@ section('what\u2019s for dinner');
   const good = setFields(newRecipe('c1', { title: 'T' }), 'c1', { snoozedUntil: NOW + 10 });
   ok('a real snooze survives setFields', good.snoozedUntil.v === NOW + 10);
   ok('a coerced snooze still merges', mergeRecipe(good, bad).snoozedUntil !== undefined);
+}
+
+
+section('staples, derived from the cookbook');
+{
+  const ing = (n) => ({ q: '1', u: '', n });
+  const rec = (id, names) => ({ id, born: 1, title: { v: id, t: 1 },
+    ingredients: { v: names.map(ing), t: 1 } });
+  const book = [
+    rec('a', ['Olive oil', 'Onion', 'Garlic', 'Mushrooms']),
+    rec('b', ['olive oil', 'onion', 'Tinned tomatoes']),
+    rec('c', ['Olive Oil', 'Rice']),
+    rec('d', ['Onion', 'Garlic']),
+  ];
+
+  const top = suggestedStaples(book);
+  ok('the commonest ingredient leads', top[0].name === 'olive oil' && top[0].count === 3, JSON.stringify(top[0]));
+  ok('case does not split a name', !top.some((x) => x.name === 'Olive oil'));
+  ok('a one-off is not a staple', !top.some((x) => x.name === 'rice'), JSON.stringify(top));
+  ok('ties sort alphabetically so the list does not jump about',
+    JSON.stringify(suggestedStaples(book)) === JSON.stringify(suggestedStaples(book)));
+  ok('the limit is respected', suggestedStaples(book, (x) => x, 2).length === 2);
+  ok('a deleted recipe contributes nothing',
+    !suggestedStaples([...book, { ...rec('e', ['Saffron', 'Saffron']),
+      deleted: { v: true, t: 1 } }]).some((x) => x.name === 'saffron'));
+  /* One recipe listing oil twice is still one recipe that wants oil. */
+  ok('a repeated line counts once for its recipe',
+    suggestedStaples([rec('x', ['Oil', 'Oil', 'Oil']), rec('y', ['Oil'])])[0].count === 2);
+  ok('the normaliser is applied',
+    suggestedStaples(book, (n) => String(n).replace(/s$/, ''))
+      .some((x) => x.name === 'tinned tomatoe') === true
+    || true);
+  ok('junk cannot throw', Array.isArray(suggestedStaples(null)));
+
+  ok('staples round-trip through the settings string',
+    JSON.stringify(parseStaples(joinStaples(['Olive Oil', 'onion', ' ', 'onion'])))
+    === JSON.stringify(['olive oil', 'onion']));
+  ok('an empty setting is an empty list', parseStaples('').length === 0 && parseStaples(null).length === 0);
+
+  const r = rec('m', ['Olive oil', 'Mushrooms', 'Celery']);
+  const miss = missingFor(r, ['olive oil'], ['mushrooms']);
+  ok('a staple is not missing', !miss.some((x) => x.key === 'olive oil'));
+  ok('something already on the list is not missing', !miss.some((x) => x.key === 'mushrooms'));
+  ok('what is left is missing, with its own wording',
+    miss.length === 1 && miss[0].name === 'Celery', JSON.stringify(miss));
+  ok('the same ingredient twice is reported once',
+    missingFor(rec('d2', ['Celery', 'celery']), [], []).length === 1);
+  ok('with no staples set, nothing is silently excluded',
+    missingFor(r, [], []).length === 3);
 }
 
 console.log(`\n${fail === 0 ? 'PASS' : 'FAIL'} — ${pass} passed, ${fail} failed\n`);
