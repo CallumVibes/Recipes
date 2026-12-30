@@ -136,7 +136,13 @@
   .star:focus-visible { outline:2px solid var(--ink); outline-offset:2px; border-radius:.4rem; }
   .titlerow { display:flex; align-items:flex-start; gap:.4rem; }
   .titlerow h2 { flex:1; }
-  .sharebtn { padding:.25rem .5rem; margin-left:-.5rem; font-size:.85rem; }
+  /* Bordered, matching .pantrylink and the ingredient buttons. Unbordered
+     it read as a label rather than a control — the same mistake "on list"
+     made once, and for the same reason: a word on its own does not look
+     like something you can press. */
+  .sharebtn { padding:.35rem .7rem; min-height:2.1rem; border:1px solid var(--edge);
+              border-radius:var(--r-md); background:none; color:var(--soft);
+              font-size:.82rem; white-space:nowrap; }
   /* Cropped to fill a fixed box: photographs of dinner arrive in every shape
      and a ragged row of cards is harder to read than a cropped one. */
   .thumb { width:4.2rem; height:4.2rem; flex:none; border-radius:.6rem;
@@ -519,7 +525,7 @@
       'Open the hosted URL once while on wifi, then it works offline.</p></div>';
   }, 10000);
 </script>
-<script>window.__BUILD = '2026-12-30.1';</script>
+<script>window.__BUILD = '2026-12-30.2';</script>
 <script>
   /* Updating an installed PWA is the part that quietly goes wrong.
    *
@@ -3301,7 +3307,7 @@ function View({ recipe, scale, servings, baseServings, pantryReady, shopping, pa
              name of the recipe you are looking at. */''}
         <div class="grow">
           <h2 style="margin:.1rem 0 .3rem;font-size:1.3rem;line-height:1.25">${recipe.title?.v || '(untitled)'}</h2>
-          <button class="ghost sharebtn" onClick=${actions.openRecipeShare}>Share</button>
+          <button class="sharebtn" onClick=${actions.openRecipeShare}>Share</button>
         </div>
         <button class="star ${recipe.favourite?.v ? 'on' : ''}"
           aria-label=${recipe.favourite?.v ? 'Remove from favourites' : 'Add to favourites'}
